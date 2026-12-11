@@ -1,5 +1,26 @@
 # Setting up a new photo frame
 
+## 0. Enable ADB
+
+### Frameo frames
+
+Frameo hides Android's own Settings app, so tapping the build number does nothing.
+Use Frameo's settings instead:
+
+1. Tap the screen during the slideshow and open **Settings → About**.
+2. Turn on **Beta program**. Frameo may update itself first; let it finish.
+3. Turn on **ADB access**, which appears once the beta program is on.
+4. Connect the frame to the computer with a USB data cable and accept the
+   "Allow USB debugging?" prompt on the frame.
+
+On the Pexar PX-110, installs fail until the vendor install lock is cleared. See
+[FRAMEO.md](FRAMEO.md#vendor-install-lock-rovendorcustom_recover).
+
+### Other Android devices
+
+Open **Settings → About**, tap **Build number** seven times, then turn on
+**USB debugging** under **Developer options**.
+
 ## 1. Find the device
 
 ```bash
@@ -19,6 +40,12 @@ adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```bash
 adb shell pm list packages -s   # find the stock app package name
 adb shell pm disable-user --user 0 net.frameo.frame   # replace with actual package
+```
+
+Disabling Frameo removes the Wi-Fi network it saved. Reconnect afterwards:
+
+```bash
+adb shell cmd wifi connect-network "YOUR_SSID" wpa2 "YOUR_PASSWORD"
 ```
 
 ## 4. Set Open Photo Frame as default home (auto-starts on boot)
