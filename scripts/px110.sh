@@ -22,12 +22,14 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+ENV_SERIAL="${FRAME_SERIAL:-}"
+ENV_IP="${FRAME_IP:-}"
 # shellcheck source=/dev/null
 [ -f "${HERE}/frame.env" ] && . "${HERE}/frame.env"
 
 ADB="${ADB:-$HOME/Library/Android/sdk/platform-tools/adb}"
-SERIAL="${FRAME_SERIAL:-}"
-IP="${FRAME_IP:-}"
+SERIAL="${ENV_SERIAL:-${FRAME_SERIAL:-}}"
+IP="${ENV_IP:-${FRAME_IP:-}}"
 
 if [ -z "${SERIAL}" ] || [ -z "${IP}" ]; then
   echo "FRAME_SERIAL and FRAME_IP are not set." >&2
