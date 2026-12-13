@@ -13,7 +13,6 @@ import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/sync_provider.dart';
 import '../../infrastructure/repositories/hybrid_photo_repository.dart';
 import '../../infrastructure/services/photo_service.dart';
-import '../../infrastructure/services/native_updater_service.dart';
 import '../../infrastructure/services/update_service.dart';
 import '../../infrastructure/services/icloud_album_source_config.dart';
 import '../../infrastructure/services/web_server_service.dart';
@@ -63,7 +62,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   late bool _keepAliveEnabled;
   late bool _autoUpdateEnabled;
   late bool _autoUpdateSilent;
-  bool _isDeviceOwner = false;
+  bool _canInstallSilently = false;
   
   // Clock settings
   late bool _showClock;
@@ -145,9 +144,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     _autoUpdateSilent = config.autoUpdateSilent;
     if (Platform.isAndroid) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        final isOwner = await NativeUpdaterService.isDeviceOwner();
+        final canInstallSilently = await UpdateService.canInstallSilently();
         if (mounted) {
-          setState(() => _isDeviceOwner = isOwner);
+          setState(() => _canInstallSilently = canInstallSilently);
         }
       });
     }
@@ -862,7 +861,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           ),
         ),
         if (_autoUpdateEnabled) ...[
-          if (_isDeviceOwner)
+          if (_canInstallSilently)
             CheckboxListTile(
               title: Text(l10n.autoUpdateSilentTitle),
               subtitle: Text(l10n.autoUpdateSilentSubtitle),

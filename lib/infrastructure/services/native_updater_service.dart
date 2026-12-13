@@ -23,6 +23,31 @@ class NativeUpdaterService {
     }
   }
 
+  /// Whether /system/xbin/su exists, which enables silent install as root.
+  static Future<bool> canInstallAsRoot() async {
+    if (!isSupported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('canInstallAsRoot') ?? false;
+    } catch (e) {
+      _log.warning('canInstallAsRoot failed', e);
+      return false;
+    }
+  }
+
+  /// Installs the APK at [path] silently with `pm install` as root. On
+  /// success Android usually kills the app before this returns.
+  static Future<bool> installApkAsRoot(String path) async {
+    if (!isSupported) return false;
+    try {
+      return await _channel
+              .invokeMethod<bool>('installApkAsRoot', {'path': path}) ??
+          false;
+    } catch (e) {
+      _log.warning('installApkAsRoot failed', e);
+      return false;
+    }
+  }
+
   /// The device's supported ABIs, most preferred first (e.g. arm64-v8a).
   static Future<List<String>> getSupportedAbis() async {
     if (!isSupported) return const [];

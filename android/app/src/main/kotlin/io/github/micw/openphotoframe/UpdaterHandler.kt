@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -20,12 +22,16 @@ import java.io.File
  * - As Device Owner the install runs silently (no system dialog).
  * - Otherwise the system shows its install confirmation, which we launch from
  *   the STATUS_PENDING_USER_ACTION callback.
+ *
+ * On rooted devices with /system/xbin/su, [installApkAsRoot] installs silently
+ * without Device Owner.
  */
 class UpdaterHandler(private val context: Context) {
     companion object {
         private const val TAG = "UpdaterHandler"
         private const val CHANNEL = "io.github.micw.openphotoframe/updater"
         private const val INSTALL_ACTION = "io.github.micw.openphotoframe.INSTALL_STATUS"
+        private const val SU_PATH = "/system/xbin/su"
     }
 
     private val devicePolicyManager: DevicePolicyManager by lazy {
@@ -38,7 +44,16 @@ class UpdaterHandler(private val context: Context) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "isDeviceOwner" -> result.success(isDeviceOwner())
+                "canInstallAsRoot" -> result.success(File(SU_PATH).exists())
                 "getSupportedAbis" -> result.success(Build.SUPPORTED_ABIS.toList())
+                "installApkAsRoot" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.error("INVALID_ARGUMENT", "path is required", null)
+                    } else {
+                        installApkAsRoot(path, result)
+                    }
+                }
                 "installApk" -> {
                     val path = call.argument<String>("path")
                     if (path == null) {
@@ -98,6 +113,39 @@ class UpdaterHandler(private val context: Context) {
             Log.e(TAG, "installApk failed", e)
             result.error("INSTALL_FAILED", e.message, null)
         }
+    }
+
+    /**
+     * Installs silently with `pm install` as root, for rooted devices that are
+     * not Device Owner. On success Android kills this process to replace the
+     * package, so the result usually never arrives; [PackageReplacedReceiver]
+     * restarts the app.
+     */
+    private fun installApkAsRoot(apkPath: String, result: MethodChannel.Result) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        Thread {
+            try {
+                if (!File(apkPath).exists()) {
+                    mainHandler.post { result.error("FILE_NOT_FOUND", "APK not found: $apkPath", null) }
+                    return@Thread
+                }
+                val process = ProcessBuilder(SU_PATH, "0", "/system/bin/pm", "install", "-r", apkPath)
+                    .redirectErrorStream(true)
+                    .start()
+                val output = process.inputStream.bufferedReader().readText().trim()
+                val exitCode = process.waitFor()
+                if (exitCode == 0 && output.contains("Success")) {
+                    Log.i(TAG, "Root install succeeded")
+                    mainHandler.post { result.success(true) }
+                } else {
+                    Log.e(TAG, "Root install failed (exit $exitCode): $output")
+                    mainHandler.post { result.error("INSTALL_FAILED", output, null) }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "installApkAsRoot failed", e)
+                mainHandler.post { result.error("INSTALL_FAILED", e.message, null) }
+            }
+        }.start()
     }
 
     private fun registerStatusReceiverOnce() {

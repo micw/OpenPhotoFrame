@@ -449,7 +449,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get autoUpdateSilentSubtitle =>
-      'Device Owner erkannt: Updates können lautlos im Hintergrund installiert werden.';
+      'Device Owner oder Root erkannt: Updates können lautlos im Hintergrund installiert werden.';
 
   @override
   String get autoUpdatePromptNote =>

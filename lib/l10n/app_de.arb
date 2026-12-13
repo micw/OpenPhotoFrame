@@ -207,7 +207,7 @@
   "autoUpdateSubtitle": "Auf GitHub nach neuen Versionen suchen und installieren",
   "autoUpdateFdroidNote": "Nur für Installationen über GitHub. Wenn du die App über F-Droid installiert hast, lass dies aus und aktualisiere über F-Droid.",
   "autoUpdateSilentTitle": "Ohne Rückfrage installieren",
-  "autoUpdateSilentSubtitle": "Device Owner erkannt: Updates können lautlos im Hintergrund installiert werden.",
+  "autoUpdateSilentSubtitle": "Device Owner oder Root erkannt: Updates können lautlos im Hintergrund installiert werden.",
   "autoUpdatePromptNote": "Wenn ein Update verfügbar ist, wirst du vor der Installation gefragt.",
   "autoUpdateCheckNow": "Jetzt prüfen",
   "autoUpdateUpToDate": "Du bist auf dem neuesten Stand.",

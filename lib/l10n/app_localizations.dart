@@ -851,7 +851,7 @@ abstract class AppLocalizations {
   /// No description provided for @autoUpdateSilentSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Device Owner detected: updates can be installed silently in the background.'**
+  /// **'Device Owner or root detected: updates can be installed silently in the background.'**
   String get autoUpdateSilentSubtitle;
 
   /// No description provided for @autoUpdatePromptNote.
