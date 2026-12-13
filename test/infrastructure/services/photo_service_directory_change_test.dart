@@ -79,6 +79,24 @@ class MockConfigProvider extends ChangeNotifier implements ConfigProvider {
   int get slideDurationSeconds => 600;
   @override
   set slideDurationSeconds(int value) {}
+
+  @override
+  int get syncTimeoutSeconds => 60;
+
+  @override
+  set syncTimeoutSeconds(int value) {}
+
+  @override
+  String get webUiPassword => '';
+
+  @override
+  set webUiPassword(String value) {}
+
+  @override
+  bool get wifiAdbEnabled => false;
+
+  @override
+  set wifiAdbEnabled(bool value) {}
   
   @override
   int get transitionDurationMs => 2000;
