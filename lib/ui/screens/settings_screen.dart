@@ -877,15 +877,16 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 style: TextStyle(fontSize: 12, color: hintColor),
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: OutlinedButton.icon(
-              onPressed: _checkForUpdateNow,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: Text(l10n.autoUpdateCheckNow),
-            ),
-          ),
         ],
+        // Manual checks work with automatic updates switched off.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: OutlinedButton.icon(
+            onPressed: _checkForUpdateNow,
+            icon: const Icon(Icons.refresh, size: 18),
+            label: Text(l10n.autoUpdateCheckNow),
+          ),
+        ),
       ],
     );
   }
