@@ -118,8 +118,15 @@ class UpdaterHandler(private val context: Context) {
     /**
      * Installs silently with `pm install` as root, for rooted devices that are
      * not Device Owner. On success Android kills this process to replace the
-     * package, so the result usually never arrives; [PackageReplacedReceiver]
-     * restarts the app.
+     * package, so the result usually never arrives.
+     *
+     * The app cannot rely on MY_PACKAGE_REPLACED to restart it: Android
+     * force-stops the package during the install, and the broadcast skips
+     * stopped packages. So the root shell restarts the app itself. It first
+     * moves into the root cpuacct cgroup, because Android kills the app's
+     * whole process group (/acct/uid_N/pid_N) when it replaces the package.
+     * Output goes to a file, since the pipe to this process breaks when the
+     * app dies.
      */
     private fun installApkAsRoot(apkPath: String, result: MethodChannel.Result) {
         val mainHandler = Handler(Looper.getMainLooper())
@@ -129,7 +136,18 @@ class UpdaterHandler(private val context: Context) {
                     mainHandler.post { result.error("FILE_NOT_FOUND", "APK not found: $apkPath", null) }
                     return@Thread
                 }
-                val process = ProcessBuilder(SU_PATH, "0", "/system/bin/pm", "install", "-r", apkPath)
+                val component = "${context.packageName}/.MainActivity"
+                val script = """
+                    echo $$ > /acct/cgroup.procs 2>/dev/null
+                    log=/data/local/tmp/openphotoframe-update.log
+                    /system/bin/pm install -r "$1" > ${'$'}log 2>&1
+                    if grep -q Success ${'$'}log; then
+                        sleep 3
+                        /system/bin/am start -n "$2" > /dev/null 2>&1
+                    fi
+                    cat ${'$'}log
+                """.trimIndent()
+                val process = ProcessBuilder(SU_PATH, "0", "/system/bin/sh", "-c", script, "sh", apkPath, component)
                     .redirectErrorStream(true)
                     .start()
                 val output = process.inputStream.bufferedReader().readText().trim()
