@@ -126,7 +126,9 @@ class UpdaterHandler(private val context: Context) {
      * moves into the root cpuacct cgroup, because Android kills the app's
      * whole process group (/acct/uid_N/pid_N) when it replaces the package.
      * Output goes to a file, since the pipe to this process breaks when the
-     * app dies.
+     * app dies. `sync` flushes the new package to storage: on the Pexar
+     * PX-110, losing power minutes after an install left /data/app empty
+     * while the package record still pointed at it.
      */
     private fun installApkAsRoot(apkPath: String, result: MethodChannel.Result) {
         val mainHandler = Handler(Looper.getMainLooper())
@@ -141,6 +143,7 @@ class UpdaterHandler(private val context: Context) {
                     echo $$ > /acct/cgroup.procs 2>/dev/null
                     log=/data/local/tmp/openphotoframe-update.log
                     /system/bin/pm install -r "$1" > ${'$'}log 2>&1
+                    sync
                     if grep -q Success ${'$'}log; then
                         sleep 3
                         /system/bin/am start -n "$2" > /dev/null 2>&1
