@@ -14,7 +14,11 @@ class FileSystemPhotoRepository implements PhotoRepository {
 
   List<PhotoEntry> _photos = [];
   final _photosController = StreamController<void>.broadcast();
+  static const _rescanDelay = Duration(milliseconds: 500);
   StreamSubscription? _dirWatcher;
+  Timer? _rescanTimer;
+  Future<void>? _activeScan;
+  bool _rescanRequested = false;
 
   FileSystemPhotoRepository({
     required StorageProvider storageProvider,
@@ -42,7 +46,9 @@ class FileSystemPhotoRepository implements PhotoRepository {
     // 1. Stop existing file watcher
     await _dirWatcher?.cancel();
     _dirWatcher = null;
-    
+    _rescanTimer?.cancel();
+    _rescanTimer = null;
+
     // 2. Clear current photos (don't notify yet - wait for scan to complete)
     _photos = [];
     
@@ -59,27 +65,19 @@ class FileSystemPhotoRepository implements PhotoRepository {
         events: FileSystemEvent.all,
         recursive: true,
       ).listen((event) {
-        bool shouldScan = false;
-        
-        if (event is FileSystemMoveEvent) {
-          // If we move TO a valid image file (e.g. .part -> .jpg)
-          if (event.destination != null && !_isPartFile(event.destination!)) {
-            shouldScan = true;
-          }
-          // If we move FROM a valid image file (e.g. .jpg -> .trash)
-          if (!_isPartFile(event.path)) {
-            shouldScan = true;
-          }
-        } else {
-          // Create, Modify, Delete
-          if (!_isPartFile(event.path)) {
-            shouldScan = true;
-          }
-        }
+        // Downloads also create .part and .key files; only image and
+        // directory changes affect the photo list.
+        final relevant = event.isDirectory ||
+            _isImage(event.path) ||
+            (event is FileSystemMoveEvent &&
+                event.destination != null &&
+                _isImage(event.destination!));
 
-        if (shouldScan) {
-          _log.info("File change detected: ${event.type} ${event.path}");
-          _scanLocalPhotos();
+        if (relevant) {
+          _log.fine("File change detected: ${event.type} ${event.path}");
+          // A sync writes files in bursts; scan once after the burst ends.
+          _rescanTimer?.cancel();
+          _rescanTimer = Timer(_rescanDelay, _scanLocalPhotos);
         }
       });
     } catch (e) {
@@ -87,13 +85,33 @@ class FileSystemPhotoRepository implements PhotoRepository {
     }
   }
 
-  bool _isPartFile(String path) => path.endsWith('.part');
+  /// Runs one scan at a time. A request made during a scan runs one more
+  /// scan after it, so the last change is always picked up.
+  Future<void> _scanLocalPhotos() {
+    final active = _activeScan;
+    if (active != null) {
+      _rescanRequested = true;
+      return active;
+    }
+    return _activeScan = _runScans();
+  }
 
-  Future<void> _scanLocalPhotos() async {
+  Future<void> _runScans() async {
+    try {
+      do {
+        _rescanRequested = false;
+        await _scanLocalPhotosOnce();
+      } while (_rescanRequested);
+    } finally {
+      _activeScan = null;
+    }
+  }
+
+  Future<void> _scanLocalPhotosOnce() async {
     try {
       final localDir = await _storageProvider.getPhotoDirectory();
       _log.fine("Scanning photos in: ${localDir.path}");
-      
+
       if (!await localDir.exists()) {
         _log.info("Photo directory does not exist yet.");
         _photos = [];
@@ -101,29 +119,29 @@ class FileSystemPhotoRepository implements PhotoRepository {
         return;
       }
 
-      final files = localDir
-          .listSync(recursive: true, followLinks: false)
-          .whereType<File>()
-          .toList()
+      final files = (await localDir
+          .list(recursive: true, followLinks: false)
+          .where((entity) => entity is File)
+          .cast<File>()
+          .toList())
         ..sort((left, right) => left.path.compareTo(right.path));
       final newPhotos = <PhotoEntry>[];
+      // Reuse existing PhotoEntry instances to preserve runtime state
+      // (lastShown, weight, exif) across rescans.
+      final existingByPath = {for (final p in _photos) p.file.path: p};
 
       for (var file in files) {
-        if (_isImage(file.path) && !file.path.endsWith('.part')) {
-          // Check if we already have this file in memory to preserve runtime state
-          // (lastShown, weight) across rescans
-          final existingIndex = _photos.indexWhere((p) => p.file.path == file.path);
+        if (_isImage(file.path)) {
+          final existing = existingByPath[file.path];
 
-          if (existingIndex != -1) {
-            // File already exists - preserve the existing PhotoEntry instance
-            // to maintain runtime state (lastShown, weight, exif)
-            newPhotos.add(_photos[existingIndex]);
+          if (existing != null) {
+            newPhotos.add(existing);
           } else {
             // New file - only get file stats (EXIF loaded lazily when displayed)
             final stat = await file.stat();
             newPhotos.add(PhotoEntry(
               file: file,
-              date: stat.modified,  // File date for shuffle algorithm
+              date: stat.modified,
               sizeBytes: stat.size,
             ));
           }
@@ -150,6 +168,7 @@ class FileSystemPhotoRepository implements PhotoRepository {
   @override
   void dispose() {
     _dirWatcher?.cancel();
+    _rescanTimer?.cancel();
     _photosController.close();
   }
 }

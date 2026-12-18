@@ -34,6 +34,20 @@
   "devicePhotosSubtitle": "Show photos from your device",
   "localFolder": "Local Folder",
   "localFolderSubtitle": "Use photos from a local folder",
+  "icloudAlbum": "iCloud Shared Album",
+  "icloudAlbumSubtitle": "Sync from Apple Photos shared album",
+  "icloudAlbumUrl": "iCloud Shared Album URL(s)",
+  "icloudAlbumUrlHint": "https://www.icloud.com/photos/…\nOne link per line",
+  "icloudAlbumUrlInvalid": "Enter a valid icloud.com/photos shared album URL",
+  "webSettingsAddress": "Web settings available at {url}",
+  "@webSettingsAddress": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+
   "nextcloud": "Nextcloud",
   "nextcloudSubtitle": "Sync from Nextcloud public share link",
   "loading": "Loading...",
@@ -200,7 +214,7 @@
   "autoUpdateSubtitle": "Check GitHub for new versions and install them",
   "autoUpdateFdroidNote": "Only for installs from GitHub. If you installed via F-Droid, leave this off and update through F-Droid.",
   "autoUpdateSilentTitle": "Install without confirmation",
-  "autoUpdateSilentSubtitle": "Device Owner detected: updates can be installed silently in the background.",
+  "autoUpdateSilentSubtitle": "Device Owner or root detected: updates can be installed silently in the background.",
   "autoUpdatePromptNote": "When an update is available, you'll be asked before it is installed.",
   "autoUpdateCheckNow": "Check now",
   "autoUpdateUpToDate": "You're up to date.",

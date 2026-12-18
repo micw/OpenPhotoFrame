@@ -42,7 +42,7 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   })  : _config = configProvider,
         _dio = dio ?? Dio();
 
-  static const _owner = 'micw';
+  static const _owner = 'ferni7';
   static const _repo = 'OpenPhotoFrame';
 
   /// Periodic fallback interval while the app keeps running.
@@ -130,7 +130,7 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
         return null;
       }
 
-      if (_config.autoUpdateSilent && await NativeUpdaterService.isDeviceOwner()) {
+      if (_config.autoUpdateSilent && await canInstallSilently()) {
         _log.info('Silently updating to ${info.version}');
         await downloadAndInstall(info);
       } else {
@@ -144,6 +144,12 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
       _busy = false;
     }
   }
+
+  /// Whether updates can install without a prompt: as Device Owner, or as
+  /// root on devices with /system/xbin/su.
+  static Future<bool> canInstallSilently() async =>
+      await NativeUpdaterService.canInstallAsRoot() ||
+      await NativeUpdaterService.isDeviceOwner();
 
   Future<UpdateInfo?> _fetchLatest() async {
     final res = await _dio.get(
@@ -250,6 +256,9 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
       );
       _downloadProgress = null;
       notifyListeners();
+      if (await NativeUpdaterService.canInstallAsRoot()) {
+        return await NativeUpdaterService.installApkAsRoot(file.path);
+      }
       return await NativeUpdaterService.installApk(file.path);
     } catch (e, st) {
       _log.warning('Download/install failed', e, st);

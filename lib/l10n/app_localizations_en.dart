@@ -100,6 +100,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get localFolderSubtitle => 'Use photos from a local folder';
 
   @override
+  String get icloudAlbum => 'iCloud Shared Album';
+
+  @override
+  String get icloudAlbumSubtitle => 'Sync from Apple Photos shared album';
+
+  @override
+  String get icloudAlbumUrl => 'iCloud Shared Album URL(s)';
+
+  @override
+  String get icloudAlbumUrlHint =>
+      'https://www.icloud.com/photos/…\nOne link per line';
+
+  @override
+  String get icloudAlbumUrlInvalid =>
+      'Enter a valid icloud.com/photos shared album URL';
+
+  @override
+  String webSettingsAddress(String url) {
+    return 'Web settings available at $url';
+  }
+
+  @override
   String get nextcloud => 'Nextcloud';
 
   @override
@@ -422,7 +444,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get autoUpdateSilentSubtitle =>
-      'Device Owner detected: updates can be installed silently in the background.';
+      'Device Owner or root detected: updates can be installed silently in the background.';
 
   @override
   String get autoUpdatePromptNote =>

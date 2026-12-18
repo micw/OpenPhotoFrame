@@ -35,7 +35,8 @@ OpenPhotoFrame is different:
 ### Android
 *Coming soon to F-Droid*
 
-For now, build from source (see Development section).
+For now, build from source (see Development section). To put it on a photo frame,
+including enabling ADB on Frameo frames, follow [FRAME_SETUP.md](FRAME_SETUP.md).
 
 ### Linux (for Development/Testing)
 ```bash
