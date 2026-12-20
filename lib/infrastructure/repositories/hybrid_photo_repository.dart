@@ -36,6 +36,8 @@ class HybridPhotoRepository implements PhotoRepository {
   // MediaStore mode resources
   String? _selectedAlbumId;
   bool _mediaStoreListenerRegistered = false;
+  Timer? _rescanTimer;
+  bool _scanRunning = false;
 
   HybridPhotoRepository({
     required StorageProvider storageProvider,
@@ -82,8 +84,11 @@ class HybridPhotoRepository implements PhotoRepository {
     // Remove MediaStore listener
     if (_mediaStoreListenerRegistered) {
       PhotoManager.removeChangeCallback(_onMediaStoreChanged);
+      PhotoManager.stopChangeNotify();
       _mediaStoreListenerRegistered = false;
     }
+    _rescanTimer?.cancel();
+    _rescanTimer = null;
   }
   
   /// Scan photos based on current configuration
@@ -189,13 +194,28 @@ class HybridPhotoRepository implements PhotoRepository {
   void _setupMediaStoreListener() {
     if (!_mediaStoreListenerRegistered) {
       PhotoManager.addChangeCallback(_onMediaStoreChanged);
+      // Without startChangeNotify the callback above never fires, so photos
+      // added while the app is running were only picked up after a restart.
+      PhotoManager.startChangeNotify();
       _mediaStoreListenerRegistered = true;
     }
+    // Safety net: rescan every 2 minutes in case a change event is missed.
+    _rescanTimer ??= Timer.periodic(const Duration(minutes: 2), (_) => _rescanMediaStore());
   }
   
   void _onMediaStoreChanged(dynamic call) {
     _log.info("MediaStore change detected");
-    _scanMediaStore();
+    _rescanMediaStore();
+  }
+
+  Future<void> _rescanMediaStore() async {
+    if (_scanRunning || !_useMediaStore) return;
+    _scanRunning = true;
+    try {
+      await _scanMediaStore();
+    } finally {
+      _scanRunning = false;
+    }
   }
   
   Future<void> _scanMediaStore() async {
