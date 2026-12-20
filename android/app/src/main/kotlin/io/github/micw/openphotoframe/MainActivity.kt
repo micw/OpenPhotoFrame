@@ -10,6 +10,9 @@ class MainActivity : FlutterActivity() {
         @Volatile
         var isRunning = false
             private set
+        @Volatile
+        var isCreated = false
+            private set
     }
 
     private lateinit var screenControlHandler: ScreenControlHandler
@@ -18,6 +21,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isCreated = true
         // Debug logging for screen size detection
         val display = windowManager.defaultDisplay
         val size = android.graphics.Point()
@@ -52,6 +56,11 @@ class MainActivity : FlutterActivity() {
     override fun onStart() {
         super.onStart()
         isRunning = true
+    }
+
+    override fun onDestroy() {
+        isCreated = false
+        super.onDestroy()
     }
 
     override fun onStop() {
