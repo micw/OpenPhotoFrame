@@ -305,6 +305,9 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
         await displayController.setMode(DisplayMode.off);
       }
       if (mounted) setState(() => _isDisplayOff = true);
+      // Release decoded photos for the night
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
       
     } else if (!isNight && _isDisplayOff) {
       // Switch to day mode (screen on)
@@ -413,6 +416,10 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   }
 
   void _nextSlide() {
+    // While the display is off (night schedule) nothing is drawn, so do not
+    // load new photos. Loading one per interval with nothing on screen let
+    // graphics memory grow until Android killed all apps.
+    if (_isDisplayOff) return;
     final service = context.read<PhotoService>();
     final photo = service.nextPhoto();
     

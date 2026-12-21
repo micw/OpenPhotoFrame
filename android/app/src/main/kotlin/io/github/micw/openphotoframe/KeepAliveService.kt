@@ -77,6 +77,13 @@ class KeepAliveService : Service() {
      * This is called after the service restarts following an OOM kill.
      */
     private fun ensureMainActivityIsRunning() {
+        val power = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        if (!power.isInteractive && MainActivity.isCreated) {
+            // The screen is off (night mode) and the slideshow exists but is
+            // simply not visible. Starting it again would turn the screen on.
+            Log.d(TAG, "Screen is off and MainActivity exists, leaving it alone")
+            return
+        }
         if (!isMainActivityRunning()) {
             Log.w(TAG, "MainActivity is not running, restarting it")
             startMainActivity()
