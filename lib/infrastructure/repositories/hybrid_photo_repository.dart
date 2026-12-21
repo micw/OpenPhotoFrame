@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -160,7 +161,7 @@ class HybridPhotoRepository implements PhotoRepository {
       final newPhotos = <PhotoEntry>[];
 
       for (var file in files) {
-        if (_isImage(file.path) && !file.path.endsWith('.part')) {
+        if (_isImage(file.path) && !file.path.endsWith('.part') && !file.path.contains('/.')) {
           // Preserve existing PhotoEntry instances to maintain runtime state
           final existingIndex = _photos.indexWhere((p) => p.file.path == file.path);
 
@@ -324,6 +325,7 @@ class HybridPhotoRepository implements PhotoRepository {
       
       _photos = newPhotos;
       _log.info("Scanned ${_photos.length} photos from MediaStore.");
+      _healIndexIfShort(_photos.length);
       _photosController.add(null);
       
     } catch (e) {
@@ -331,6 +333,36 @@ class HybridPhotoRepository implements PhotoRepository {
     }
   }
   
+  static DateTime? _lastIndexHeal;
+  static DateTime? _lastIndexCheck;
+
+  /// Self-heal: photos copied onto the frame by other means can sit unindexed
+  /// (pending) in Android's photo index and silently drop out of the slideshow.
+  /// When the photo folder holds more photos than the index lists, ask Android
+  /// to index them again; the index change then triggers a fresh scan by itself.
+  void _healIndexIfShort(int indexed) {
+    final now = DateTime.now();
+    if (_lastIndexCheck != null && now.difference(_lastIndexCheck!) < const Duration(minutes: 1)) return;
+    _lastIndexCheck = now;
+    () async {
+      try {
+        final root = Directory('/storage/emulated/0/Pictures');
+        if (!await root.exists()) return;
+        var onDisk = 0;
+        await for (final e in root.list(recursive: true, followLinks: false)) {
+          if (e is File && !e.path.contains('/.') && _isImage(e.path)) onDisk++;
+        }
+        if (onDisk <= indexed) return;
+        if (_lastIndexHeal != null && now.difference(_lastIndexHeal!) < const Duration(minutes: 30)) return;
+        _lastIndexHeal = now;
+        _log.info("Photo index lists $indexed of $onDisk photos, asking Android to index again");
+        await const MethodChannel('frame/system').invokeMethod('rescanMedia');
+      } catch (e) {
+        _log.warning("Index check failed", e);
+      }
+    }();
+  }
+
   /// Helper to get all photos from MediaStore
   Future<List<AssetEntity>> _getAllPhotos() async {
     final albums = await PhotoManager.getAssetPathList(
@@ -345,6 +377,7 @@ class HybridPhotoRepository implements PhotoRepository {
     
     if (albums.isEmpty) {
       _log.info("No photo albums found");
+      _healIndexIfShort(0);
       return [];
     }
     

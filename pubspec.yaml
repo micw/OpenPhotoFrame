@@ -52,6 +52,7 @@ dependencies:
   exif_reader: ^4.0.2
   http: ^1.2.0
   intl: ^0.20.2
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:

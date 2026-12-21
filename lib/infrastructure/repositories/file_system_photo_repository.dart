@@ -109,7 +109,8 @@ class FileSystemPhotoRepository implements PhotoRepository {
       final newPhotos = <PhotoEntry>[];
 
       for (var file in files) {
-        if (_isImage(file.path) && !file.path.endsWith('.part')) {
+        // Hidden folders hold incoming uploads and kept originals, never slideshow photos
+        if (_isImage(file.path) && !file.path.endsWith('.part') && !file.path.contains('/.')) {
           // Check if we already have this file in memory to preserve runtime state
           // (lastShown, weight) across rescans
           final existingIndex = _photos.indexWhere((p) => p.file.path == file.path);

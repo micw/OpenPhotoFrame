@@ -289,6 +289,20 @@ class PhotoService extends ChangeNotifier {
     return photo;
   }
 
+  /// Jump to a specific photo (used to show a photo that was just sent
+  /// to the frame). Returns null while the photo is not in the list yet.
+  PhotoEntry? showPhotoByPath(String path) {
+    for (final p in _repository.photos) {
+      if (p.file.path == path) {
+        p.lastShown = DateTime.now();
+        _history.add(p);
+        _historyIndex = _history.length - 1;
+        return p;
+      }
+    }
+    return null;
+  }
+
   PhotoEntry? previousPhoto() {
     if (_historyIndex > 0) {
       _historyIndex--;

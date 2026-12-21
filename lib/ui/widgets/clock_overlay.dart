@@ -23,9 +23,12 @@ class _ClockOverlayState extends State<ClockOverlay> {
   @override
   void initState() {
     super.initState();
-    // Update every second
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      setState(() => _now = DateTime.now());
+    // Update every 5 seconds (the clock shows minutes only)
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      final now = DateTime.now();
+      if (now.minute != _now.minute || now.hour != _now.hour) {
+        setState(() => _now = now);
+      }
     });
   }
 
@@ -40,7 +43,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
       case 'small':
         return 32;
       case 'large':
-        return 72;
+        return 150; // readable from across the room
       case 'medium':
       default:
         return 48;
@@ -80,30 +83,56 @@ class _ClockOverlayState extends State<ClockOverlay> {
   Widget build(BuildContext context) {
     final timeString = '${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}';
     
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    final dateString = '${days[_now.weekday - 1]} ${_now.day} ${months[_now.month - 1]}';
+    final right = widget.position.endsWith('Right');
+    const shadows = [
+      Shadow(offset: Offset(2, 2), blurRadius: 10, color: Colors.black87),
+      Shadow(offset: Offset(-1, -1), blurRadius: 6, color: Colors.black54),
+    ];
+
     return Align(
       alignment: _alignment,
       child: Padding(
         padding: _padding,
-        child: Text(
-          timeString,
-          style: TextStyle(
-            fontSize: _fontSize,
-            fontWeight: FontWeight.w300, // Light weight for elegant look
-            color: Colors.white,
-            shadows: const [
-              // Shadow for readability on any background
-              Shadow(
-                offset: Offset(2, 2),
-                blurRadius: 8,
-                color: Colors.black54,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: right ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            Text(
+              timeString,
+              style: TextStyle(
+                fontSize: _fontSize,
+                height: 1.0,
+                fontWeight: FontWeight.w400,
+                color: Colors.white,
+                shadows: shadows,
               ),
-              Shadow(
-                offset: Offset(-1, -1),
-                blurRadius: 4,
-                color: Colors.black26,
+            ),
+            if (widget.size == 'large')
+              Text(
+                dateString,
+                style: TextStyle(
+                  fontSize: _fontSize * 0.36,
+                  height: 1.2,
+                  fontWeight: FontWeight.w400,
+                  color: Colors.white,
+                  shadows: shadows,
+                ),
               ),
-            ],
-          ),
+            if (widget.size == 'large')
+              Text(
+                'Tap here to add photos',
+                style: TextStyle(
+                  fontSize: _fontSize * 0.17,
+                  height: 1.5,
+                  fontWeight: FontWeight.w400,
+                  color: Colors.white.withOpacity(0.8),
+                  shadows: shadows,
+                ),
+              ),
+          ],
         ),
       ),
     );
