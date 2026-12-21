@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,9 @@ import '../widgets/clock_overlay.dart';
 import '../widgets/photo_info_overlay.dart';
 import '../../infrastructure/services/json_config_service.dart';
 import 'settings_screen.dart';
+import 'add_photos_screen.dart';
+import '../widgets/upload_status_pill.dart';
+import '../../infrastructure/services/photo_upload_server.dart';
 
 final _log = Logger('SlideshowScreen');
 final _geocodingService = GeocodingService();
@@ -258,11 +262,23 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   }
   
   /// Apply current schedule state (day/night) based on time
+  DateTime? _nightAwakeSince;
+  bool _nightTouched = false;
+  bool _overlayOpen = false;
+
   Future<void> _applyScheduleState() async {
     final config = context.read<ConfigProvider>();
     if (!config.scheduleEnabled) return;
     
     final now = DateTime.now();
+    // Clock not set (no internet after a power cut): the time of day is
+    // unknown, so never turn the screen off. Night mode resumes once the
+    // clock has been set from the network.
+    if (now.year < 2026) {
+      print('📺 Clock not set (year ${now.year}), schedule paused');
+      if (_isDisplayOff) await _restoreDisplay();
+      return;
+    }
     final dayStart = DateTime(now.year, now.month, now.day, config.dayStartHour, config.dayStartMinute);
     final nightStart = _effectiveNightStartFor(now, config);
     
@@ -305,6 +321,10 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
         await displayController.setMode(DisplayMode.off);
       }
       if (mounted) setState(() => _isDisplayOff = true);
+      _nightTouched = false;
+      // Free decoded photos for the night
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
       
     } else if (!isNight && _isDisplayOff) {
       // Switch to day mode (screen on)
@@ -316,6 +336,34 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
         await displayController.setMode(DisplayMode.normal);
       }
       if (mounted) setState(() => _isDisplayOff = false);
+    } else if (isNight && _isDisplayOff && config.useNativeScreenOff && nativeController != null && NativeScreenControlService.isSupported) {
+      // Night mode, but something woke the screen (a touch on the power button,
+      // another app, a restart). Let it be used for a few minutes, then turn
+      // the screen off again so the frame never stays lit all night.
+      final screenOn = await NativeScreenControlService.isScreenOn();
+      if (!screenOn) {
+        if (_nightAwakeSince != null && mounted) {
+          setState(() => _nightAwakeSince = null);
+        }
+      } else {
+        if (_nightAwakeSince == null) {
+          // Someone woke the frame at night: show the photos (not a black
+          // screen) and say that it will turn itself off again.
+          if (mounted) setState(() => _nightAwakeSince = DateTime.now());
+          _startTimer();
+        }
+        final awakeFor = DateTime.now().difference(_nightAwakeSince ?? DateTime.now());
+        // If nobody touches the frame it was not a person who woke it (a
+        // restart or another app did): go dark again after 2 minutes.
+        // A touch means someone is using it: allow 10 minutes.
+        final limit = (_nightTouched || _overlayOpen) ? const Duration(minutes: 10) : const Duration(minutes: 2);
+        if (awakeFor >= limit) {
+          _nightTouched = false;
+          print('📺 Screen was woken during the night - turning it off again');
+          if (mounted) setState(() => _nightAwakeSince = null);
+          await nativeController.sleepUntil(nextTransition);
+        }
+      }
     } else if (!isNight && !_isDisplayOff && NativeScreenControlService.isSupported) {
       // Day mode and we think display is on - verify actual screen state.
       // This handles the case where the app was restarted after a crash
@@ -358,6 +406,13 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
 
   Future<void> _initService() async {
     final service = context.read<PhotoService>();
+    // Built-in "add photos" page for phones on the same Wi-Fi
+    PhotoUploadServer.instance.start();
+    PhotoUploadServer.instance.received.addListener(_onPhotoReceived);
+    PhotoUploadServer.instance.onBatchEnd = () {
+      _receivedTimer?.cancel();
+      _showReceived(0);
+    };
     
     // Listen for updates (photo list changed due to sync or directory change)
     _photosSubscription = service.onPhotosChanged.listen((_) {
@@ -413,6 +468,11 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   }
 
   void _nextSlide() {
+    // While the screen is off (night mode) do not load new photos. Nothing is
+    // drawn then, so every photo loaded would stay in memory; over a night
+    // that used up all memory about every two hours and Android restarted
+    // everything, which also lit the screen.
+    if (_isDisplayOff && _nightAwakeSince == null) return;
     final service = context.read<PhotoService>();
     final photo = service.nextPhoto();
     
@@ -436,12 +496,191 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     _startTimer();
   }
 
+  // ---- Confirmation when photos arrive from a phone ----
+  Timer? _receivedTimer;
+  Timer? _bannerTimer;
+  int _receivedBatch = 0;
+  String? _banner;
+  bool _addPhotosOpen = false;
+
+  void _onPhotoReceived() {
+    _receivedBatch++;
+    _receivedTimer?.cancel();
+    // Wait until the phone has been quiet for a few seconds (end of a batch)
+    // Fallback when the phone never says it has finished (page closed early)
+    _receivedTimer = Timer(const Duration(seconds: 8), () => _showReceived(0));
+  }
+
+  void _showReceived(int tries) {
+    if (!mounted) return;
+    final path = PhotoUploadServer.instance.lastSavedPath;
+    final service = context.read<PhotoService>();
+    final entry = path == null ? null : service.showPhotoByPath(path);
+    if (entry == null && tries < 25) {
+      // Not in the photo list yet - try again shortly
+      _receivedTimer = Timer(const Duration(milliseconds: 700), () => _showReceived(tries + 1));
+      return;
+    }
+    final n = _receivedBatch;
+    if (n == 0) return;
+    _receivedBatch = 0;
+    PhotoUploadServer.instance.resetStatus();
+    if (_addPhotosOpen) Navigator.of(context).maybePop();
+    if (entry != null) {
+      _transitionTo(entry);
+      _startTimer();
+    }
+    setState(() => _banner = n == 1 ? '1 new photo added' : '$n new photos added');
+    _bannerTimer?.cancel();
+    _bannerTimer = Timer(const Duration(seconds: 15), () {
+      if (mounted) setState(() => _banner = null);
+    });
+  }
+
+  void _openAddPhotos() {
+    _overlayOpen = true;
+    _addPhotosOpen = true;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (context) => const AddPhotosScreen()),
+    ).then((_) {
+      _overlayOpen = false;
+      _addPhotosOpen = false;
+      if (_nightAwakeSince != null) _nightAwakeSince = DateTime.now();
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    });
+  }
+
+  /// True when a tap landed on the clock corner.
+  bool _tapIsOnClock(Offset pos, Size size, ConfigProvider config) {
+    if (!config.showClock) return false;
+    final right = config.clockPosition.endsWith('Right');
+    final bottom = config.clockPosition.startsWith('bottom');
+    final inX = right ? pos.dx > size.width * 0.70 : pos.dx < size.width * 0.30;
+    final inY = bottom ? pos.dy > size.height * 0.68 : pos.dy < size.height * 0.32;
+    return inX && inY;
+  }
+
+  void _openMenu() {
+    showDialog<String>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (ctx) {
+        Widget btn(String label, IconData icon, String value, Color color) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: ElevatedButton.icon(
+                onPressed: () => Navigator.of(ctx).pop(value),
+                icon: Icon(icon, size: 44),
+                label: Text(label, style: const TextStyle(fontSize: 34)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: color,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 44, vertical: 34),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                ),
+              ),
+            );
+        // Close by itself so the frame never stays stuck on a menu
+        Future.delayed(const Duration(seconds: 15), () {
+          if (ctx.mounted && Navigator.of(ctx).canPop()) Navigator.of(ctx).maybePop();
+        });
+        return Dialog(
+          backgroundColor: const Color(0xFF10141B),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+          child: Padding(
+            padding: const EdgeInsets.all(36),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    btn('Add photos', Icons.add_photo_alternate_outlined, 'add', const Color(0xFF3B82F6)),
+                    btn('Wi-Fi', Icons.wifi, 'wifi', const Color(0xFF263042)),
+                    btn('Settings', Icons.settings_outlined, 'settings', const Color(0xFF263042)),
+                  ],
+                ),
+                if (_currentPhoto != null) ...[
+                  const SizedBox(height: 22),
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop('remove'),
+                    icon: const Icon(Icons.delete_outline, size: 30, color: Color(0xFF8896B5)),
+                    label: const Text('Remove this photo',
+                        style: TextStyle(fontSize: 26, color: Color(0xFF8896B5))),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    ).then((v) {
+      if (!mounted) return;
+      if (v == 'add') _openAddPhotos();
+      if (v == 'settings') _openSettings();
+      if (v == 'wifi') const MethodChannel('frame/system').invokeMethod('openWifi').catchError((_) => null);
+      if (v == 'remove') _removeCurrentPhoto();
+    });
+  }
+
+  /// Takes the photo on screen out of the slideshow after a yes. The file is
+  /// moved to a hidden .removed folder beside it, so it can be brought back.
+  Future<void> _removeCurrentPhoto() async {
+    final photo = _currentPhoto;
+    if (photo == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (ctx) {
+        Future.delayed(const Duration(seconds: 20), () {
+          if (ctx.mounted && Navigator.of(ctx).canPop()) Navigator.of(ctx).maybePop(false);
+        });
+        return AlertDialog(
+          backgroundColor: const Color(0xFF10141B),
+          title: const Text('Remove this photo from the frame?',
+              style: TextStyle(fontSize: 32, color: Color(0xFFF2F5FA))),
+          content: const Text('It will stop showing in the slideshow.',
+              style: TextStyle(fontSize: 24, color: Color(0xFFC3CBDB))),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Remove', style: TextStyle(fontSize: 26, color: Color(0xFFFFB4A8))),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF3B82F6),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
+              ),
+              child: const Text('Keep it', style: TextStyle(fontSize: 26)),
+            ),
+          ],
+        );
+      },
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final f = photo.file;
+      final bin = Directory('${f.parent.path}/.removed');
+      if (!await bin.exists()) await bin.create(recursive: true);
+      await f.rename('${bin.path}/${f.uri.pathSegments.last}');
+      print('Removed photo ${f.path}');
+    } catch (e) {
+      print('Remove failed: $e');
+    }
+    if (mounted) _nextSlide();
+  }
+
   void _openSettings() {
     _timer?.cancel(); // Stop auto-advance while in settings
+    _overlayOpen = true;
     
     Navigator.of(context).push(
       MaterialPageRoute(builder: (context) => const SettingsScreen()),
     ).then((_) {
+      _overlayOpen = false;
+      if (_nightAwakeSince != null) _nightAwakeSince = DateTime.now();
       // Restore immersive mode after returning from settings
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       
@@ -622,6 +861,9 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     
     _timer?.cancel();
     _photosSubscription?.cancel();
+    PhotoUploadServer.instance.received.removeListener(_onPhotoReceived);
+    _receivedTimer?.cancel();
+    _bannerTimer?.cancel();
     _scheduleSubscription?.cancel();
     _scheduleTimer?.cancel();
     for (var slide in _slides) {
@@ -732,6 +974,39 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
               position: config.clockPosition,
             ),
 
+          // 2a. Live progress while a phone is sending photos
+          if (_banner == null)
+            const Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: EdgeInsets.only(top: 36),
+                child: UploadStatusPill(),
+              ),
+            ),
+
+          // 2b. "New photos added" confirmation
+          if (_banner != null)
+            Align(
+              alignment: Alignment.topCenter,
+              child: Container(
+                margin: const EdgeInsets.only(top: 36),
+                padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1F9D55),
+                  borderRadius: BorderRadius.circular(48),
+                  boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 16)],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.check_circle, color: Colors.white, size: 48),
+                    const SizedBox(width: 16),
+                    Text(_banner!, style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w600, color: Colors.white)),
+                  ],
+                ),
+              ),
+            ),
+
           // 3. Photo Info Overlay
           if (config.showPhotoInfo && _currentPhoto != null)
             PhotoInfoOverlay(
@@ -751,16 +1026,23 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
                 final width = MediaQuery.of(context).size.width;
                 final dx = details.globalPosition.dx;
                 print("Tap detected at x=$dx (Screen width: $width)");
+                if (_nightAwakeSince != null) {
+                  _nightAwakeSince = DateTime.now();
+                  _nightTouched = true;
+                }
                 
-                if (dx > width * 0.75) {
+                if (_tapIsOnClock(details.globalPosition, MediaQuery.of(context).size, config)) {
+                  print("Action: Tap Clock -> Add photos");
+                  _openAddPhotos();
+                } else if (dx > width * 0.75) {
                   print("Action: Tap Next");
                   _manualNavigation(true); // Right 25% -> Next
                 } else if (dx < width * 0.25) {
                   print("Action: Tap Previous");
                   _manualNavigation(false); // Left 25% -> Previous
                 } else {
-                  print("Action: Open Settings");
-                  _openSettings();
+                  print("Action: Open Menu");
+                  _openMenu();
                 }
               },
               onHorizontalDragEnd: (details) {
@@ -780,7 +1062,25 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
           
           // 5. Black overlay when display is "off" (for LCD displays)
           // Uses IgnorePointer so touch events pass through to the layer below
-          if (_isDisplayOff)
+          if (_isDisplayOff && _nightAwakeSince != null && _banner == null)
+            Align(
+              alignment: Alignment.bottomLeft,
+              child: Container(
+                margin: const EdgeInsets.all(36),
+                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 14),
+                decoration: BoxDecoration(color: Colors.black.withOpacity(0.6), borderRadius: BorderRadius.circular(36)),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.nightlight_round, color: Colors.white, size: 34),
+                    SizedBox(width: 12),
+                    Text('Night mode: the screen turns itself off again in a few minutes',
+                        style: TextStyle(fontSize: 28, color: Colors.white)),
+                  ],
+                ),
+              ),
+            ),
+          if (_isDisplayOff && _nightAwakeSince == null)
             Positioned.fill(
               child: IgnorePointer(
                 child: Container(color: Colors.black),

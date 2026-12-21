@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -36,6 +37,8 @@ class HybridPhotoRepository implements PhotoRepository {
   // MediaStore mode resources
   String? _selectedAlbumId;
   bool _mediaStoreListenerRegistered = false;
+  Timer? _rescanTimer;
+  bool _scanRunning = false;
 
   HybridPhotoRepository({
     required StorageProvider storageProvider,
@@ -82,8 +85,11 @@ class HybridPhotoRepository implements PhotoRepository {
     // Remove MediaStore listener
     if (_mediaStoreListenerRegistered) {
       PhotoManager.removeChangeCallback(_onMediaStoreChanged);
+      PhotoManager.stopChangeNotify();
       _mediaStoreListenerRegistered = false;
     }
+    _rescanTimer?.cancel();
+    _rescanTimer = null;
   }
   
   /// Scan photos based on current configuration
@@ -155,7 +161,7 @@ class HybridPhotoRepository implements PhotoRepository {
       final newPhotos = <PhotoEntry>[];
 
       for (var file in files) {
-        if (_isImage(file.path) && !file.path.endsWith('.part')) {
+        if (_isImage(file.path) && !file.path.endsWith('.part') && !file.path.contains('/.')) {
           // Preserve existing PhotoEntry instances to maintain runtime state
           final existingIndex = _photos.indexWhere((p) => p.file.path == file.path);
 
@@ -189,13 +195,28 @@ class HybridPhotoRepository implements PhotoRepository {
   void _setupMediaStoreListener() {
     if (!_mediaStoreListenerRegistered) {
       PhotoManager.addChangeCallback(_onMediaStoreChanged);
+      // Without startChangeNotify the callback above never fires, so photos
+      // added while the app is running were only picked up after a restart.
+      PhotoManager.startChangeNotify();
       _mediaStoreListenerRegistered = true;
     }
+    // Safety net: rescan every 2 minutes in case a change event is missed.
+    _rescanTimer ??= Timer.periodic(const Duration(minutes: 2), (_) => _rescanMediaStore());
   }
   
   void _onMediaStoreChanged(dynamic call) {
     _log.info("MediaStore change detected");
-    _scanMediaStore();
+    _rescanMediaStore();
+  }
+
+  Future<void> _rescanMediaStore() async {
+    if (_scanRunning || !_useMediaStore) return;
+    _scanRunning = true;
+    try {
+      await _scanMediaStore();
+    } finally {
+      _scanRunning = false;
+    }
   }
   
   Future<void> _scanMediaStore() async {
@@ -304,6 +325,7 @@ class HybridPhotoRepository implements PhotoRepository {
       
       _photos = newPhotos;
       _log.info("Scanned ${_photos.length} photos from MediaStore.");
+      _healIndexIfShort(_photos.length);
       _photosController.add(null);
       
     } catch (e) {
@@ -311,6 +333,36 @@ class HybridPhotoRepository implements PhotoRepository {
     }
   }
   
+  static DateTime? _lastIndexHeal;
+  static DateTime? _lastIndexCheck;
+
+  /// Self-heal: photos copied onto the frame by other means can sit unindexed
+  /// (pending) in Android's photo index and silently drop out of the slideshow.
+  /// When the photo folder holds more photos than the index lists, ask Android
+  /// to index them again; the index change then triggers a fresh scan by itself.
+  void _healIndexIfShort(int indexed) {
+    final now = DateTime.now();
+    if (_lastIndexCheck != null && now.difference(_lastIndexCheck!) < const Duration(minutes: 1)) return;
+    _lastIndexCheck = now;
+    () async {
+      try {
+        final root = Directory('/storage/emulated/0/Pictures');
+        if (!await root.exists()) return;
+        var onDisk = 0;
+        await for (final e in root.list(recursive: true, followLinks: false)) {
+          if (e is File && !e.path.contains('/.') && _isImage(e.path)) onDisk++;
+        }
+        if (onDisk <= indexed) return;
+        if (_lastIndexHeal != null && now.difference(_lastIndexHeal!) < const Duration(minutes: 30)) return;
+        _lastIndexHeal = now;
+        _log.info("Photo index lists $indexed of $onDisk photos, asking Android to index again");
+        await const MethodChannel('frame/system').invokeMethod('rescanMedia');
+      } catch (e) {
+        _log.warning("Index check failed", e);
+      }
+    }();
+  }
+
   /// Helper to get all photos from MediaStore
   Future<List<AssetEntity>> _getAllPhotos() async {
     final albums = await PhotoManager.getAssetPathList(
@@ -325,6 +377,7 @@ class HybridPhotoRepository implements PhotoRepository {
     
     if (albums.isEmpty) {
       _log.info("No photo albums found");
+      _healIndexIfShort(0);
       return [];
     }
     
