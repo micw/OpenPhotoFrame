@@ -13,8 +13,16 @@ Use Frameo's settings instead:
 4. Connect the frame to the computer with a USB data cable and accept the
    "Allow USB debugging?" prompt on the frame.
 
-On the Pexar PX-110, installs fail until the vendor install lock is cleared. See
+On the Pexar PX-110 (Frameo/Lexar variant), installs fail until the vendor install
+lock is cleared. See
 [FRAMEO.md](FRAMEO.md#vendor-install-lock-rovendorcustom_recover).
+
+### Pexar-app PX-110 (`PF1106S` firmware)
+
+This variant has no Frameo Beta program and no ADB toggle at all, so ADB can't be
+turned on from the UI. It needs the MediaTek BootROM route — unlock the bootloader
+and flash patched `super`/`vbmeta` with the `ferni7/mtkclient` fork. See
+[FRAMEO.md](FRAMEO.md#enabling-adb-via-mediatek-bootrom).
 
 ### Other Android devices
 
