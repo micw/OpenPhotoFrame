@@ -700,7 +700,7 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
   </div>
   <div class="src-fields" id="sf-icloud">
     <label><span>iCloud Shared Album URL(s) — one link per line</span>
-      <textarea id="icloud-url" rows="3" spellcheck="false" placeholder="https://www.icloud.com/photos/…&#10;https://www.icloud.com/photos/…"></textarea></label>
+      <textarea id="icloud-url" rows="3" spellcheck="false" placeholder="https://photos.icloud.com/shared/album/…&#10;https://www.icloud.com/sharedalbum/#…"></textarea></label>
   </div>
   <div class="src-fields" id="sf-nc">
     <label><span>Share Link URL</span>
@@ -1048,7 +1048,7 @@ async function saveSettings(){
   const friSatTime=friSatOn?parseTime('fri-sat-start'):null;
   // iCloud album links: one per line → single legacy field for one link,
   // album_urls list for several
-  const icloudLines=(document.getElementById('icloud-url').value||'').split(/\r?\n/).map(s=>s.trim()).filter(s=>s.length>0);
+  const icloudLines=(document.getElementById('icloud-url').value||'').split(/\r?\n/).map(s=>s.trim()).filter(s=>s.length>0&&!s.startsWith('#'));
   const icloudPayload=icloudLines.length>1?{album_urls:icloudLines}:{album_url:icloudLines[0]||''};
   const p={
     active_source:src,

@@ -1,8 +1,9 @@
-/// A single iCloud shared-album link with its extracted share token.
+enum ICloudAlbumBackend { sharedStreams, cloudKit }
+
+/// A single public iCloud album link.
 ///
-/// Handles both URL styles:
-///   https://www.icloud.com/sharedalbum/#TOKEN  (token in fragment)
-///   https://www.icloud.com/photos/TOKEN        (token in last path segment)
+/// Accepts legacy `/sharedalbum/#TOKEN` and `/photos/TOKEN` links on
+/// `www.icloud.com`, and `/shared/album/TOKEN` on `photos.icloud.com`.
 ///
 /// [url] may include an inline comment separated by whitespace + `#`, e.g.:
 ///   https://www.icloud.com/photos/TOKEN  # Family holiday
@@ -16,19 +17,39 @@ class IcloudAlbumLink {
   // A comment `#` is always preceded by whitespace; a URL fragment `#` is not.
   String get _cleanUrl => url.replaceFirst(RegExp(r'\s+#.*$'), '').trim();
 
-  String get token {
+  static final _tokenPattern = RegExp(r'^[A-Za-z0-9_-]+$');
+
+  ({ICloudAlbumBackend backend, String token})? get target {
     final uri = Uri.tryParse(_cleanUrl);
-    if (uri == null) return '';
-    if (uri.fragment.isNotEmpty) return uri.fragment;
-    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-    return segments.isEmpty ? '' : segments.last;
+    if (uri == null || uri.userInfo.isNotEmpty) return null;
+    final segments = uri.pathSegments.toList();
+    if (segments.isNotEmpty && segments.last.isEmpty) segments.removeLast();
+
+    final (backend, token) = switch ((uri.host, segments)) {
+      ('photos.icloud.com', ['shared', 'album', final token])
+          when uri.scheme == 'https' && uri.port == 443 =>
+        (ICloudAlbumBackend.cloudKit, token),
+      ('www.icloud.com' || 'icloud.com', ['sharedalbum' || 'photos'])
+          when _isWebUrl(uri) =>
+        (ICloudAlbumBackend.sharedStreams, uri.fragment),
+      ('www.icloud.com' || 'icloud.com', ['photos', final token])
+          when _isWebUrl(uri) =>
+        (
+          ICloudAlbumBackend.sharedStreams,
+          uri.fragment.isNotEmpty ? uri.fragment : token,
+        ),
+      _ => (null, ''),
+    };
+    if (backend == null || !_tokenPattern.hasMatch(token)) return null;
+    return (backend: backend, token: token);
   }
 
-  bool get isValid {
-    final uri = Uri.tryParse(_cleanUrl);
-    if (uri == null) return false;
-    return uri.host.contains('icloud.com') && token.isNotEmpty;
-  }
+  static bool _isWebUrl(Uri uri) =>
+      (uri.scheme == 'https' && uri.port == 443) ||
+      (uri.scheme == 'http' && uri.port == 80);
+
+  String get token => target?.token ?? '';
+  bool get isValid => target != null;
 }
 
 /// Configuration for the iCloud shared-album source.
@@ -42,7 +63,7 @@ class ICloudAlbumSourceConfig {
   final List<IcloudAlbumLink> albums;
 
   const ICloudAlbumSourceConfig({List<IcloudAlbumLink>? albums})
-      : albums = albums ?? const <IcloudAlbumLink>[];
+    : albums = albums ?? const <IcloudAlbumLink>[];
 
   /// Parses multi-line text (one album link per line) into links.
   /// Lines starting with `#` are treated as full-line comments and skipped.
@@ -112,7 +133,9 @@ class ICloudAlbumSourceConfig {
     final seen = <String>{};
     final cleaned = <String>[];
     for (final link in links) {
-      if (link.isNotEmpty && seen.add(link)) cleaned.add(link);
+      if (link.isNotEmpty && !link.startsWith('#') && seen.add(link)) {
+        cleaned.add(link);
+      }
     }
 
     return ICloudAlbumSourceConfig(

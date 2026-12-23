@@ -293,13 +293,13 @@ abstract class AppLocalizations {
   /// No description provided for @icloudAlbumUrlHint.
   ///
   /// In en, this message translates to:
-  /// **'https://www.icloud.com/photos/…\nOne link per line'**
+  /// **'https://photos.icloud.com/shared/album/…\nhttps://www.icloud.com/sharedalbum/#…\nOne link per line'**
   String get icloudAlbumUrlHint;
 
   /// No description provided for @icloudAlbumUrlInvalid.
   ///
   /// In en, this message translates to:
-  /// **'Enter a valid icloud.com/photos shared album URL'**
+  /// **'Enter a valid new or legacy iCloud shared album URL'**
   String get icloudAlbumUrlInvalid;
 
   /// No description provided for @webSettingsAddress.

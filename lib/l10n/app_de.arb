@@ -37,8 +37,8 @@
   "icloudAlbum": "iCloud Geteiltes Album",
   "icloudAlbumSubtitle": "Von Apple Photos geteiltem Album synchronisieren",
   "icloudAlbumUrl": "iCloud geteilte Album-URLs",
-  "icloudAlbumUrlHint": "https://www.icloud.com/photos/…\nEin Link pro Zeile",
-  "icloudAlbumUrlInvalid": "Bitte eine gültige icloud.com/photos-URL eingeben",
+  "icloudAlbumUrlHint": "https://photos.icloud.com/shared/album/…\nhttps://www.icloud.com/sharedalbum/#…\nEin Link pro Zeile",
+  "icloudAlbumUrlInvalid": "Bitte eine gültige neue oder ältere iCloud-URL für ein geteiltes Album eingeben",
   "webSettingsAddress": "Web-Einstellungen verfügbar unter {url}",
   "@webSettingsAddress": {
     "placeholders": {
