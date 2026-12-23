@@ -297,6 +297,153 @@ Diagnostic notes for next time:
   `opf_android_low_memory=0`), eMMC (`opf_emmc_io_errors_total` flat at 0, clean
   dmesg), storage (25 GB free).
 
+## Pexar Frame PX-110 — Pexar-app variant (`PF1106S`)
+
+A second PX-110 ships with Pexar's own app instead of Frameo, and is a different
+device to root. Tell them apart by the fingerprint:
+
+| | Frameo variant (above) | Pexar-app variant |
+|---|---|---|
+| Brand | `Lexar` | `Pexar` |
+| Firmware | `PF1106_*` | `PF1106S_*` (e.g. `PF1106S_V2.10_20260513`) |
+| ADB toggle | Frameo Beta program | **none** |
+| Root out of the box | `/system/xbin/su` setuid, SELinux permissive | **no su**, bootloader locked, AVB enforced |
+
+The Pexar-app build has no ADB option in settings and no setuid `su`, so none of
+the ADB steps above apply until ADB is enabled the hard way. SoC and the 32-bit
+constraint are the same (`dpf1106_mk_32`, MT8167, `armeabi-v7a`). Serial/IP for the
+unit are in `scripts/frame.env` (gitignored).
+
+### Enabling ADB via MediaTek BootROM
+
+Route: read the firmware over the MediaTek BootROM, patch props + AVB, write back.
+Everything is done with `mtkclient`.
+
+**mtkclient must be the fork.** Upstream `bkerler/mtkclient` cannot complete the
+MT8167 preloader handshake. Use
+[`ferni7/mtkclient`](https://github.com/ferni7/mtkclient/tree/preloader-ready-and-zlp-fix),
+branch `preloader-ready-and-zlp-fix` (commit `3c05db7`, "Fix preloader handshake and
+xflash reads on MT8167"). On macOS/Python 3.15 also patch `mfusepy.py` to raise
+`ImportError` when libfuse is missing (only the optional FUSE-mount feature needs it).
+
+**Entering BootROM (buttonless frame, power button only).** No key combo forces
+BootROM. Power the frame fully off, then repeatedly unplug/replug USB to catch the
+BootROM window — the fork's fix lets the handshake complete. `sudo` is needed on
+macOS for USB.
+
+**1. Full read-only backup first** (restore path for a bad flash):
+
+```sh
+cd mtkclient
+sudo python mtk.py rl backup --skip userdata   # writes backup/*.bin
+```
+
+Keep `backup/super.bin` and `backup/vbmeta.bin` pristine. Device state found:
+Android 11 user build, `ro.secure=1`, `ro.debuggable=0`, `ro.adb.secure=1`, AVB
+enforced (`vbmeta*` flags `0x00000000`), bootloader locked (`seccfg` state 1).
+
+**2. Unlock the bootloader:**
+
+```sh
+sudo python mtk.py da seccfg unlock
+```
+
+**3. Patch copies of the images** (never the originals). ADB is enabled with
+same-length in-place byte edits in `super.bin` — no `lpmake` repack, because ext4
+checksums only metadata, not file data. Offsets are in the raw `super` dump
+(`/system/etc/prop.default`, plus one frameo/vendor prop block); verify the "from"
+byte at each before writing:
+
+| offset | from → to | prop |
+|---|---|---|
+| 607924353 | `1`→`0` | `ro.secure` |
+| 607924392 | `1`→`0` | `ro.adb.secure` (system) |
+| 607924433 | `0`→`1` | `ro.debuggable` |
+| 605620885 | `1`→`0` | `ro.adb.secure` (vendor) |
+
+`ro.debuggable=1` + `ro.secure=0` makes init default USB to adb and gives a root,
+no-auth shell. Offsets are firmware-specific — re-find them per build with
+`grep -abo`. Disable AVB in a copy of `vbmeta.bin`: set the byte at offset `123` to
+`0x03` (flags is a big-endian u32 at offset 120 = `HASHTREE_DISABLED` |
+`VERIFICATION_DISABLED`). The top-level flag short-circuits the whole chain, so
+`vbmeta_system`/`vbmeta_vendor` stay stock and only `super`+`vbmeta` need writing.
+The flag is honored only after unlock.
+
+**4. Flash** (keep both files the same size as the originals: `super` 2818572288,
+`vbmeta` 4194304). `~` after a comma in the file list does **not** shell-expand —
+use absolute paths or write `vbmeta` in a separate command:
+
+```sh
+sudo python mtk.py w super,vbmeta /abs/super_patched.bin,/abs/vbmeta_patched.bin
+sudo python mtk.py w vbmeta /abs/vbmeta_patched.bin   # if the combined list skipped it
+```
+
+Reboot. First boot shows the "device unlocked and can't be trusted, boot in 5s"
+warning, which clears itself. Result: authorized root ADB with no auth prompt —
+`uid=0(root) context=u:r:su:s0`, `ro.secure=0`, `ro.debuggable=1`.
+
+### Boot animation hangs after unlock — stale metadata key
+
+Unlock wipes `userdata` but leaves the old file-based-encryption metadata key in
+`/metadata`. After unlock the TEE rejects it and `/data` never mounts, so the frame
+loops on the boot animation. logcat shows:
+
+```
+vold: Key exists, using: /metadata/vold/metadata_encryption/key
+vold: begin failed, code -33
+vold: Failed to prepare /data/system/users/0
+```
+
+Deleting the key alone is not enough (vold then logs `No key found` but won't
+reformat, because `userdata` was never actually wiped). Force a proper factory wipe
+via recovery by writing a BCB to the `misc`/`para` partition — with root ADB, no
+buttons needed:
+
+```sh
+# bcb.img: "boot-recovery" at offset 0, "recovery\n--wipe_data\n" at offset 64, 2048 bytes
+adb push bcb.img /metadata/bcb.img
+adb shell 'dd if=/metadata/bcb.img of=/dev/block/by-name/para bs=2048 count=1; sync'
+adb shell rm -f /metadata/bcb.img
+adb reboot          # recovery wipes userdata+metadata, regenerates the key, reboots
+```
+
+After this `/data` mounts (f2fs on `dm-3`), `sys.boot_completed=1`, and the frame
+reaches the Pexar setup screen with root ADB intact.
+
+### Install lock on `PF1106S` — different from the Frameo unit
+
+The same `ro.vendor.custom_recover=1` lock blocks sideloads
+(`INSTALL_FAILED_INVALID_APK ... not allow to install`), but the Frameo fix
+(zeroing `proinfo` byte `0x3FE`) does **not** work here — that byte is already `0`
+and the prop still reads `1`. `/vendor/bin/nvram_daemon` sets it from an NVRAM
+product-info record (not the raw `proinfo` head), and the `/vendor` ext4 is full,
+so you cannot drop an init `.rc` to pre-set the prop.
+
+Because AVB/verity is disabled (above), `/vendor` is writable. Patch the daemon's
+property-name string so it sets a harmless prop and the real one stays unset — the
+PMS check then defaults to `0`. The string `ro.vendor.custom_recover` is at file
+offset `0x1479`, null-bounded, one occurrence; change the last byte `r`→`x`:
+
+```sh
+adb pull /vendor/bin/nvram_daemon nvram_daemon
+# edit: byte at 0x1479+23 'r'(0x72) -> 'x'(0x78)  => "ro.vendor.custom_recovex"
+adb push nvram_daemon.patched /data/local/tmp/
+adb shell 'mount -o rw,remount /vendor
+  dd if=/data/local/tmp/nvram_daemon.patched of=/vendor/bin/nvram_daemon \
+     bs=14252 count=1 conv=notrunc          # same size, no new blocks (fs is full)
+  chmod 0755 /vendor/bin/nvram_daemon
+  chown root:shell /vendor/bin/nvram_daemon
+  chcon u:object_r:nvram_daemon_exec:s0 /vendor/bin/nvram_daemon
+  sync'
+adb reboot
+adb shell getprop ro.vendor.custom_recover   # empty -> installs allowed
+```
+
+Then `adb install -r -g <app-armeabi-v7a>.apk` succeeds. Pin the launcher with
+`cmd package set-home-activity io.github.micw.openphotoframe/.MainActivity`. Keep a
+backup of the stock `nvram_daemon` to revert. Side effect, as on the Frameo unit:
+the notification shade re-enables.
+
 ## Previous device: Frameo 106K (retired)
 
 Rockchip RK3326, Android 11. Returned to Amazon after
