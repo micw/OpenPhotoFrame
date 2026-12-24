@@ -1,0 +1,218 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
+import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
+import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
+import 'package:open_photo_frame/infrastructure/services/update_service.dart';
+import 'package:open_photo_frame/infrastructure/services/web_server_service.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  PackageInfo.setMockInitialValues(
+    appName: 'Open Photo Frame',
+    packageName: 'test.openphotoframe',
+    version: '1.12.8',
+    buildNumber: '24',
+    buildSignature: '',
+  );
+
+  late Directory tempDir;
+  late JsonConfigService config;
+  late Dio dio;
+  late UpdateService updater;
+  late WebServerService server;
+  late Uri base;
+  late HttpClient client;
+  late Future<Map<String, Object?>> Function() latest;
+  late List<UpdateInfo> prompts;
+  late int releaseRequests;
+
+  const password = 'test-password';
+  final authorization =
+      'Basic ${base64.encode(utf8.encode('frame:$password'))}';
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('web-settings-update-');
+    config = JsonConfigService(
+      defaultConfigLoader: () async => '{}',
+      documentsDirectoryProvider: () async => tempDir,
+    );
+    await config.load();
+    config.webUiPassword = password;
+    config.autoUpdateEnabled = false;
+    config.autoUpdateSilent = true;
+    prompts = [];
+    releaseRequests = 0;
+    latest = () async => _release('1.12.9');
+    dio = Dio()
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) async {
+            expect(request.uri.host, 'api.github.com');
+            expect(
+              request.uri.path,
+              '/repos/ferni7/OpenPhotoFrame/releases/latest',
+            );
+            releaseRequests++;
+            try {
+              handler.resolve(
+                Response(requestOptions: request, data: await latest()),
+              );
+            } catch (error) {
+              handler.reject(
+                DioException(requestOptions: request, error: error),
+              );
+            }
+          },
+        ),
+      );
+    updater = UpdateService(configProvider: config, dio: dio, isAndroid: true)
+      ..onUpdateAvailable = prompts.add;
+    server = WebServerService(
+      configProvider: config,
+      photoService: _UnusedPhotoService(),
+      storageProvider: _UnusedStorageProvider(),
+      updateService: updater,
+    );
+    await server.start(address: InternetAddress.loopbackIPv4, listenPort: 0);
+    base = Uri(scheme: 'http', host: '127.0.0.1', port: server.boundPort!);
+    client = _RealHttpClient().createHttpClient(null);
+  });
+
+  tearDown(() async {
+    client.close(force: true);
+    await server.stop();
+    updater.dispose();
+    dio.close();
+    config.dispose();
+    await tempDir.delete(recursive: true);
+  });
+
+  Future<({int code, String body})> request(
+    String method,
+    String path, {
+    bool authenticate = true,
+    String? origin,
+  }) async {
+    final req = await client.openUrl(method, base.resolve(path));
+    if (authenticate) {
+      req.headers.set(HttpHeaders.authorizationHeader, authorization);
+    }
+    if (origin != null) req.headers.set('origin', origin);
+    final res = await req.close();
+    return (code: res.statusCode, body: await utf8.decodeStream(res));
+  }
+
+  test(
+    'web settings shows the installed version and a manual update button',
+    () async {
+      final page = await request('GET', '/');
+      expect(page.code, 200);
+      expect(page.body, contains('<h1>Open Photo Frame 1.12.8</h1>'));
+      expect(page.body, contains('Check for updates</button>'));
+      expect(page.body, isNot(contains('@@APP_VERSION@@')));
+      expect(releaseRequests, 0);
+    },
+  );
+
+  test(
+    'requires authentication and rejects checks from a different origin',
+    () async {
+      final noAuth = await request(
+        'POST',
+        '/api/update/check',
+        authenticate: false,
+      );
+      expect(noAuth.code, 401);
+      final foreign = await request(
+        'POST',
+        '/api/update/check',
+        origin: 'http://other.example',
+      );
+      expect(foreign.code, 403);
+      final get = await request('GET', '/api/update/check');
+      expect(get.code, 404);
+      expect(releaseRequests, 0);
+    },
+  );
+
+  test(
+    'manual web check works with automatic updates off and prompts on the frame',
+    () async {
+      final available = await request(
+        'POST',
+        '/api/update/check',
+        origin: base.origin,
+      );
+      expect(available.code, 200);
+      expect(jsonDecode(available.body), {
+        'status': 'available',
+        'version': '1.12.9',
+      });
+      expect(prompts.single.version, '1.12.9');
+      expect(config.autoUpdateEnabled, isFalse);
+      expect(releaseRequests, 1);
+    },
+  );
+
+  test('distinguishes current, missing APK, and failed checks', () async {
+    latest = () async => _release('1.12.8');
+    final current = await request('POST', '/api/update/check');
+    expect(jsonDecode(current.body), {'status': 'current'});
+
+    latest = () async => {'tag_name': 'v1.12.9', 'assets': []};
+    final unavailable = await request('POST', '/api/update/check');
+    expect(jsonDecode(unavailable.body), {'status': 'unavailable'});
+
+    latest = () async => throw const SocketException('Test network failure');
+    final failed = await request('POST', '/api/update/check');
+    expect(jsonDecode(failed.body), {'status': 'failed'});
+    expect(prompts, isEmpty);
+  });
+
+  test('a concurrent browser check reports busy', () async {
+    final fetching = Completer<void>();
+    final release = Completer<Map<String, Object?>>();
+    latest = () {
+      fetching.complete();
+      return release.future;
+    };
+    final first = request('POST', '/api/update/check');
+    try {
+      await fetching.future;
+      final busy = await request('POST', '/api/update/check');
+      expect(jsonDecode(busy.body), {'status': 'busy'});
+      expect(releaseRequests, 1);
+    } finally {
+      release.complete(_release('1.12.8'));
+      await first;
+    }
+  });
+}
+
+Map<String, Object?> _release(String version) => {
+  'tag_name': 'v$version',
+  'assets': [
+    {
+      'name': 'OpenPhotoFrame-$version.apk',
+      'browser_download_url': 'https://example.org/frame.apk',
+    },
+  ],
+};
+
+class _UnusedPhotoService implements PhotoService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _UnusedStorageProvider implements StorageProvider {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _RealHttpClient extends HttpOverrides {}

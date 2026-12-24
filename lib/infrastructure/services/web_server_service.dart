@@ -7,12 +7,14 @@ import 'package:flutter/painting.dart';
 import 'native_screen_control_service.dart';
 
 import 'package:logging/logging.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../domain/interfaces/config_provider.dart';
 import '../../domain/interfaces/storage_provider.dart';
 import 'android_runtime_settings_sync.dart';
 import 'icloud_album_source_config.dart';
 import 'photo_service.dart';
+import 'update_service.dart';
 
 class WebServerService {
   static const int port = 8080;
@@ -21,13 +23,16 @@ class WebServerService {
     required ConfigProvider configProvider,
     required PhotoService photoService,
     required StorageProvider storageProvider,
+    required UpdateService updateService,
   })  : _config = configProvider,
         _photoService = photoService,
-        _storageProvider = storageProvider;
+        _storageProvider = storageProvider,
+        _updateService = updateService;
 
   final ConfigProvider _config;
   final PhotoService _photoService;
   final StorageProvider _storageProvider;
+  final UpdateService _updateService;
   final _log = Logger('WebServerService');
 
   HttpServer? _server;
@@ -43,9 +48,12 @@ class WebServerService {
   bool _processScanInFlight = false;
 
   String? get lanIp => _lanIp;
-  String? get serverUrl => _lanIp != null ? 'http://$_lanIp:$port' : null;
+  int? get boundPort => _server?.port;
+  String? get serverUrl => _lanIp != null && boundPort != null
+      ? 'http://$_lanIp:$boundPort'
+      : null;
 
-  Future<void> start() async {
+  Future<void> start({InternetAddress? address, int listenPort = port}) async {
     // Capture all app log records into a rolling buffer
     _logSub = Logger.root.onRecord.listen((r) {
       final entry = <String, String>{
@@ -60,11 +68,11 @@ class WebServerService {
 
     try {
       _lanIp = await _findLanIp();
-      _server = await HttpServer.bind(InternetAddress.anyIPv4, port);
-      _log.info('Web settings server on port $port (LAN: $_lanIp)');
+      _server = await HttpServer.bind(address ?? InternetAddress.anyIPv4, listenPort);
+      _log.info('Web settings server on port $boundPort (LAN: $_lanIp)');
       _handleRequests();
     } catch (e) {
-      _log.severe('Failed to start web server on port $port: $e');
+      _log.severe('Failed to start web server on port $listenPort: $e');
     }
   }
 
@@ -112,7 +120,7 @@ class WebServerService {
     }
 
     if (method == 'GET' && path == '/') {
-      _sendHtml(request, _settingsPage);
+      await _serveSettings(request);
     } else if (method == 'GET' && path == '/api/config') {
       _sendJson(request, _buildConfigMap());
     } else if (method == 'POST' && path == '/api/config') {
@@ -121,6 +129,8 @@ class WebServerService {
       _sendJson(request, _buildStatusMap());
     } else if (method == 'POST' && path == '/api/sync') {
       _handleTriggerSync(request);
+    } else if (method == 'POST' && path == '/api/update/check') {
+      await _handleUpdateCheck(request);
     } else if (method == 'POST' && path == '/api/photos') {
       await _handleUploadPhoto(request);
     } else if (method == 'GET' && path == '/api/log') {
@@ -323,6 +333,30 @@ class WebServerService {
       _log.warning('Web-triggered sync error: $e');
     });
     _sendJson(request, {'ok': true, 'message': 'Sync started'});
+  }
+
+  Future<void> _serveSettings(HttpRequest request) async {
+    var version = '';
+    try {
+      version = (await PackageInfo.fromPlatform()).version.trim();
+    } catch (error) {
+      _log.warning('Could not read the installed version', error);
+    }
+    final suffix = version.isEmpty ? '' : ' ${const HtmlEscape().convert(version)}';
+    _sendHtml(request, _settingsPage.replaceAll('@@APP_VERSION@@', suffix));
+  }
+
+  Future<void> _handleUpdateCheck(HttpRequest request) async {
+    final origin = request.headers.value('origin');
+    if (origin != null && origin != request.requestedUri.origin) {
+      _sendError(request, 403, 'Update checks must come from this settings page');
+      return;
+    }
+    final result = await _updateService.checkForUpdateFromWeb();
+    _sendJson(request, {
+      'status': result.status.name,
+      if (result.update case final update?) 'version': update.version,
+    });
   }
 
   Future<void> _handleUploadPhoto(HttpRequest request) async {
@@ -632,7 +666,7 @@ class WebServerService {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Open Photo Frame — Settings</title>
+<title>Open Photo Frame@@APP_VERSION@@ — Settings</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:system-ui,sans-serif;background:#111;color:#eee;padding:16px;max-width:700px;margin:0 auto}
@@ -682,7 +716,7 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 </style>
 </head>
 <body>
-<h1>Open Photo Frame</h1>
+<h1>Open Photo Frame@@APP_VERSION@@</h1>
 
 <div id="status-bar">
   <span>Photos: <b id="s-count">…</b></span>
@@ -875,6 +909,10 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
   <div class="toggle">
     <span>Automatic updates<small>Check GitHub for new versions</small></span>
     <input type="checkbox" id="auto-update">
+  </div>
+  <div class="btn-row" style="align-items:center;margin-bottom:10px">
+    <button class="btn-s" type="button" id="check-update" onclick="checkForUpdates()">Check for updates</button>
+    <span id="update-status" role="status" style="font-size:.85rem;color:#bbb"></span>
   </div>
   <div class="row">
     <label for="web-ui-password">Web UI password<small>Protects this page and the API. Leave blank to disable. /metrics stays open for Prometheus.</small></label>
@@ -1092,6 +1130,31 @@ async function saveSettings(){
 async function syncNow(){
   try{await fetch('/api/sync',{method:'POST'});toast('Sync started','ok');setTimeout(load,2000);}
   catch(e){toast('Failed: '+e,'err');}
+}
+
+async function checkForUpdates(){
+  const button=document.getElementById('check-update');
+  const status=document.getElementById('update-status');
+  button.disabled=true;
+  status.textContent='Checking for updates…';
+  try{
+    const response=await fetch('/api/update/check',{method:'POST'});
+    if(!response.ok) throw new Error('HTTP '+response.status);
+    const result=await response.json();
+    const messages={
+      available:`Version ${result.version} is available. Confirm the update on the frame.`,
+      current:"You're up to date.",
+      busy:'An update check or install is already in progress.',
+      unsupported:'Update checks are only available on Android.',
+      unavailable:'No installable update was found.',
+      failed:'Could not check for updates. Try again.',
+    };
+    status.textContent=messages[result.status]||messages.failed;
+  }catch(e){
+    status.textContent='Could not check for updates. Try again.';
+  }finally{
+    button.disabled=false;
+  }
 }
 
 /* ---- upload ---- */

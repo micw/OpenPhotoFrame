@@ -403,7 +403,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       },
       child: Scaffold(
       appBar: AppBar(
-        title: Text(AppLocalizations.of(context)!.settings),
+        title: Text(_appVersion.isEmpty
+            ? 'Open Photo Frame'
+            : 'Open Photo Frame $_appVersion'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () async {
