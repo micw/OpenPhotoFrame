@@ -110,11 +110,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get icloudAlbumUrlHint =>
-      'https://www.icloud.com/photos/…\nOne link per line';
+      'https://photos.icloud.com/shared/album/…\nhttps://www.icloud.com/sharedalbum/#…\nOne link per line';
 
   @override
   String get icloudAlbumUrlInvalid =>
-      'Enter a valid icloud.com/photos shared album URL';
+      'Enter a valid new or legacy iCloud shared album URL';
 
   @override
   String webSettingsAddress(String url) {

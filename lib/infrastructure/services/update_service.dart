@@ -30,6 +30,22 @@ class UpdateInfo {
 
 typedef UpdatePromptCallback = void Function(UpdateInfo info);
 
+enum UpdateCheckStatus {
+  available,
+  current,
+  busy,
+  unsupported,
+  unavailable,
+  failed,
+}
+
+class UpdateCheckResult {
+  const UpdateCheckResult(this.status, {this.update});
+
+  final UpdateCheckStatus status;
+  final UpdateInfo? update;
+}
+
 /// Opt-in self-update against GitHub releases.
 ///
 /// Checks at most once per [_checkInterval], compares against the installed
@@ -39,8 +55,11 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   UpdateService({
     required ConfigProvider configProvider,
     Dio? dio,
-  })  : _config = configProvider,
-        _dio = dio ?? Dio();
+    bool? isAndroid,
+  }) : _config = configProvider,
+       _isAndroid = isAndroid ?? Platform.isAndroid,
+       _dio =
+           dio ?? Dio(BaseOptions(connectTimeout: const Duration(seconds: 15)));
 
   static const _owner = 'ferni7';
   static const _repo = 'OpenPhotoFrame';
@@ -53,6 +72,7 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   static const _minCheckGap = Duration(hours: 4);
 
   final ConfigProvider _config;
+  final bool _isAndroid;
   final Dio _dio;
   final _log = Logger('UpdateService');
 
@@ -69,7 +89,7 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   bool get isInstalling => _installing;
 
   void start() {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     _timer?.cancel();
     // 8h periodic fallback while the app stays alive.
     _timer = Timer.periodic(_checkInterval, (_) => checkForUpdate());
@@ -107,39 +127,59 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   /// Checks GitHub for a newer release. Returns the update if a newer one is
   /// available (and not skipped), else null. Triggers the silent install or the
   /// prompt callback as configured.
-  Future<UpdateInfo?> checkForUpdate({bool manual = false}) async {
-    if (!Platform.isAndroid) return null;
-    if (!manual && !_config.autoUpdateEnabled) return null;
-    if (_busy) return null;
+  Future<UpdateInfo?> checkForUpdate({bool manual = false}) async =>
+      (await _checkForUpdate(manual: manual, allowSilentInstall: true)).update;
+
+  /// A browser can request a check, but the frame must confirm installation.
+  Future<UpdateCheckResult> checkForUpdateFromWeb() =>
+      _checkForUpdate(manual: true, allowSilentInstall: false);
+
+  Future<UpdateCheckResult> _checkForUpdate({
+    required bool manual,
+    required bool allowSilentInstall,
+  }) async {
+    if (!_isAndroid) {
+      return const UpdateCheckResult(UpdateCheckStatus.unsupported);
+    }
+    if (!manual && !_config.autoUpdateEnabled) {
+      return const UpdateCheckResult(UpdateCheckStatus.unavailable);
+    }
+    if (_busy || _installing) {
+      return const UpdateCheckResult(UpdateCheckStatus.busy);
+    }
     _busy = true;
     try {
       final info = await _fetchLatest();
       _config.autoUpdateLastCheck = DateTime.now();
       await _config.save();
-      if (info == null) return null;
+      if (info == null) {
+        return const UpdateCheckResult(UpdateCheckStatus.unavailable);
+      }
 
       final pkg = await PackageInfo.fromPlatform();
       if (_compareVersions(info.version, pkg.version) <= 0) {
         _log.info(
           'No newer release (current ${pkg.version}, latest ${info.version})',
         );
-        return null;
+        return const UpdateCheckResult(UpdateCheckStatus.current);
       }
       if (!manual && _config.autoUpdateSkippedVersion == info.version) {
         _log.info('Update ${info.version} was skipped by user');
-        return null;
+        return const UpdateCheckResult(UpdateCheckStatus.unavailable);
       }
 
-      if (_config.autoUpdateSilent && await canInstallSilently()) {
+      if (allowSilentInstall &&
+          _config.autoUpdateSilent &&
+          await canInstallSilently()) {
         _log.info('Silently updating to ${info.version}');
         await downloadAndInstall(info);
       } else {
         onUpdateAvailable?.call(info);
       }
-      return info;
+      return UpdateCheckResult(UpdateCheckStatus.available, update: info);
     } catch (e, st) {
       _log.warning('Update check failed', e, st);
-      return null;
+      return const UpdateCheckResult(UpdateCheckStatus.failed);
     } finally {
       _busy = false;
     }
@@ -156,6 +196,7 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
       'https://api.github.com/repos/$_owner/$_repo/releases/latest',
       options: Options(
         responseType: ResponseType.json,
+        receiveTimeout: const Duration(seconds: 15),
         headers: {'Accept': 'application/vnd.github+json'},
       ),
     );

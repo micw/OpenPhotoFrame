@@ -156,22 +156,7 @@ class OpenPhotoFrameApp extends StatelessWidget {
           },
         ),
 
-        // Web settings UI — accessible from any browser on the LAN at port 8080
-        Provider<WebServerService>(
-          lazy: false,
-          create: (context) {
-            final service = WebServerService(
-              configProvider: context.read<ConfigProvider>(),
-              photoService: context.read<PhotoService>(),
-              storageProvider: context.read<StorageProvider>(),
-            );
-            service.start();
-            return service;
-          },
-          dispose: (_, service) => service.stop(),
-        ),
-
-        // Opt-in GitHub self-updater (no-op unless enabled in settings)
+        // GitHub self-updater. Automatic checks are opt-in.
         ChangeNotifierProvider<UpdateService>(
           lazy: false,
           create: (context) {
@@ -187,6 +172,22 @@ class OpenPhotoFrameApp extends StatelessWidget {
             service.start();
             return service;
           },
+        ),
+
+        // Web settings UI — accessible from any browser on the LAN at port 8080
+        Provider<WebServerService>(
+          lazy: false,
+          create: (context) {
+            final service = WebServerService(
+              configProvider: context.read<ConfigProvider>(),
+              photoService: context.read<PhotoService>(),
+              storageProvider: context.read<StorageProvider>(),
+              updateService: context.read<UpdateService>(),
+            );
+            service.start();
+            return service;
+          },
+          dispose: (_, service) => service.stop(),
         ),
       ],
       child: MaterialApp(
