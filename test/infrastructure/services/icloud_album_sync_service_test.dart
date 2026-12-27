@@ -159,6 +159,33 @@ void main() {
     },
   );
 
+  test('album rows preserve descriptions and switches across both editors', () {
+    final old = ICloudAlbumSourceConfig.fromMap({
+      'album_urls': ['$_legacy # Travel #2026', _cloudKit],
+    });
+    final rows = old.albums.map((a) => a.toRow()).toList();
+    expect(rows.first, {
+      'url': _legacy,
+      'description': 'Travel #2026',
+      'enabled': true,
+    });
+    rows.first['enabled'] = false;
+    final saved = ICloudAlbumSourceConfig.fromMap({'albums': rows}).toMap();
+    final reloaded = ICloudAlbumSourceConfig.fromMap(saved);
+    expect(reloaded.enabledAlbums.single.url, _cloudKit);
+    expect(
+      ICloudAlbumSourceConfig.fromLinkText(reloaded.linksText).toMap(),
+      saved,
+    );
+  });
+
+  test('all albums disabled skips requests and orphan cleanup', () async {
+    await cached('paused');
+    await sync('! $_legacy\n! $_cloudKit', deleteOrphans: true);
+    expect(apple.requests, isEmpty);
+    expect(await photos(), hasLength(1));
+  });
+
   test('downloads only Medium JPEG, including Live Photo stills', () async {
     apple.pages = {
       'zone-a': [
