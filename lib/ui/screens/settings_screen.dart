@@ -806,6 +806,22 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             const SizedBox(height: 8),
 
             _buildAutoUpdateSection(),
+            ListTile(
+              leading: const Icon(Icons.preview),
+              title: const Text('Album editor preview'),
+              subtitle: const Text('Sample albums only. Does not change frame settings.'),
+              onTap: () async {
+                try {
+                  await const MethodChannel('openphotoframe/album_preview')
+                      .invokeMethod<void>('open');
+                } on PlatformException {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Album preview unavailable.')),
+                  );
+                }
+              },
+            ),
 
             const SizedBox(height: 24),
             const Divider(),

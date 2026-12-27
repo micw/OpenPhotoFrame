@@ -47,6 +47,17 @@ class MainActivity : FlutterActivity() {
 
         updaterHandler = UpdaterHandler(this)
         updaterHandler.configureChannel(flutterEngine)
+
+        io.flutter.plugin.common.MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "openphotoframe/album_preview"
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "open") {
+                AlbumPreviewDialog(this).show()
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
     }
 
     override fun onStart() {
