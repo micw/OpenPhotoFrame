@@ -11,11 +11,27 @@ enum ICloudAlbumBackend { sharedStreams, cloudKit }
 class IcloudAlbumLink {
   final String url;
 
-  const IcloudAlbumLink(this.url);
+  final bool enabled;
+
+  const IcloudAlbumLink(this.url, {this.enabled = true});
+
+  // Preserve the switch state in the on-device multi-line settings editor.
+  factory IcloudAlbumLink.fromLine(String line) => line.startsWith('! ')
+      ? IcloudAlbumLink(line.substring(2).trim(), enabled: false)
+      : IcloudAlbumLink(line);
+
+  String get line => '${enabled ? '' : '! '}${url.trim()}';
+
+  Map<String, dynamic> toRow() => {
+    'url': _cleanUrl,
+    'description': _comment.firstMatch(url)?.group(1)?.trim() ?? '',
+    'enabled': enabled,
+  };
 
   // Strips trailing " # comment" while preserving "#TOKEN" fragments.
   // A comment `#` is always preceded by whitespace; a URL fragment `#` is not.
-  String get _cleanUrl => url.replaceFirst(RegExp(r'\s+#.*$'), '').trim();
+  static final _comment = RegExp(r'\s+#(.*)$');
+  String get _cleanUrl => url.replaceFirst(_comment, '').trim();
 
   static final _tokenPattern = RegExp(r'^[A-Za-z0-9_-]+$');
 
@@ -57,7 +73,7 @@ class IcloudAlbumLink {
 /// Supports multiple shared albums: users enter one link per line.
 /// Stored on disk either as the legacy single-`album_url` map (which is still
 /// read and written for a single album, for backward compatibility) or as a
-/// `album_urls` list.
+/// `album_urls` list. Configurations with disabled albums use `albums` rows.
 class ICloudAlbumSourceConfig {
   /// All configured album links (empty entries already filtered out).
   final List<IcloudAlbumLink> albums;
@@ -74,7 +90,7 @@ class ICloudAlbumSourceConfig {
         .split(RegExp(r'\r?\n'))
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty && !s.startsWith('#'))
-        .map(IcloudAlbumLink.new)
+        .map(IcloudAlbumLink.fromLine)
         .toList();
   }
 
@@ -88,7 +104,7 @@ class ICloudAlbumSourceConfig {
   String get albumUrl => albums.isEmpty ? '' : albums.first.url.trim();
 
   /// All album links, one per line (for UI text fields).
-  String get linksText => albums.map((a) => a.url.trim()).join('\n');
+  String get linksText => albums.map((a) => a.line).join('\n');
 
   String get token {
     final first = albums.where((a) => a.token.isNotEmpty).toList();
@@ -100,13 +116,32 @@ class ICloudAlbumSourceConfig {
   /// multi-album support; it must be true before the source is activated
   /// (e.g. by [ICloudAlbumSyncService]) — a non-empty list of garbage
   /// links is NOT valid.
-  bool get isValid => albums.isNotEmpty && albums.every((a) => a.isValid);
+  bool get isValid =>
+      enabledAlbums.isNotEmpty && enabledAlbums.every((a) => a.isValid);
+
+  Iterable<IcloudAlbumLink> get enabledAlbums => albums.where((a) => a.enabled);
 
   /// Non-empty links that are not valid icloud.com shared-album URLs.
   List<String> get invalidLinks =>
-      albums.where((a) => !a.isValid).map((a) => a.url.trim()).toList();
+      enabledAlbums.where((a) => !a.isValid).map((a) => a.url.trim()).toList();
 
   factory ICloudAlbumSourceConfig.fromMap(Map<String, dynamic> config) {
+    final rows = config['albums'];
+    if (rows is List) {
+      final albums = <IcloudAlbumLink>[];
+      for (final row in rows.whereType<Map>()) {
+        final url = row['url'];
+        if (url is! String || url.trim().isEmpty) continue;
+        final description = (row['description'] as String? ?? '').trim();
+        albums.add(
+          IcloudAlbumLink(
+            description.isEmpty ? url.trim() : '${url.trim()} # $description',
+            enabled: row['enabled'] != false,
+          ),
+        );
+      }
+      return ICloudAlbumSourceConfig(albums: albums);
+    }
     final links = <String>[];
 
     // New format: list of URLs.
@@ -144,6 +179,9 @@ class ICloudAlbumSourceConfig {
   }
 
   Map<String, dynamic> toMap() {
+    if (albums.any((a) => !a.enabled)) {
+      return {'albums': albums.map((a) => a.toRow()).toList()};
+    }
     final urls = albums.map((a) => a.url.trim()).toList();
     if (urls.length <= 1) {
       // Keep the legacy format on disk for a single album so existing

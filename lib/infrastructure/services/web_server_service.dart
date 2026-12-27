@@ -197,7 +197,9 @@ class WebServerService {
   Map<String, dynamic> _buildConfigMap() => {
         // Source
         'active_source': _config.activeSourceType,
-        'icloud_album': _config.getSourceConfig('icloud_album'),
+        'icloud_album': {'albums': ICloudAlbumSourceConfig.fromMap(
+          _config.getSourceConfig('icloud_album'),
+        ).albums.map((album) => album.toRow()).toList()},
         'nextcloud_link': _config.getSourceConfig('nextcloud_link'),
         // Slideshow
         'slide_duration_seconds': _config.slideDurationSeconds,
@@ -678,7 +680,9 @@ label>span{display:block;font-size:.8rem;color:#999;margin-bottom:4px}
 input[type=url],input[type=text],select,textarea{width:100%;padding:8px 10px;background:#2a2a2a;
   border:1px solid #444;border-radius:6px;color:#eee;font-size:.9rem}
 input[type=url]:focus,input[type=text]:focus,select:focus,textarea:focus{outline:none;border-color:#7c5cfc}
-textarea{resize:vertical;font-family:inherit;line-height:1.5}
+.album-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto auto;gap:8px;align-items:end;margin-bottom:12px}
+.album-row label{margin:0}.album-row button{padding:8px}
+@media(max-width:560px){.album-row{grid-template-columns:1fr auto;padding-bottom:12px;border-bottom:1px solid #444}.album-row label:nth-child(-n+2){grid-column:1/-1}}
 select option{background:#2a2a2a}
 .row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .row>label{margin:0;flex:1}
@@ -733,8 +737,14 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
     <label class="src-opt" id="opt-nc"><input type="radio" name="src" value="nextcloud_link"> Nextcloud / WebDAV</label>
   </div>
   <div class="src-fields" id="sf-icloud">
-    <label><span>iCloud Shared Album URL(s) — one link per line</span>
-      <textarea id="icloud-url" rows="3" spellcheck="false" placeholder="https://photos.icloud.com/shared/album/…&#10;https://www.icloud.com/sharedalbum/#…"></textarea></label>
+    <div id="album-list"></div>
+    <template id="album-template"><div class="album-row">
+      <label><span>Album URL</span><input type="url" spellcheck="false" placeholder="https://…"></label>
+      <label><span>Description</span><input type="text" placeholder="Optional"></label>
+      <label><span>Enabled</span><input type="checkbox" checked></label>
+      <button type="button" class="btn-s" onclick="this.parentNode.remove()">Remove</button>
+    </div></template>
+    <button type="button" class="btn-s" onclick="addAlbum().focus()">Add album</button>
   </div>
   <div class="src-fields" id="sf-nc">
     <label><span>Share Link URL</span>
@@ -967,6 +977,15 @@ async function load(){
   }catch(e){toast('Failed to load: '+e,'err');}
 }
 
+function addAlbum(album={}){
+  const row=document.getElementById('album-template').content.firstElementChild.cloneNode(true);
+  const [url,description,enabled]=row.querySelectorAll('input');
+  url.value=album.url||'';
+  description.value=album.description||'';
+  enabled.checked=album.enabled!==false;
+  document.getElementById('album-list').appendChild(row);
+  return url;
+}
 function applyConfig(c){
   // Source
   const src=c.active_source||'';
@@ -975,11 +994,9 @@ function applyConfig(c){
     r.closest('.src-opt').classList.toggle('active',r.value===src);
   });
   showSrcFields(src);
-  // iCloud album: accept legacy single album_url or album_urls list
-  const icloudCfg=c.icloud_album||{};
-  const icloudUrls=Array.isArray(icloudCfg.album_urls)?icloudCfg.album_urls
-    :(icloudCfg.album_url?[icloudCfg.album_url]:[]);
-  set('icloud-url',icloudUrls.join('\n'));
+  document.getElementById('album-list').textContent='';
+  const albums=c.icloud_album.albums;
+  if(albums.length) albums.forEach(addAlbum); else addAlbum();
   set('nc-url',(c.nextcloud_link||{}).url||'');
 
   // Slideshow
@@ -1084,10 +1101,11 @@ async function saveSettings(){
   const src=document.querySelector('input[name=src]:checked')?.value||'';
   const friSatOn=document.getElementById('fri-sat-on').checked;
   const friSatTime=friSatOn?parseTime('fri-sat-start'):null;
-  // iCloud album links: one per line → single legacy field for one link,
-  // album_urls list for several
-  const icloudLines=(document.getElementById('icloud-url').value||'').split(/\r?\n/).map(s=>s.trim()).filter(s=>s.length>0&&!s.startsWith('#'));
-  const icloudPayload=icloudLines.length>1?{album_urls:icloudLines}:{album_url:icloudLines[0]||''};
+  const albums=Array.from(document.querySelectorAll('#album-list .album-row'),row=>{
+    const [url,description,enabled]=row.querySelectorAll('input');
+    return {url:url.value.trim(),description:description.value.trim(),enabled:enabled.checked};
+  }).filter(album=>album.url);
+  const icloudPayload={albums};
   const p={
     active_source:src,
     icloud_album:icloudPayload,

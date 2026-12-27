@@ -46,7 +46,8 @@ class ICloudAlbumSyncService implements SyncProvider {
     bool deleteOrphanedFiles = false,
     SyncProgressCallback? onProgress,
   }) async {
-    if (_config.albums.isEmpty) return;
+    final albums = _config.enabledAlbums.toList();
+    if (albums.isEmpty) return;
     final dir = await _storageProvider.getPhotoDirectory();
     await dir.create(recursive: true);
     final dio = _dio ?? Dio();
@@ -57,7 +58,7 @@ class ICloudAlbumSyncService implements SyncProvider {
       final legacyAlbums = <(String, String, Map<String, _LegacyDerivative>)>[];
       var listedAlbums = 0;
       String? firstError;
-      for (final (index, link) in _config.albums.indexed) {
+      for (final (index, link) in albums.indexed) {
         final target = link.target;
         try {
           if (target == null) {
@@ -144,7 +145,7 @@ class ICloudAlbumSyncService implements SyncProvider {
 
       await _downloadPhotos(dio, dir, downloads, onProgress);
       if (deleteOrphanedFiles) {
-        if (listedAlbums == _config.albums.length) {
+        if (listedAlbums == albums.length) {
           await _deleteOrphans(dir, inventory);
         } else {
           _log.warning(
