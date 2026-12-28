@@ -49,6 +49,7 @@ Status, 28 December 2026: `SettingsService` holds the contract, and the native s
 - The browser can no longer change the URL of a WebDAV server that has a stored password. Milestone 3 planned this, but redacting the password has no effect without it.
 - Labels and options are still defined separately in each editor.
 - Tested on the Echo Show 8 on 28 December 2026 with the signed build of `2d2021d`. The user reported passes for a browser change appearing on the frame, the conflict prompt, and **Sync Now** in the browser. Settings and albums were unchanged after the upgrade from `0a0f953`.
+- Tested on the Echo Show 8 on 28 December 2026 with the signed build of `bddb224`. The user reported passes for both **Save** buttons on the settings screen and for the saved changes appearing in the browser. Settings and albums were unchanged after the upgrade from `2d2021d`.
 
 ### 3. Extract the shared page and migrate the remote browser
 
