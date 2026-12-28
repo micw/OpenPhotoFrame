@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../domain/interfaces/config_provider.dart';
+import '../../domain/interfaces/settings_store.dart';
 
 enum ConfigLoadState {
   clean,
@@ -43,7 +44,7 @@ class ConfigLoadResult {
   bool get requiresUserNotice => state != ConfigLoadState.clean;
 }
 
-class JsonConfigService extends ConfigProvider {
+class JsonConfigService extends ConfigProvider implements SettingsStore {
   JsonConfigService({
     Future<String> Function()? defaultConfigLoader,
     Future<Directory> Function()? documentsDirectoryProvider,
@@ -59,6 +60,9 @@ class JsonConfigService extends ConfigProvider {
   Map<String, dynamic> _config = {};
   File? _configFile;
   ConfigLoadResult _lastLoadResult = const ConfigLoadResult.clean();
+
+  // Every write to the config files waits for the previous one.
+  Future<void> _writeTail = Future.value();
 
   ConfigLoadResult get lastLoadResult => _lastLoadResult;
 
@@ -205,8 +209,62 @@ class JsonConfigService extends ConfigProvider {
     await tempFile.rename(file.path);
   }
 
+  Future<T> _exclusive<T>(Future<T> Function() write) {
+    final result = _writeTail.then((_) => write());
+    _writeTail = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
+
   @override
-  Future<void> save() async {
+  Future<bool> commitSettings(SettingsCommitPlan plan) => _exclusive(() async {
+    final primaryFile = _configFile;
+    if (primaryFile == null) {
+      throw StateError('Config file not initialized');
+    }
+    final changes = plan();
+    if (changes.isEmpty) return true;
+
+    final candidate = json.decode(json.encode(_config)) as Map<String, dynamic>;
+    _applyChanges(candidate, changes);
+    final jsonString = const JsonEncoder.withIndent('  ').convert(candidate);
+    await _writeConfigAtomically(primaryFile, jsonString);
+
+    // Apply to the live map, which may hold newer values such as a sync time.
+    _applyChanges(_config, changes);
+    var backupSaved = true;
+    try {
+      await _writeConfigAtomically(_backupFileFor(primaryFile), jsonString);
+    } catch (e) {
+      backupSaved = false;
+      _log.warning('Failed to write backup config', e);
+    }
+    _log.info("Settings saved successfully");
+    notifyListeners();
+    return backupSaved;
+  });
+
+  static void _applyChanges(
+    Map<String, dynamic> config,
+    Map<String, Object?> changes,
+  ) {
+    const sourcePrefix = 'sources.';
+    for (final MapEntry(:key, :value) in changes.entries) {
+      if (key.startsWith(sourcePrefix)) {
+        final sources = config['sources'] ??= <String, dynamic>{};
+        (sources as Map<String, dynamic>)[key.substring(sourcePrefix.length)] =
+            value;
+      } else if (value == null) {
+        config.remove(key);
+      } else {
+        config[key] = value;
+      }
+    }
+  }
+
+  @override
+  Future<void> save() => _exclusive(_save);
+
+  Future<void> _save() async {
     if (_configFile == null) {
       _log.warning("Cannot save config: config file not initialized");
       return;

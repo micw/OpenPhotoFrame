@@ -538,4 +538,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get screenOrientationLandscapeRight => 'Landscape (right)';
+
+  @override
+  String get settingsNotSavedTitle => 'Settings not saved';
+
+  @override
+  String get settingsKeepEditing => 'Keep editing';
+
+  @override
+  String get settingsConflictMessage =>
+      'Some of the settings you changed were also changed in the browser.';
+
+  @override
+  String get settingsConflictKeepOther => 'Use the browser changes';
+
+  @override
+  String get settingsConflictReplace => 'Use my changes';
+
+  @override
+  String get settingsDiscardChanges => 'Discard my changes';
+
+  @override
+  String settingsSaveFailed(String error) {
+    return 'The settings could not be saved: $error';
+  }
 }

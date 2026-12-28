@@ -260,5 +260,20 @@
   "screenOrientationPortraitUp": "Portrait",
   "screenOrientationPortraitDown": "Portrait (upside down)",
   "screenOrientationLandscapeLeft": "Landscape (left)",
-  "screenOrientationLandscapeRight": "Landscape (right)"
+  "screenOrientationLandscapeRight": "Landscape (right)",
+
+  "settingsNotSavedTitle": "Settings not saved",
+  "settingsKeepEditing": "Keep editing",
+  "settingsConflictMessage": "Some of the settings you changed were also changed in the browser.",
+  "settingsConflictKeepOther": "Use the browser changes",
+  "settingsConflictReplace": "Use my changes",
+  "settingsDiscardChanges": "Discard my changes",
+  "settingsSaveFailed": "The settings could not be saved: {error}",
+  "@settingsSaveFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  }
 }

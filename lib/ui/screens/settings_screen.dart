@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,10 +16,10 @@ import '../../infrastructure/repositories/hybrid_photo_repository.dart';
 import '../../infrastructure/services/photo_service.dart';
 import '../../infrastructure/services/update_service.dart';
 import '../../infrastructure/services/icloud_album_source_config.dart';
+import '../../infrastructure/services/settings_service.dart';
 import '../../infrastructure/services/web_server_service.dart';
 import '../../infrastructure/services/webdav_source_config.dart';
 import '../../infrastructure/services/webdav_sync_service.dart';
-import '../../infrastructure/services/autostart_service.dart';
 import '../../infrastructure/services/native_screen_control_service.dart';
 import '../../infrastructure/services/keep_alive_service.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -43,6 +44,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     hour: 23,
     minute: 0,
   );
+
+  // Only values that differ from these are saved.
+  late Map<String, Object?> _savedValues;
+  late String _settingsRevision;
 
   late int _slideDurationSeconds;
   late double _transitionDurationSeconds;
@@ -126,6 +131,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     
     final config = context.read<ConfigProvider>();
+    _settingsRevision = context.read<SettingsService>().revision;
     _slideDurationSeconds = config.slideDurationSeconds.clamp(10, 3600);
     _transitionDurationSeconds = (config.transitionDurationMs / 1000.0).clamp(0.5, 5.0);
     _blurBorders = config.blurBorders;
@@ -228,6 +234,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final devicePhotosConfig = config.getSourceConfig('device_photos');
     _selectedAlbumId = devicePhotosConfig['albumId'] as String?;
     
+    _savedValues = _currentValues();
+
     // If device_photos is active, auto-load albums (permission already granted)
     if (_syncType == 'device_photos') {
       // Use post-frame callback to avoid calling setState during build
@@ -305,91 +313,157 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     }
   }
   
-  Future<void> _saveSettings() async {
-    final config = context.read<ConfigProvider>();
-    
-    // Detect if sync configuration changed
-    final newNextcloudUrl = _nextcloudUrlController.text.trim();
-    final newICloudAlbumLinks = _icloudAlbumUrlController.text;
-    final newICloudAlbumConfig =
-        ICloudAlbumSourceConfig.fromLinkText(newICloudAlbumLinks);
-    final newWebDavSourceConfig = _buildWebDavSourceConfig(
-      url: newNextcloudUrl,
-    );
-    config.slideDurationSeconds = _slideDurationSeconds;
-    config.transitionDurationMs = (_transitionDurationSeconds * 1000).round();
-    config.blurBorders = _blurBorders;
-    // app_folder and local_folder both use empty activeSourceType (no sync)
+  /// Every value on this screen, keyed as in [SettingsService].
+  Map<String, Object?> _currentValues() {
+    // app_folder and local_folder both use an empty source type (no sync)
     final isLocalMode = _syncType == 'local_folder' || _syncType == 'app_folder';
-    config.activeSourceType = isLocalMode ? '' : _syncType;
-    
-    // Set custom photo path for local folder mode (Desktop only)
-    if (_syncType == 'local_folder') {
-      config.customPhotoPath = _localFolderPath.isNotEmpty ? _localFolderPath : null;
-    } else {
-      config.customPhotoPath = null;
-    }
-    config.syncIntervalMinutes = _syncIntervalMinutes;
-    config.syncTimeoutSeconds = _syncTimeoutSeconds;
-    config.deleteOrphanedFiles = _deleteOrphanedFiles;
-    config.webUiPassword = _webUiPasswordController.text.trim();
-    config.autostartOnBoot = _autostartOnBoot;
-    config.keepAliveEnabled = _keepAliveEnabled;
-    config.autoUpdateEnabled = _autoUpdateEnabled;
-    config.autoUpdateSilent = _autoUpdateSilent;
-    config.showClock = _showClock;
-    config.clockSize = _clockSize;
-    config.clockPosition = _clockPosition;
-    
-    // Photo info settings
-    config.showPhotoInfo = _showPhotoInfo;
-    config.photoInfoPosition = _photoInfoPosition;
-    config.photoInfoSize = _photoInfoSize;
-    config.geocodingEnabled = _geocodingEnabled;
-    config.useScriptFontForMetadata = _useScriptFontForMetadata;
-    
-    // Display schedule settings
-    config.scheduleEnabled = _scheduleEnabled;
-    config.dayStartHour = _dayStartTime.hour;
-    config.dayStartMinute = _dayStartTime.minute;
-    config.nightStartHour = _nightStartTime.hour;
-    config.nightStartMinute = _nightStartTime.minute;
-    config.fridaySaturdayNightStartHour = _fridaySaturdayNightStartTime?.hour;
-    config.fridaySaturdayNightStartMinute = _fridaySaturdayNightStartTime?.minute;
-    config.useNativeScreenOff = _useNativeScreenOff;
-    
-    // Screen orientation
-    config.screenOrientation = _screenOrientation;
-    
-    // Sync autostart setting to SharedPreferences for BootReceiver
-    await AutostartService.setEnabled(_autostartOnBoot);
+    final webDav = _buildWebDavSourceConfig(
+      url: _nextcloudUrlController.text.trim(),
+    ).toMap();
+    final cachedFolders = webDav.remove('cached_folders');
+    return {
+      'active_source': isLocalMode ? '' : _syncType,
+      // Desktop only
+      'custom_photo_path':
+          _syncType == 'local_folder' && _localFolderPath.isNotEmpty
+          ? _localFolderPath
+          : null,
+      'device_photos': {'albumId': _selectedAlbumId},
+      'icloud_album': {
+        'albums': ICloudAlbumSourceConfig.fromLinkText(
+          _icloudAlbumUrlController.text,
+        ).albums.map((album) => album.toRow()).toList(),
+      },
+      'nextcloud_link': webDav,
+      'nextcloud_cached_folders': cachedFolders,
+      'slide_duration_seconds': _slideDurationSeconds,
+      'transition_duration_ms': (_transitionDurationSeconds * 1000).round(),
+      'blur_borders': _blurBorders,
+      'sync_interval_minutes': _syncIntervalMinutes,
+      'sync_timeout_seconds': _syncTimeoutSeconds,
+      'delete_orphaned_files': _deleteOrphanedFiles,
+      'web_ui_password': _webUiPasswordController.text.trim(),
+      'autostart_on_boot': _autostartOnBoot,
+      'keep_alive_enabled': _keepAliveEnabled,
+      'auto_update_enabled': _autoUpdateEnabled,
+      'auto_update_silent': _autoUpdateSilent,
+      'show_clock': _showClock,
+      'clock_size': _clockSize,
+      'clock_position': _clockPosition,
+      'show_photo_info': _showPhotoInfo,
+      'photo_info_position': _photoInfoPosition,
+      'photo_info_size': _photoInfoSize,
+      'geocoding_enabled': _geocodingEnabled,
+      'use_script_font': _useScriptFontForMetadata,
+      'schedule_enabled': _scheduleEnabled,
+      'day_start_hour': _dayStartTime.hour,
+      'day_start_minute': _dayStartTime.minute,
+      'night_start_hour': _nightStartTime.hour,
+      'night_start_minute': _nightStartTime.minute,
+      'fri_sat_night_start_hour': _fridaySaturdayNightStartTime?.hour,
+      'fri_sat_night_start_minute': _fridaySaturdayNightStartTime?.minute,
+      'use_native_screen_off': _useNativeScreenOff,
+      'screen_orientation': _screenOrientation,
+    };
+  }
 
-    // Sync keep alive setting to SharedPreferences for WakeReceiver
-    await KeepAliveService.setEnabled(_keepAliveEnabled);
+  Future<void> _saveAndClose() async {
+    if (await _saveSettings() && mounted) Navigator.of(context).pop();
+  }
 
-    
-    if (_syncType == 'nextcloud_link') {
-      config.setSourceConfig('nextcloud_link', newWebDavSourceConfig.toMap());
-    }
-    if (_syncType == 'icloud_album') {
-      config.setSourceConfig(
-        'icloud_album',
-        newICloudAlbumConfig.toMap(),
-      );
-    }
+  /// Saves the edited settings. Returns false if the user chose to keep
+  /// editing after a conflict or an error.
+  Future<bool> _saveSettings({bool syncSourceChanges = true}) async {
+    final settings = context.read<SettingsService>();
+    final photoService = context.read<PhotoService>();
+    final l10n = AppLocalizations.of(context)!;
+    final values = _currentValues();
+    final changes = {
+      for (final MapEntry(:key, :value) in values.entries)
+        if (jsonEncode(value) != jsonEncode(_savedValues[key])) key: value,
+    };
+    if (changes.isEmpty) return true;
 
-    await config.save();
-
-    // Trigger a sync whenever a source is configured, not just on first setup.
-    // Covers: URL changes, timeout changes, or simply tapping Save to force a retry.
-    final sourceIsConfigured =
-        (_syncType == 'nextcloud_link' && newNextcloudUrl.isNotEmpty) ||
-        (_syncType == 'icloud_album' &&
-            newICloudAlbumConfig.isValid);
-    if (sourceIsConfigured) {
-      final photoService = context.read<PhotoService>();
-      photoService.triggerSync(); // fire-and-forget
+    var revision = _settingsRevision;
+    while (true) {
+      try {
+        final result = await settings.apply(
+          revision: revision,
+          changes: changes,
+          local: true,
+          editor: this,
+        );
+        _savedValues = values;
+        const sourceKeys = {'active_source', 'icloud_album', 'nextcloud_link'};
+        if (syncSourceChanges &&
+            result.changedKeys.any(sourceKeys.contains) &&
+            _isRemoteSourceConfigured) {
+          photoService.triggerSync().catchError((_) {
+            // PhotoService already exposes the sync result for the UI.
+          });
+        }
+        return true;
+      } on SettingsConflictException catch (conflict) {
+        if (!mounted) return false;
+        final replace = await _askAfterFailedSave(
+          message: l10n.settingsConflictMessage,
+          discardLabel: l10n.settingsConflictKeepOther,
+          replaceLabel: l10n.settingsConflictReplace,
+        );
+        if (replace == null) return false;
+        if (replace) {
+          revision = conflict.revision;
+        } else {
+          changes.removeWhere((key, _) => conflict.keys.contains(key));
+        }
+      } catch (error) {
+        if (!mounted) return false;
+        final discard = await _askAfterFailedSave(
+          message: l10n.settingsSaveFailed(error.toString()),
+          discardLabel: l10n.settingsDiscardChanges,
+        );
+        return discard != null;
+      }
     }
+  }
+
+  bool get _isRemoteSourceConfigured =>
+      (_syncType == 'nextcloud_link' &&
+          _nextcloudUrlController.text.trim().isNotEmpty) ||
+      (_syncType == 'icloud_album' &&
+          ICloudAlbumSourceConfig.fromLinkText(
+            _icloudAlbumUrlController.text,
+          ).isValid);
+
+  /// Returns true to replace, false to discard, or null to keep editing.
+  Future<bool?> _askAfterFailedSave({
+    required String message,
+    required String discardLabel,
+    String? replaceLabel,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.settingsNotSavedTitle),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.settingsKeepEditing),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(discardLabel),
+          ),
+          if (replaceLabel != null)
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(replaceLabel),
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -398,8 +472,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        await _saveSettings();
-        if (mounted) Navigator.of(context).pop();
+        await _saveAndClose();
       },
       child: Scaffold(
       appBar: AppBar(
@@ -408,10 +481,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             : 'Open Photo Frame $_appVersion'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () async {
-            await _saveSettings();
-            if (mounted) Navigator.of(context).pop();
-          },
+          onPressed: _saveAndClose,
         ),
       ),
       body: ListView(
@@ -478,11 +548,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             value: _transitionDurationSeconds,
             min: 0.5,
             max: 5.0,
-            divisions: 9,  // 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0
+            divisions: 45, // 0.1-second steps
             unit: AppLocalizations.of(context)!.unitSeconds,
             formatValue: (v) => v.toStringAsFixed(1),
             onChanged: (value) {
-              setState(() => _transitionDurationSeconds = value);
+              setState(() => _transitionDurationSeconds = (value * 10).round() / 10);
             },
           ),
 
@@ -914,7 +984,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final l10n = AppLocalizations.of(context)!;
     final service = context.read<UpdateService>();
     // Persist the toggles so the service sees the current configuration.
-    await _saveSettings();
+    if (!await _saveSettings()) return;
     final info = await service.checkForUpdate(manual: true);
     if (!mounted) return;
     if (info == null) {
@@ -1650,6 +1720,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         _selectedNextcloudFolders = _selectedNextcloudFolders
             .where(availablePaths.contains)
             .toSet();
+        // The user did not remove these folders, so do not save the removal.
+        final savedSource = _savedValues['nextcloud_link'] as Map<String, dynamic>;
+        savedSource['selected_folders'] = (savedSource['selected_folders'] as List)
+            .where(availablePaths.contains)
+            .toList();
       });
     } catch (e) {
       if (!mounted) {
@@ -1774,7 +1849,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
   
   Widget _buildSyncIntervalSlider() {
-    // Values: 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60
     final displayValue = _syncIntervalMinutes == 0 
         ? AppLocalizations.of(context)!.disabled 
         : '$_syncIntervalMinutes ${AppLocalizations.of(context)!.unitMinutes}';
@@ -1796,10 +1870,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           ],
         ),
         Slider(
-          value: _syncIntervalMinutes.toDouble(),
+          value: _syncIntervalMinutes.clamp(0, 180).toDouble(),
           min: 0,
-          max: 60,
-          divisions: 12, // 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60
+          max: 180,
+          divisions: 36, // 5-minute steps
           onChanged: (value) {
             // Snap to 5-minute steps
             final snapped = (value / 5).round() * 5;
@@ -1828,7 +1902,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           ],
         ),
         Slider(
-          value: _syncTimeoutSeconds.toDouble(),
+          value: _syncTimeoutSeconds.clamp(15, 120).toDouble(),
           min: 15,
           max: 120,
           divisions: 7, // 15, 30, 45, 60, 75, 90, 105, 120
@@ -2252,7 +2326,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   
   Future<void> _triggerSync() async {
     // First save the current settings
-    await _saveSettings();
+    if (!await _saveSettings(syncSourceChanges: false) || !mounted) return;
     
     try {
       final photoService = context.read<PhotoService>();
@@ -2280,6 +2354,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         // If Device Admin is not enabled but setting is on, turn it off
         if (!enabled && _useNativeScreenOff) {
           _useNativeScreenOff = false;
+          // The user did not make this change, so do not save it.
+          _savedValues['use_native_screen_off'] = false;
         }
       });
     }

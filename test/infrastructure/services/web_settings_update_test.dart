@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
+import 'package:open_photo_frame/infrastructure/services/settings_service.dart';
 import 'package:open_photo_frame/infrastructure/services/update_service.dart';
 import 'package:open_photo_frame/infrastructure/services/web_server_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -78,6 +79,7 @@ void main() {
       photoService: _UnusedPhotoService(),
       storageProvider: _UnusedStorageProvider(),
       updateService: updater,
+      settingsService: SettingsService(config: config, store: config),
     );
     await server.start(address: InternetAddress.loopbackIPv4, listenPort: 0);
     base = Uri(scheme: 'http', host: '127.0.0.1', port: server.boundPort!);

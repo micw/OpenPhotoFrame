@@ -21,6 +21,7 @@ import 'infrastructure/services/webdav_source_config.dart';
 import 'infrastructure/services/webdav_sync_service.dart';
 import 'infrastructure/services/noop_sync_service.dart';
 import 'infrastructure/services/photo_service.dart';
+import 'infrastructure/services/settings_service.dart';
 import 'infrastructure/services/web_server_service.dart';
 import 'infrastructure/services/local_storage_provider.dart';
 import 'infrastructure/services/native_display_controller.dart';
@@ -85,6 +86,12 @@ class OpenPhotoFrameApp extends StatelessWidget {
       providers: [
         // 1. Infrastructure Services (Singletons)
         ChangeNotifierProvider<ConfigProvider>.value(value: configProvider),
+        Provider<SettingsService>(
+          create: (_) => SettingsService(
+            config: configProvider,
+            store: configProvider,
+          ),
+        ),
         ProxyProvider<ConfigProvider, StorageProvider>(
           update: (_, config, previous) => 
               previous ?? LocalStorageProvider(configProvider: config),
@@ -183,6 +190,7 @@ class OpenPhotoFrameApp extends StatelessWidget {
               photoService: context.read<PhotoService>(),
               storageProvider: context.read<StorageProvider>(),
               updateService: context.read<UpdateService>(),
+              settingsService: context.read<SettingsService>(),
             );
             service.start();
             return service;

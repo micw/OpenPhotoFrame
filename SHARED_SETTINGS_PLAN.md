@@ -43,6 +43,13 @@ The form uses a small adapter for reading settings, saving changes, reading stat
 - Reject obsolete full-form writes that lack revisions; tell stale browser tabs to reload. Do not leave a legacy path around conflict checks.
 - Gate: run failure-injection, concurrency and cross-editor tests before enabling real saves. Include primary, backup and SharedPreferences failures.
 
+Status, 28 December 2026: `SettingsService` holds the contract, and the native screen and the browser both save edited fields through it. Differences from this plan and open items:
+
+- Leaving the native screen still requests a sync if the photo source changed. Otherwise a new album would wait for the next scheduled sync.
+- The browser can no longer change the URL of a WebDAV server that has a stored password. Milestone 3 planned this, but redacting the password has no effect without it.
+- Labels and options are still defined separately in each editor.
+- Not yet tested on a frame.
+
 ### 3. Extract the shared page and migrate the remote browser
 
 - Move the embedded page into packaged HTML, CSS and JavaScript assets. Serve only known assets with the correct content types.

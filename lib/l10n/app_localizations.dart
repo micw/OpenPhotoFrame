@@ -1021,6 +1021,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Landscape (right)'**
   String get screenOrientationLandscapeRight;
+
+  /// No description provided for @settingsNotSavedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings not saved'**
+  String get settingsNotSavedTitle;
+
+  /// No description provided for @settingsKeepEditing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep editing'**
+  String get settingsKeepEditing;
+
+  /// No description provided for @settingsConflictMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Some of the settings you changed were also changed in the browser.'**
+  String get settingsConflictMessage;
+
+  /// No description provided for @settingsConflictKeepOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the browser changes'**
+  String get settingsConflictKeepOther;
+
+  /// No description provided for @settingsConflictReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Use my changes'**
+  String get settingsConflictReplace;
+
+  /// No description provided for @settingsDiscardChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard my changes'**
+  String get settingsDiscardChanges;
+
+  /// No description provided for @settingsSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The settings could not be saved: {error}'**
+  String settingsSaveFailed(String error);
 }
 
 class _AppLocalizationsDelegate

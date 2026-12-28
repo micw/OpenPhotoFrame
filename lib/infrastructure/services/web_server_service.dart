@@ -11,9 +11,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../domain/interfaces/config_provider.dart';
 import '../../domain/interfaces/storage_provider.dart';
-import 'android_runtime_settings_sync.dart';
-import 'icloud_album_source_config.dart';
 import 'photo_service.dart';
+import 'settings_service.dart';
 import 'update_service.dart';
 
 class WebServerService {
@@ -24,15 +23,18 @@ class WebServerService {
     required PhotoService photoService,
     required StorageProvider storageProvider,
     required UpdateService updateService,
+    required SettingsService settingsService,
   })  : _config = configProvider,
         _photoService = photoService,
         _storageProvider = storageProvider,
-        _updateService = updateService;
+        _updateService = updateService,
+        _settings = settingsService;
 
   final ConfigProvider _config;
   final PhotoService _photoService;
   final StorageProvider _storageProvider;
   final UpdateService _updateService;
+  final SettingsService _settings;
   final _log = Logger('WebServerService');
 
   HttpServer? _server;
@@ -122,13 +124,13 @@ class WebServerService {
     if (method == 'GET' && path == '/') {
       await _serveSettings(request);
     } else if (method == 'GET' && path == '/api/config') {
-      _sendJson(request, _buildConfigMap());
+      _sendJson(request, _settings.readForBrowser());
     } else if (method == 'POST' && path == '/api/config') {
       await _handleSaveConfig(request);
     } else if (method == 'GET' && path == '/api/status') {
       _sendJson(request, _buildStatusMap());
     } else if (method == 'POST' && path == '/api/sync') {
-      _handleTriggerSync(request);
+      await _handleTriggerSync(request);
     } else if (method == 'POST' && path == '/api/update/check') {
       await _handleUpdateCheck(request);
     } else if (method == 'POST' && path == '/api/photos') {
@@ -194,131 +196,62 @@ class WebServerService {
   // Handlers
   // ---------------------------------------------------------------------------
 
-  Map<String, dynamic> _buildConfigMap() => {
-        // Source
-        'active_source': _config.activeSourceType,
-        'icloud_album': {'albums': ICloudAlbumSourceConfig.fromMap(
-          _config.getSourceConfig('icloud_album'),
-        ).albums.map((album) => album.toRow()).toList()},
-        'nextcloud_link': _config.getSourceConfig('nextcloud_link'),
-        // Slideshow
-        'slide_duration_seconds': _config.slideDurationSeconds,
-        'transition_duration_ms': _config.transitionDurationMs,
-        'blur_borders': _config.blurBorders,
-        // Sync
-        'sync_interval_minutes': _config.syncIntervalMinutes,
-        'sync_timeout_seconds': _config.syncTimeoutSeconds,
-        'delete_orphaned_files': _config.deleteOrphanedFiles,
-        // Clock
-        'show_clock': _config.showClock,
-        'clock_size': _config.clockSize,
-        'clock_position': _config.clockPosition,
-        // Photo info
-        'show_photo_info': _config.showPhotoInfo,
-        'photo_info_position': _config.photoInfoPosition,
-        'photo_info_size': _config.photoInfoSize,
-        'use_script_font': _config.useScriptFontForMetadata,
-        'geocoding_enabled': _config.geocodingEnabled,
-        // Schedule
-        'schedule_enabled': _config.scheduleEnabled,
-        'day_start_hour': _config.dayStartHour,
-        'day_start_minute': _config.dayStartMinute,
-        'night_start_hour': _config.nightStartHour,
-        'night_start_minute': _config.nightStartMinute,
-        'fri_sat_night_start_hour': _config.fridaySaturdayNightStartHour,
-        'fri_sat_night_start_minute': _config.fridaySaturdayNightStartMinute,
-        // Display
-        'screen_orientation': _config.screenOrientation,
-        'use_native_screen_off': _config.useNativeScreenOff,
-        // Android
-        'autostart_on_boot': _config.autostartOnBoot,
-        'keep_alive_enabled': _config.keepAliveEnabled,
-        'wifi_adb_enabled': _config.wifiAdbEnabled,
-        'web_ui_password': _config.webUiPassword,
-        'auto_update_enabled': _config.autoUpdateEnabled,
-      };
-
   Future<void> _handleSaveConfig(HttpRequest request) async {
+    final result = await _applySettings(request, required: true);
+    if (result == null) return;
+    _sendJson(request, _saveResponse(result));
+  }
+
+  Map<String, dynamic> _saveResponse(SettingsSaveResult result) => {
+    'ok': true,
+    'revision': result.revision,
+    'warnings': result.warnings,
+  };
+
+  /// Saves the edits in the request body. On failure, sends the error response
+  /// and returns null.
+  Future<SettingsSaveResult?> _applySettings(
+    HttpRequest request, {
+    required bool required,
+  }) async {
     final body = await utf8.decodeStream(request);
-    Map<String, dynamic> u;
+    Object? decoded;
     try {
-      u = jsonDecode(body) as Map<String, dynamic>;
-    } catch (_) {
+      decoded = body.trim().isEmpty && !required
+          ? {'revision': _settings.revision, 'changes': <String, Object?>{}}
+          : jsonDecode(body);
+    } on FormatException {
       _sendError(request, 400, 'Invalid JSON');
-      return;
+      return null;
+    }
+    if (decoded is! Map ||
+        decoded['revision'] is! String ||
+        decoded['changes'] is! Map) {
+      // Pages from before revisions send the whole form, which can undo
+      // changes made elsewhere.
+      _sendError(request, 409, 'This page is out of date. Reload it.');
+      return null;
     }
 
-    void setBool(String key, void Function(bool) setter) {
-      if (u[key] is bool) setter(u[key] as bool);
+    try {
+      return await _settings.apply(
+        revision: decoded['revision'] as String,
+        changes: Map<String, Object?>.from(decoded['changes'] as Map),
+      );
+    } on SettingsValidationException catch (error) {
+      _sendError(request, 400, 'Some settings are not valid', {
+        'fields': error.errors,
+      });
+    } on SettingsConflictException catch (error) {
+      _sendError(request, 409, 'These settings changed on the frame', {
+        'conflicts': error.keys.toList(),
+        'revision': error.revision,
+      });
+    } on SettingsWriteException catch (error) {
+      _log.severe('Failed to save settings', error.cause);
+      _sendError(request, 500, 'The frame could not write its settings file');
     }
-
-    void setInt(String key, void Function(int) setter) {
-      if (u[key] is int) setter(u[key] as int);
-    }
-
-    void setString(String key, void Function(String) setter) {
-      if (u[key] is String) setter(u[key] as String);
-    }
-
-    // Source
-    setString('active_source', (v) => _config.activeSourceType = v);
-    if (u['icloud_album'] is Map) {
-      // Normalize through the config model so legacy `album_url` values and
-      // multi-line lists both end up in the canonical on-disk format.
-      _config.setSourceConfig('icloud_album', ICloudAlbumSourceConfig.fromMap(
-          Map<String, dynamic>.from(u['icloud_album'] as Map)).toMap());
-    }
-    if (u['nextcloud_link'] is Map) {
-      _config.setSourceConfig(
-          'nextcloud_link', Map<String, dynamic>.from(u['nextcloud_link'] as Map));
-    }
-    // Slideshow
-    setInt('slide_duration_seconds', (v) => _config.slideDurationSeconds = v);
-    setInt('transition_duration_ms', (v) => _config.transitionDurationMs = v);
-    setBool('blur_borders', (v) => _config.blurBorders = v);
-    // Sync
-    setInt('sync_interval_minutes', (v) => _config.syncIntervalMinutes = v);
-    setInt('sync_timeout_seconds', (v) => _config.syncTimeoutSeconds = v);
-    setBool('delete_orphaned_files', (v) => _config.deleteOrphanedFiles = v);
-    // Clock
-    setBool('show_clock', (v) => _config.showClock = v);
-    setString('clock_size', (v) => _config.clockSize = v);
-    setString('clock_position', (v) => _config.clockPosition = v);
-    // Photo info
-    setBool('show_photo_info', (v) => _config.showPhotoInfo = v);
-    setString('photo_info_position', (v) => _config.photoInfoPosition = v);
-    setString('photo_info_size', (v) => _config.photoInfoSize = v);
-    setBool('use_script_font', (v) => _config.useScriptFontForMetadata = v);
-    setBool('geocoding_enabled', (v) => _config.geocodingEnabled = v);
-    // Schedule
-    setBool('schedule_enabled', (v) => _config.scheduleEnabled = v);
-    setInt('day_start_hour', (v) => _config.dayStartHour = v);
-    setInt('day_start_minute', (v) => _config.dayStartMinute = v);
-    setInt('night_start_hour', (v) => _config.nightStartHour = v);
-    setInt('night_start_minute', (v) => _config.nightStartMinute = v);
-    if (u.containsKey('fri_sat_night_start_hour')) {
-      _config.fridaySaturdayNightStartHour =
-          u['fri_sat_night_start_hour'] as int?;
-    }
-    if (u.containsKey('fri_sat_night_start_minute')) {
-      _config.fridaySaturdayNightStartMinute =
-          u['fri_sat_night_start_minute'] as int?;
-    }
-    // Display
-    setString('screen_orientation', (v) => _config.screenOrientation = v);
-    setBool('use_native_screen_off', (v) => _config.useNativeScreenOff = v);
-    // Android
-    setBool('autostart_on_boot', (v) => _config.autostartOnBoot = v);
-    setBool('keep_alive_enabled', (v) => _config.keepAliveEnabled = v);
-    setBool('wifi_adb_enabled', (v) => _config.wifiAdbEnabled = v);
-    setString('web_ui_password', (v) => _config.webUiPassword = v);
-    setBool('auto_update_enabled', (v) => _config.autoUpdateEnabled = v);
-
-    await _config.save();
-    // Sync Android runtime settings (SharedPreferences) so BootReceiver and
-    // KeepAliveService pick up changes without requiring an app restart.
-    await AndroidRuntimeSettingsSync().syncFromConfig(_config);
-    _sendJson(request, {'ok': true});
+    return null;
   }
 
   Map<String, dynamic> _buildStatusMap() {
@@ -327,14 +260,22 @@ class WebServerService {
       'photo_count': _photoService.photoCount,
       'is_syncing': _photoService.isSyncing,
       'last_sync_iso': lastSync?.toIso8601String(),
+      'last_sync_result': _photoService.syncStatus?.kind.name,
     };
   }
 
-  void _handleTriggerSync(HttpRequest request) {
-    _photoService.triggerSync().catchError((e) {
-      _log.warning('Web-triggered sync error: $e');
-    });
-    _sendJson(request, {'ok': true, 'message': 'Sync started'});
+  /// Saves any edits in the request body, then requests one sync. A failed
+  /// save does not start a sync.
+  Future<void> _handleTriggerSync(HttpRequest request) async {
+    final result = await _applySettings(request, required: false);
+    if (result == null) return;
+    final sync = _photoService.requestSync();
+    unawaited(
+      sync.done.catchError((Object e) {
+        _log.warning('Web-triggered sync error: $e');
+      }),
+    );
+    _sendJson(request, {..._saveResponse(result), 'sync': sync.outcome.name});
   }
 
   Future<void> _serveSettings(HttpRequest request) async {
@@ -625,11 +566,16 @@ class WebServerService {
     req.response.close();
   }
 
-  void _sendError(HttpRequest req, int code, String message) {
+  void _sendError(
+    HttpRequest req,
+    int code,
+    String message, [
+    Map<String, dynamic> details = const {},
+  ]) {
     req.response
       ..statusCode = code
       ..headers.contentType = ContentType.json
-      ..write(jsonEncode({'error': message}));
+      ..write(jsonEncode({'error': message, ...details}));
     req.response.close();
   }
 
@@ -710,7 +656,7 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 #status-bar b{color:#eee}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
   background:#222;border:1px solid #555;padding:10px 20px;border-radius:8px;
-  font-size:.9rem;display:none;z-index:999;white-space:nowrap}
+  font-size:.9rem;display:none;z-index:999;max-width:90vw}
 #toast.ok{border-color:#4c8;color:#4c8}#toast.err{border-color:#f55;color:#f55}
 #drop-zone{border:2px dashed #444;border-radius:8px;padding:28px;text-align:center;
   color:#777;cursor:pointer;transition:border-color .2s,color .2s}
@@ -732,6 +678,7 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 <section>
   <h2>Photo Source</h2>
   <div class="source-options">
+    <label class="src-opt" id="opt-frame" style="display:none"><input type="radio" name="src" id="src-frame"> <span id="src-frame-name"></span></label>
     <label class="src-opt" id="opt-none"><input type="radio" name="src" value=""> App Folder</label>
     <label class="src-opt" id="opt-icloud"><input type="radio" name="src" value="icloud_album"> iCloud Shared Album</label>
     <label class="src-opt" id="opt-nc"><input type="radio" name="src" value="nextcloud_link"> Nextcloud / WebDAV</label>
@@ -749,6 +696,7 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
   <div class="src-fields" id="sf-nc">
     <label><span>Share Link URL</span>
       <input type="url" id="nc-url" placeholder="https://cloud.example.com/s/…"></label>
+    <small id="nc-locked" style="display:none;color:#999">This server uses a stored password. Change its URL on the frame.</small>
   </div>
 </section>
 
@@ -925,8 +873,12 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
     <span id="update-status" role="status" style="font-size:.85rem;color:#bbb"></span>
   </div>
   <div class="row">
-    <label for="web-ui-password">Web UI password<small>Protects this page and the API. Leave blank to disable. /metrics stays open for Prometheus.</small></label>
-    <input type="password" id="web-ui-password" autocomplete="new-password" placeholder="(no password)">
+    <label for="web-ui-password">Web UI password<small>Protects this page and the API. Leave blank to keep the current setting. /metrics stays open for Prometheus.</small></label>
+    <input type="password" id="web-ui-password" autocomplete="new-password">
+  </div>
+  <div class="toggle" id="remove-password-row" style="display:none">
+    <span>Remove the web UI password</span>
+    <input type="checkbox" id="remove-password">
   </div>
 </section>
 
@@ -967,13 +919,15 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 
 <div id="toast"></div>
 <script>
-let cfg={};
+let cfg=null;       // settings as last read from the frame
+let baseline=null;  // form values as last read; only differences are saved
 
 /* ---- load ---- */
 async function load(){
   try{
-    const[c,s]=await Promise.all([fetch('/api/config').then(r=>r.json()),fetch('/api/status').then(r=>r.json())]);
-    cfg=c; applyConfig(c); applyStatus(s);
+    const response=await fetch('/api/config');
+    if(!response.ok) throw new Error('HTTP '+response.status);
+    cfg=await response.json(); applyConfig(cfg); baseline=collect();
   }catch(e){toast('Failed to load: '+e,'err');}
 }
 
@@ -989,6 +943,11 @@ function addAlbum(album={}){
 function applyConfig(c){
   // Source
   const src=c.active_source||'';
+  // Keep a source that this page cannot select, such as Device Photos.
+  const editable=['','icloud_album','nextcloud_link'].includes(src);
+  document.getElementById('opt-frame').style.display=editable?'none':'';
+  document.getElementById('src-frame').value=editable?'frame-only':src;
+  document.getElementById('src-frame-name').textContent=(src==='device_photos'?'Device Photos':src)+' (set on the frame)';
   document.querySelectorAll('input[name=src]').forEach(r=>{
     r.checked=r.value===src;
     r.closest('.src-opt').classList.toggle('active',r.value===src);
@@ -997,7 +956,9 @@ function applyConfig(c){
   document.getElementById('album-list').textContent='';
   const albums=c.icloud_album.albums;
   if(albums.length) albums.forEach(addAlbum); else addAlbum();
-  set('nc-url',(c.nextcloud_link||{}).url||'');
+  set('nc-url',c.nextcloud_url||'');
+  document.getElementById('nc-url').disabled=c.nextcloud_url_locked;
+  document.getElementById('nc-locked').style.display=c.nextcloud_url_locked?'':'none';
 
   // Slideshow
   setRange('slide-dur', c.slide_duration_seconds??300); durLbl(c.slide_duration_seconds??300);
@@ -1045,7 +1006,10 @@ function applyConfig(c){
   // Android
   setCheck('autostart',    c.autostart_on_boot??false);
   setCheck('keep-alive',   c.keep_alive_enabled??false);
-  document.getElementById('web-ui-password').value=c.web_ui_password??'';
+  set('web-ui-password','');
+  document.getElementById('web-ui-password').placeholder=c.web_ui_password_set?'(password set)':'(no password)';
+  setCheck('remove-password',false);
+  document.getElementById('remove-password-row').style.display=c.web_ui_password_set?'':'none';
   setCheck('wifi-adb',         c.wifi_adb_enabled??true);
   setCheck('auto-update',      c.auto_update_enabled??false);
 }
@@ -1092,24 +1056,23 @@ document.getElementById('sync-int').addEventListener('input',e=>syncLbl(e.target
 document.getElementById('sync-timeout').addEventListener('input',e=>syncTimeoutLbl(e.target.value));
 
 /* ---- save ---- */
-async function saveSettings(){
-  function parseTime(id){
-    const parts=(document.getElementById(id).value||'').split(':');
-    if(parts.length!==2) return null;
-    return{h:parseInt(parts[0])||0,m:parseInt(parts[1])||0};
+// Reads the form. Only values that differ from the baseline are sent.
+function collect(){
+  function time(id){
+    const match=/^(\d{1,2}):(\d{2})$/.exec(document.getElementById(id).value.trim());
+    return match?{h:+match[1],m:+match[2]}:{h:'invalid',m:'invalid'};
   }
-  const src=document.querySelector('input[name=src]:checked')?.value||'';
-  const friSatOn=document.getElementById('fri-sat-on').checked;
-  const friSatTime=friSatOn?parseTime('fri-sat-start'):null;
+  const src=document.querySelector('input[name=src]:checked');
+  const day=time('day-start'), night=time('night-start');
+  const friSat=document.getElementById('fri-sat-on').checked?time('fri-sat-start'):{h:null,m:null};
   const albums=Array.from(document.querySelectorAll('#album-list .album-row'),row=>{
     const [url,description,enabled]=row.querySelectorAll('input');
     return {url:url.value.trim(),description:description.value.trim(),enabled:enabled.checked};
   }).filter(album=>album.url);
-  const icloudPayload={albums};
   const p={
-    active_source:src,
-    icloud_album:icloudPayload,
-    nextcloud_link:{...(cfg.nextcloud_link||{}),url:document.getElementById('nc-url').value.trim()},
+    active_source:src?src.value:cfg.active_source,
+    icloud_album:{albums},
+    nextcloud_url:document.getElementById('nc-url').value.trim(),
     slide_duration_seconds:+document.getElementById('slide-dur').value,
     transition_duration_ms:+document.getElementById('trans-dur').value,
     blur_borders:document.getElementById('blur-borders').checked,
@@ -1125,29 +1088,84 @@ async function saveSettings(){
     use_script_font:document.getElementById('script-font').checked,
     geocoding_enabled:document.getElementById('geocoding').checked,
     schedule_enabled:document.getElementById('schedule-on').checked,
-    day_start_hour:  (parseTime('day-start')  ||{h:8,m:0}).h,
-    day_start_minute:(parseTime('day-start')  ||{h:8,m:0}).m,
-    night_start_hour:  (parseTime('night-start')||{h:22,m:0}).h,
-    night_start_minute:(parseTime('night-start')||{h:22,m:0}).m,
-    fri_sat_night_start_hour:  friSatTime?friSatTime.h:null,
-    fri_sat_night_start_minute:friSatTime?friSatTime.m:null,
+    day_start_hour:day.h,
+    day_start_minute:day.m,
+    night_start_hour:night.h,
+    night_start_minute:night.m,
+    fri_sat_night_start_hour:friSat.h,
+    fri_sat_night_start_minute:friSat.m,
     screen_orientation:document.getElementById('orientation').value,
     use_native_screen_off:document.getElementById('native-off').checked,
     autostart_on_boot:document.getElementById('autostart').checked,
     keep_alive_enabled:document.getElementById('keep-alive').checked,
     wifi_adb_enabled:document.getElementById('wifi-adb').checked,
-    web_ui_password:document.getElementById('web-ui-password').value,
     auto_update_enabled:document.getElementById('auto-update').checked,
   };
+  const password=document.getElementById('web-ui-password').value;
+  if(document.getElementById('remove-password').checked) p.web_ui_password='';
+  else if(password) p.web_ui_password=password;
+  return p;
+}
+
+function changedSettings(){
+  const now=collect();
+  return Object.fromEntries(Object.entries(now).filter(([key,value])=>
+    JSON.stringify(value)!==JSON.stringify(baseline[key])));
+}
+
+const settingNames=keys=>keys.map(key=>key.replace(/_/g,' ')).join(', ');
+
+// Sends the edits. Returns the response body, or null if nothing was saved.
+async function submit(path){
+  if(!baseline){toast('Settings have not loaded. Reload this page.','err');return null;}
+  document.body.inert=true;  // no edits between sending and reloading the form
   try{
-    await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
-    toast('Settings saved','ok');
-  }catch(e){toast('Save failed: '+e,'err');}
+    const changes=changedSettings();
+    let revision=cfg.revision;
+    for(;;){
+      const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({revision,changes})});
+      const result=await response.json().catch(()=>({}));
+      if(response.ok){
+        if(Object.keys(changes).length) await load();
+        return result;
+      }
+      if(response.status===409&&result.conflicts){
+        if(!confirm('Changed elsewhere since you opened this page: '+settingNames(result.conflicts)+
+          '.\n\nReplace those changes with yours?')){
+          toast('Nothing was saved. Your edits are still in the form.','err');
+          return null;
+        }
+        revision=result.revision;
+        continue;
+      }
+      const fields=Object.entries(result.fields||{}).map(([key,message])=>settingNames([key])+': '+message);
+      throw new Error([result.error||'HTTP '+response.status,...fields].join('. '));
+    }
+  }catch(e){
+    toast('Save failed: '+e.message,'err');
+    return null;
+  }finally{
+    document.body.inert=false;
+  }
+}
+
+async function saveSettings(){
+  const result=await submit('/api/config');
+  if(result) toast(['Settings saved',...result.warnings].join('. '),result.warnings.length?'err':'ok');
 }
 
 async function syncNow(){
-  try{await fetch('/api/sync',{method:'POST'});toast('Sync started','ok');setTimeout(load,2000);}
-  catch(e){toast('Failed: '+e,'err');}
+  const result=await submit('/api/sync');
+  if(!result) return;
+  const messages={
+    started:'Sync started',
+    joined:'A sync is already running',
+    queued:'A sync with the new settings starts after the current one',
+    skipped:'This photo source does not sync',
+  };
+  toast([messages[result.sync],...result.warnings].join('. '),result.warnings.length?'err':'ok');
+  setTimeout(loadStatus,2000);
 }
 
 async function checkForUpdates(){
@@ -1187,11 +1205,12 @@ async function uploadFiles(files){
   for(const f of files){
     const el=document.createElement('div');el.className='u';el.textContent=f.name+'…';list.prepend(el);
     try{
-      await fetch('/api/photos?filename='+encodeURIComponent(f.name),{method:'POST',body:f});
+      const response=await fetch('/api/photos?filename='+encodeURIComponent(f.name),{method:'POST',body:f});
+      if(!response.ok) throw new Error('HTTP '+response.status);
       el.className='u ok';el.textContent='✓ '+f.name;
     }catch(e){el.className='u err';el.textContent='✗ '+f.name+': '+e;}
   }
-  setTimeout(load,500);
+  setTimeout(loadStatus,500);
 }
 
 /* ---- helpers ---- */
@@ -1203,7 +1222,8 @@ function fmtTime(h,m){return String(h).padStart(2,'0')+':'+String(m).padStart(2,
 function toast(msg,type){
   const t=document.getElementById('toast');
   t.textContent=msg;t.className=type;t.style.display='block';
-  setTimeout(()=>t.style.display='none',3000);
+  clearTimeout(toast.timer);
+  toast.timer=setTimeout(()=>t.style.display='none',type==='err'?8000:3000);
 }
 
 /* ---- log ---- */
@@ -1256,7 +1276,7 @@ async function loadStatus(){
   try{const s=await fetch('/api/status').then(r=>r.json());applyStatus(s);}catch(e){}
 }
 
-load();loadLog();
+load();loadStatus();loadLog();
 setInterval(loadStatus,10000);   // refresh status bar only — don't reset the form
 setInterval(loadLog,15000);
 </script>

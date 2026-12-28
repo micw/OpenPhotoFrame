@@ -544,4 +544,28 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get screenOrientationLandscapeRight => 'Querformat (rechts)';
+
+  @override
+  String get settingsNotSavedTitle => 'Einstellungen nicht gespeichert';
+
+  @override
+  String get settingsKeepEditing => 'Weiter bearbeiten';
+
+  @override
+  String get settingsConflictMessage =>
+      'Einige der geänderten Einstellungen wurden auch im Browser geändert.';
+
+  @override
+  String get settingsConflictKeepOther => 'Browser-Änderungen übernehmen';
+
+  @override
+  String get settingsConflictReplace => 'Meine Änderungen übernehmen';
+
+  @override
+  String get settingsDiscardChanges => 'Meine Änderungen verwerfen';
+
+  @override
+  String settingsSaveFailed(String error) {
+    return 'Die Einstellungen konnten nicht gespeichert werden: $error';
+  }
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 
@@ -11,6 +12,21 @@ import '../../domain/models/photo_entry.dart';
 
 /// Factory function type that creates a SyncProvider from current config
 typedef SyncProviderFactory = SyncProvider Function();
+
+/// What happened to a request for a sync.
+enum SyncRequestOutcome {
+  /// A new sync started.
+  started,
+
+  /// A sync with the same configuration was already running.
+  joined,
+
+  /// The configuration changed. One new sync runs after the current one.
+  queued,
+
+  /// The photo folder is read-only, so there is nothing to sync.
+  skipped,
+}
 
 enum SyncStatusKind {
   success,
@@ -46,7 +62,8 @@ class PhotoService extends ChangeNotifier {
   
   // Sync state management
   bool _isSyncing = false;
-  bool _cancelRequested = false;
+  String? _runningSyncConfig;
+  Future<void>? _followUpSync;
   Completer<void>? _currentSyncCompleter;
   SyncProgress? _syncProgress;
   SyncStatus? _syncStatus;
@@ -201,24 +218,39 @@ class PhotoService extends ChangeNotifier {
     }());
   }
   
-  /// Triggers a manual sync. If a sync is already running, it will be cancelled first.
-  /// Returns a Future that completes when the new sync is done.
-  Future<void> triggerSync() async {
+  /// Requests a manual sync and waits for it to finish.
+  Future<void> triggerSync() => requestSync().done;
+
+  /// Requests a manual sync. Requests made during a sync never start more than
+  /// one further sync.
+  ({SyncRequestOutcome outcome, Future<void> done}) requestSync() {
     _log.info("Manual sync triggered");
-    
-    // If a sync is already running, request cancellation and wait for it
-    if (_isSyncing) {
-      _log.info("Cancelling current sync...");
-      _cancelRequested = true;
-      
-      // Wait for the current sync to finish
-      if (_currentSyncCompleter != null) {
-        await _currentSyncCompleter!.future;
-      }
+    if (_storageProvider.isReadOnly) {
+      return (outcome: SyncRequestOutcome.skipped, done: _executeSync());
     }
-    
-    // Now execute the new sync
-    await _executeSync();
+    final current = _currentSyncCompleter;
+    if (current == null) {
+      return (outcome: SyncRequestOutcome.started, done: _executeSync());
+    }
+    if (_runningSyncConfig == _syncConfigSignature()) {
+      return (outcome: SyncRequestOutcome.joined, done: current.future);
+    }
+    final followUp = _followUpSync ??= current.future.then((_) {
+      _followUpSync = null;
+      return _executeSync();
+    });
+    return (outcome: SyncRequestOutcome.queued, done: followUp);
+  }
+
+  /// The settings that affect a sync, as one comparable string.
+  String _syncConfigSignature() {
+    final type = _configProvider.activeSourceType;
+    return jsonEncode([
+      type,
+      _configProvider.getSourceConfig(type)..remove('cached_folders'),
+      _configProvider.deleteOrphanedFiles,
+      _configProvider.syncTimeoutSeconds,
+    ]);
   }
   
   /// Internal method that actually executes the sync
@@ -231,8 +263,8 @@ class PhotoService extends ChangeNotifier {
     
     if (_isSyncing) return; // Double-check
     
-    _cancelRequested = false;
     _currentSyncCompleter = Completer<void>();
+    _runningSyncConfig = _syncConfigSignature();
     _updateSyncState(
       isSyncing: true,
       clearProgress: true,
@@ -260,17 +292,12 @@ class PhotoService extends ChangeNotifier {
       _updateSyncState(status: const SyncStatus.success());
       // Repository watcher will pick up changes automatically
     } catch (e, stackTrace) {
-      if (_cancelRequested) {
-        _log.info("Sync was cancelled");
-        _updateSyncState(status: const SyncStatus.cancelled());
-      } else {
-        _syncErrorCount++;
-        _log.warning("Sync failed", e, stackTrace);
-        _updateSyncState(status: SyncStatus.error(e));
-        rethrow;
-      }
+      _syncErrorCount++;
+      _log.warning("Sync failed", e, stackTrace);
+      _updateSyncState(status: SyncStatus.error(e));
+      rethrow;
     } finally {
-      _cancelRequested = false;
+      _runningSyncConfig = null;
       _currentSyncCompleter?.complete();
       _currentSyncCompleter = null;
       _updateSyncState(isSyncing: false, clearProgress: true);

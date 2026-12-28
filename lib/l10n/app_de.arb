@@ -253,5 +253,13 @@
   "screenOrientationPortraitUp": "Hochformat",
   "screenOrientationPortraitDown": "Hochformat (auf dem Kopf)",
   "screenOrientationLandscapeLeft": "Querformat (links)",
-  "screenOrientationLandscapeRight": "Querformat (rechts)"
+  "screenOrientationLandscapeRight": "Querformat (rechts)",
+
+  "settingsNotSavedTitle": "Einstellungen nicht gespeichert",
+  "settingsKeepEditing": "Weiter bearbeiten",
+  "settingsConflictMessage": "Einige der geänderten Einstellungen wurden auch im Browser geändert.",
+  "settingsConflictKeepOther": "Browser-Änderungen übernehmen",
+  "settingsConflictReplace": "Meine Änderungen übernehmen",
+  "settingsDiscardChanges": "Meine Änderungen verwerfen",
+  "settingsSaveFailed": "Die Einstellungen konnten nicht gespeichert werden: {error}"
 }
