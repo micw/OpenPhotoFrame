@@ -5,7 +5,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/photo_repository.dart';
 import 'package:open_photo_frame/domain/interfaces/playlist_strategy.dart';
@@ -14,8 +13,6 @@ import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/sync_provider.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
-import 'package:open_photo_frame/infrastructure/services/settings_bridge.dart';
-import 'package:open_photo_frame/infrastructure/services/settings_page.dart';
 import 'package:open_photo_frame/infrastructure/services/settings_service.dart';
 import 'package:open_photo_frame/infrastructure/services/update_service.dart';
 import 'package:open_photo_frame/infrastructure/services/web_server_service.dart';
@@ -39,8 +36,6 @@ void main() {
   late Directory tempDir;
   late JsonConfigService config;
   late WebServerService server;
-  late SettingsService settings;
-  late PhotoService photos;
   late _Page page;
   late int syncs;
   late bool failWrites;
@@ -59,24 +54,23 @@ void main() {
     syncs = 0;
     failWrites = false;
     granted = {...SettingPermission.values};
-    photos = PhotoService(
+    final photos = PhotoService(
       syncProviderFactory: () => _Sync(() => syncs++),
       playlistStrategy: _Unused(),
       repository: _Unused(),
       configProvider: config,
       storageProvider: _Unused(),
     );
-    settings = SettingsService(
-      config: config,
-      store: _Store(config, () => failWrites),
-      hasPermission: (permission) async => granted.contains(permission),
-    );
     server = WebServerService(
       configProvider: config,
       photoService: photos,
       storageProvider: _Unused(),
       updateService: UpdateService(configProvider: config, isAndroid: false),
-      settingsService: settings,
+      settingsService: SettingsService(
+        config: config,
+        store: _Store(config, () => failWrites),
+        hasPermission: (permission) async => granted.contains(permission),
+      ),
     );
     await server.start(address: InternetAddress.loopbackIPv4, listenPort: 0);
   });
@@ -139,7 +133,7 @@ void main() {
     await open();
     await page.run("document.getElementById('add-album').click();"
         "document.querySelector('#album-list>:last-child input').value='$second'");
-    expect(await click('header .save'), 'Settings saved');
+    expect(await click('header .save'), 'Settings saved. Sync started');
     List<Object?> urls() {
       final value = settingField('icloud_album').read(config) as Map;
       return [for (final album in value['albums'] as List) album['url']];
@@ -147,7 +141,7 @@ void main() {
 
     expect(urls(), [first, second]);
     await page.run("document.querySelector('#album-list button').click()");
-    expect(await click('header .save'), 'Settings saved');
+    expect(await click('header .save'), 'Settings saved. Sync started');
     expect(urls(), [second]);
   });
 
@@ -251,169 +245,43 @@ void main() {
     expect(await page.run("document.getElementById('nc-folder-list').textContent"),
         'a<b> (3)');
     await page.run("document.querySelector('#nc-folder-list input').click()");
-    expect(await click('header .save'), 'Settings saved');
+    expect(await click('header .save'), 'Settings saved. Sync started');
     expect(config.getSourceConfig('nextcloud_link')['selected_folders'], ['a<b>']);
     // Folders belong to the saved URL.
     await type('nc-url', 'https://other.example/s/x');
     expect(await page.run("document.getElementById('nc-folders').offsetParent"),
         null);
-    expect(await click('header .save'), 'Settings saved');
+    expect(await click('header .save'), 'Settings saved. Sync started');
     expect(config.getSourceConfig('nextcloud_link')['folder_sync_mode'], 'all');
   });
 
-  group('on the frame', () {
-    late HttpServer files;
-    late SettingsBridge bridge;
-    late _Host host;
-    late Timer pump;
+  test('saving a changed photo source syncs once', () async {
+    await open();
+    await page.run("document.querySelector('#opt-icloud input').click()");
+    expect(await click('header .save'), 'Settings saved'); // no album yet
+    expect(syncs, 0);
 
-    setUp(() async {
-      host = _Host();
-      bridge = SettingsBridge(
-        settings: settings,
-        config: config,
-        photos: photos,
-        updates: UpdateService(configProvider: config, isAndroid: false),
-        host: host,
-      );
-      final page = await loadFrameSettingsPage(rootBundle, version: '1.2.3');
-      files = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      files.listen((request) async {
-        final file = page[request.uri.path];
-        request.response
-          ..statusCode = file == null ? 404 : 200
-          ..headers.set('Content-Security-Policy', settingsPagePolicy)
-          ..headers.set('Content-Type', '${file?['type']}; charset=utf-8')
-          // Stands in for the object that Android provides.
-          ..write(request.uri.path == '/frame.js'
-              ? 'const sent=[],openPhotoFrame={postMessage:m=>sent.push(m)};\n'
-              : '')
-          ..write(file?['body'] ?? '');
-        await request.response.close();
-      });
-    });
+    await page.run("document.querySelector('#album-list input').value="
+        "'https://www.icloud.com/sharedalbum/#A'");
+    expect(await click('header .save'), 'Settings saved. Sync started');
+    expect(syncs, 1);
 
-    tearDown(() async {
-      pump.cancel();
-      await files.close(force: true);
-    });
+    await check('blur-borders', !config.blurBorders);
+    expect(await click('header .save'), 'Settings saved');
+    expect(syncs, 1);
 
-    Future<void> send(String message) =>
-        page.run('openPhotoFrame.onmessage({data:${jsonEncode(message)}})');
+    await page.run("document.querySelector('#opt-none input').click()");
+    expect(await click('header .save'), 'Settings saved');
+    expect(syncs, 1);
+  });
 
-    Future<void> openOnFrame() async {
-      page = await chrome.open('http://127.0.0.1:${files.port}/');
-      var busy = false;
-      pump = Timer.periodic(const Duration(milliseconds: 10), (timer) async {
-        if (busy) return;
-        busy = true;
-        final sent = await page.run(
-          "typeof sent==='undefined'?[]:sent.splice(0)",
-        );
-        busy = false;
-        for (final message in sent as List) {
-          unawaited(() async {
-            final reply = await bridge.handle(message as String);
-            if (reply != null && timer.isActive) await send(reply);
-          }());
-        }
-      });
-      await page.until('baseline!==null');
-      await host.readied.future.timeout(const Duration(seconds: 5));
-    }
-
-    Future<String> shown(String selector) async => await page.run(
-      "getComputedStyle(document.querySelector('$selector')).display",
-    ) as String;
-
-    test('saves settings that a browser can only view', () async {
-      config.wifiAdbEnabled = true;
-      await openOnFrame();
-      expect(await shown('.browser-only'), 'none');
-      expect(await shown('.frame-only'), 'block');
-      await check('wifi-adb', false);
-      expect(await click('header .save'), 'Settings saved');
-      expect(config.wifiAdbEnabled, false);
-      expect(syncs, 0);
-      expect(page.errors, isEmpty);
-    });
-
-    test('a changed photo source syncs once after Save', () async {
-      await openOnFrame();
-      await page.run("document.querySelector('#opt-icloud input').click();"
-          "document.querySelector('#album-list input').value="
-          "'https://www.icloud.com/sharedalbum/#A'");
-      expect(await click('header .save'), 'Settings saved');
-      await pumpEventQueue();
-      expect(syncs, 1);
-      await check('blur-borders', !config.blurBorders);
-      expect(await click('header .save'), 'Settings saved');
-      await pumpEventQueue();
-      expect(syncs, 1);
-    });
-
-    test('Back asks only about unsaved edits', () async {
-      await openOnFrame();
-      await send('{"event":"back"}');
-      await host.until(() => host.closes.length == 1);
-      expect(host.closes, [false]);
-
-      final before = config.blurBorders;
-      await check('blur-borders', !before);
-      await send('{"event":"back"}'); // the host answers: keep editing
-      await host.until(() => host.closes.length == 2);
-      expect(host.closes, [false, true]);
-      expect(config.blurBorders, before);
-
-      host.saveOnClose = true;
-      await send('{"event":"back"}');
-      await host.until(() => host.closes.length == 4);
-      expect(host.closes, [false, true, true, false]);
-      expect(config.blurBorders, !before);
-    });
-
-    test('Back keeps the page open if the save fails', () async {
-      await openOnFrame();
-      await check('blur-borders', !config.blurBorders);
-      host.saveOnClose = true;
-      failWrites = true;
-      await send('{"event":"back"}');
-      await page.until("document.getElementById('toast').className==='err'");
-      expect(host.closes, [true]);
-    });
-
-    test('a permission can be allowed without losing edits', () async {
-      granted.remove(SettingPermission.deviceAdmin);
-      await openOnFrame();
-      expect(await page.run("document.getElementById('native-off').disabled"), true);
-      await type('slide-sec', '45');
-      await page.run("document.querySelector('#native-off-note button').click()");
-      await host.until(() => host.requests.isNotEmpty);
-      expect(host.requests, [SettingPermission.deviceAdmin]);
-      expect(await page.run("document.getElementById('native-off').disabled"), true);
-
-      granted.add(SettingPermission.deviceAdmin); // allowed in Android
-      await send('{"event":"resumed"}');
-      await page.until("!document.getElementById('native-off').disabled");
-      expect(await page.run("document.getElementById('slide-sec').value"), '45');
-      await check('native-off', true);
-      expect(await click('header .save'), 'Settings saved');
-      expect(config.useNativeScreenOff, true);
-      expect(config.slideDurationSeconds, 45);
-    });
-
-    test('a conflict is confirmed on the frame', () async {
-      config.slideDurationSeconds = 60;
-      await openOnFrame();
-      config.slideDurationSeconds = 90;
-      await type('slide-sec', '45');
-      expect(await click('header .save'), contains('Nothing was saved'));
-      expect(config.slideDurationSeconds, 90);
-      host.confirmAnswer = true;
-      expect(await click('header .save'), 'Settings saved');
-      expect(config.slideDurationSeconds, 45);
-      expect(host.questions, hasLength(2));
-      expect(host.questions.first, contains('slide duration seconds'));
+  test('has a control for every setting that a browser may see', () async {
+    await open();
+    await type('web-ui-password', 'x'); // sent only when typed
+    final keys = await page.run('Object.keys(collect())') as List;
+    expect(keys.toSet(), {
+      for (final field in settingFields)
+        if (field.browser != BrowserAccess.hidden) field.key,
     });
   });
 }
@@ -430,42 +298,6 @@ class _Store implements SettingsStore {
         if (fail()) throw const FileSystemException('disk full');
         return changes;
       });
-}
-
-class _Host implements SettingsPageHost {
-  final readied = Completer<void>();
-  final closes = <bool>[];
-  final questions = <String>[];
-  final requests = <SettingPermission>[];
-  bool confirmAnswer = false;
-  bool saveOnClose = false;
-
-  Future<void> until(bool Function() condition) async {
-    for (var attempt = 0; attempt < 200; attempt++) {
-      if (condition()) return;
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
-    fail('The page did not send the expected message');
-  }
-
-  @override
-  void ready() => readied.complete();
-
-  @override
-  Future<bool> confirm(String message) async {
-    questions.add(message);
-    return confirmAnswer;
-  }
-
-  @override
-  Future<void> request(SettingPermission permission) async =>
-      requests.add(permission);
-
-  @override
-  Future<bool> close({required bool unsaved}) async {
-    closes.add(unsaved);
-    return unsaved && saveOnClose;
-  }
 }
 
 class _Sync implements SyncProvider {

@@ -47,11 +47,6 @@ class MainActivity : FlutterActivity() {
 
         updaterHandler = UpdaterHandler(this)
         updaterHandler.configureChannel(flutterEngine)
-
-        flutterEngine.platformViewsController.registry.registerViewFactory(
-            "openphotoframe/settings_page",
-            SettingsPageFactory(this, flutterEngine.dartExecutor.binaryMessenger),
-        )
     }
 
     override fun onStart() {

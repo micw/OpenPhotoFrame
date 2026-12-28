@@ -1,5 +1,9 @@
 # Implementation plan: one settings page for Android and the browser
 
+**Decision, 29 December 2026:** the frame keeps its native settings screen, and the browser keeps the web page. Milestones 1 to 3 already keep them in sync: both save through `SettingsService` and use the same setting definitions. Showing the page on the frame would mean rebuilding device photos, passwords and permissions, and a native screen would still be needed as a fallback. Milestone 4 is cancelled. The parts of the target and of milestones 1 and 5 that cover the page on the frame no longer apply.
+
+Each new setting needs a control on both screens. Tests fail if a setting in `SettingsService` is missing from the native screen, or from the browser page when browsers may see it.
+
 Baseline: `v1.12.10`. See `SETTINGS_AUDIT.md` for the control inventory and existing behavior differences. Start implementation on a fresh branch from current `origin/master`.
 
 ## Target
@@ -47,7 +51,7 @@ Status, 28 December 2026: `SettingsService` holds the contract, and the native s
 
 - Leaving the native screen still requests a sync if the photo source changed. Otherwise a new album would wait for the next scheduled sync.
 - The browser can no longer change the URL of a WebDAV server that has a stored password. Milestone 3 planned this, but redacting the password has no effect without it.
-- `SettingField` in `settings_service.dart` defines each setting's label, hint, options and range, and both editors use it. The browser page is still English only. The album list, Nextcloud URL and section headings still have separate text in each editor, because their controls differ or milestone 3 replaces them.
+- `SettingField` in `settings_service.dart` defines each setting's label, hint, options and range, and both editors use it. The browser page is still English only. The album list, Nextcloud URL and section headings still have separate text in each editor, because their controls differ.
 - Tested on the Echo Show 8 on 28 December 2026 with the signed build of `2d2021d`. The user reported passes for a browser change appearing on the frame, the conflict prompt, and **Sync Now** in the browser. Settings and albums were unchanged after the upgrade from `0a0f953`.
 - Tested on the Echo Show 8 on 28 December 2026 with the signed build of `bddb224`. The user reported passes for both **Save** buttons on the settings screen and for the saved changes appearing in the browser. Settings and albums were unchanged after the upgrade from `2d2021d`.
 - Tested on the Echo Show 8 on 28 December 2026 with the signed build of `8ee56c1`. The user changed all four sliders, the clock size and the screen orientation on the frame, and reported that the browser showed the same values. Settings and albums were unchanged after the upgrade from `bddb224`.
@@ -78,6 +82,7 @@ Status, 28 December 2026: implemented. Tested on the Echo Show 8 with the signed
 - On the frame, changing a server URL keeps the password that is in the password field.
 - The settings server refuses requests from other websites. Without a web UI password, it also refuses public domain names in the address, because a website can point its own domain at the frame. IP addresses, single-word names and local names such as `.local` and `.lan` work. `/metrics` is exempt.
 - Slide and transition durations can be typed in seconds in both editors.
+- Saving a changed photo source in the browser requests a sync, as on the frame.
 
 ### 4. Wire the on-frame page to native capabilities
 
@@ -92,16 +97,7 @@ Status, 28 December 2026: implemented. Tested on the Echo Show 8 with the signed
 - Refresh capabilities on resume without resetting the form. For unsaved changes, Back offers Save, Discard or Cancel.
 - Gate: verify every control in the audit is shared, intentionally local, intentionally remote or explicitly deferred.
 
-Status, 28 December 2026: first part implemented. Not yet tested on a frame.
-
-- **New settings page (preview)** in the full settings opens the shared page. It replaces the sample album preview. The full settings screen is still the default.
-- `SharedSettingsScreen` shows the page in a WebView inside the Flutter screen, so Flutter dialogs and pickers can open above it. `SettingsPageView.kt` answers every request from files in the app.
-- `SettingsBridge` handles messages from the page and refuses unknown actions. `SettingsPageView.kt` checks the sender's origin and that it is the top-level page. A WebView without that support opens the full settings instead.
-- The full settings also open again if the page does not start within five seconds or its process stops.
-- Wi-Fi ADB can be changed. Device Admin and notification permission can be requested. Back offers to save, discard or keep editing.
-- Saving a changed photo source starts a sync, as in the full settings. The browser still needs **Sync Now**.
-- Still only in the full settings: device photos, server credentials, certificate override, connection test, loading the folder list, silent updates, Android settings and reboot.
-- Tests run the page in Chrome with the real bridge. The Android WebView itself has no automated test.
+Status, 29 December 2026: cancelled. The first part worked on the Echo Show 8 with the signed build of `06e7c7c`: the user reported passes for opening the page, typing and saving, the orientation list, and discarding edits with Back. It was then removed, together with the sample album preview from milestone 1 and the `androidx.webkit` library. Commit `06e7c7c` has the code.
 
 ### 5. Test, release and retire the duplicate form
 

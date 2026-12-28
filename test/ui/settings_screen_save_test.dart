@@ -131,6 +131,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('has every setting', (tester) async {
+    await open(tester);
+    final screen = tester.state(find.byType(SettingsScreen)) as dynamic;
+    expect((screen.currentValues() as Map).keys.toSet(), {
+      for (final field in settingFields)
+        // On the frame these two are part of nextcloud_link.
+        if (!const {'nextcloud_url', 'nextcloud_folders'}.contains(field.key))
+          field.key,
+    });
+  });
+
   testWidgets('Back without edits writes nothing', (tester) async {
     await open(tester);
     await back(tester);

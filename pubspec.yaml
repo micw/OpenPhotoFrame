@@ -105,7 +105,6 @@ flutter:
     - assets/settings/settings.css
     - assets/settings/settings.js
     - assets/settings/browser.js
-    - assets/settings/frame.js
 
   fonts:
     - family: RougeScript

@@ -108,10 +108,6 @@ enum SettingPermission {
   /// Explains what to do when the permission is missing.
   final String missing;
 
-  /// The permission that [key] needs, if any.
-  static SettingPermission? forSetting(String key) =>
-      _fieldsByKey[key]?.permission;
-
   Future<bool> isGranted() async => switch (this) {
     deviceAdmin => await NativeScreenControlService.isDeviceAdminEnabled(),
     notifications =>
@@ -120,14 +116,8 @@ enum SettingPermission {
 }
 
 const _changeOnFrame = 'Change this setting on the frame.';
-
-/// Where to do what the settings page cannot.
-String _elsewhere(bool onFrame) =>
-    onFrame ? 'in the full settings' : 'on the frame';
-
-String _changeUrlElsewhere(bool onFrame) =>
-    'This server uses a stored password. '
-    'Change its URL ${_elsewhere(onFrame)}.';
+const _changeUrlOnFrame =
+    'This server uses a stored password. Change its URL on the frame.';
 
 class SettingOption {
   const SettingOption(this.value, this.label, {this.shortLabel});
@@ -568,6 +558,10 @@ final List<SettingField> _fields = [
 
 final Map<String, SettingField> _fieldsByKey = {for (final f in _fields) f.key: f};
 
+/// Every setting. Add a control for each new one to the frame's settings screen
+/// and to the browser page, or set [SettingField.browser] to hidden.
+Iterable<SettingField> get settingFields => _fields;
+
 /// The definition of the setting named [key].
 SettingField settingField(String key) => _fieldsByKey[key]!;
 
@@ -619,35 +613,25 @@ class SettingsService {
     return '$_session-$_counter';
   }
 
-  /// Settings for the page in a browser. Stored passwords are left out.
+  /// Settings for the browser. Stored passwords are left out.
   ///
-  /// `limits` explains the settings that the page cannot fully change. A
+  /// `limits` explains the settings that the browser cannot fully change. A
   /// setting that is not `read_only` can still be turned off.
-  Future<Map<String, dynamic>> readForBrowser() => _read(onFrame: false);
-
-  /// Settings for the same page when the frame itself shows it. The page can
-  /// ask for a missing permission if the limit has `can_request`.
-  Future<Map<String, dynamic>> readForFramePage() => _read(onFrame: true);
-
-  Future<Map<String, dynamic>> _read({required bool onFrame}) async {
+  Future<Map<String, dynamic>> readForBrowser() async {
     final limits = <String, Map<String, dynamic>>{
       for (final field in _fields)
-        if (field.browser == BrowserAccess.view && !onFrame)
+        if (field.browser == BrowserAccess.view)
           field.key: {'reason': _changeOnFrame, 'read_only': true},
       for (final field in _fields)
         if (field.permission case final permission?)
           if (!await _hasPermission(permission))
-            field.key: {
-              'reason': permission.missing,
-              'read_only': false,
-              if (onFrame) 'can_request': true,
-            },
+            field.key: {'reason': permission.missing, 'read_only': false},
     };
     // Read the values and the revision together, after every await.
     final nextcloud = _nextcloudSource(_config);
     if (_hasNextcloudCredentials) {
       limits['nextcloud_url'] = {
-        'reason': _changeUrlElsewhere(onFrame),
+        'reason': _changeUrlOnFrame,
         'read_only': true,
       };
     }
@@ -681,25 +665,17 @@ class SettingsService {
 
   /// Saves [changes] if nobody else changed those settings since [revision].
   ///
-  /// Either every change is saved or none is. [local] allows every field, for
-  /// the full settings screen. [onFrame] allows the fields that a browser may
-  /// only view, for the settings page on the frame. Pass the same [editor] for repeated saves from one
+  /// Either every change is saved or none is. [local] allows fields that only
+  /// the frame may edit. Pass the same [editor] for repeated saves from one
   /// screen, so its own earlier saves do not count as conflicts.
   Future<SettingsSaveResult> apply({
     required String revision,
     required Map<String, Object?> changes,
     bool local = false,
-    bool onFrame = false,
     Object? editor,
   }) {
     final result = _tail.then(
-      (_) => _apply(
-        revision,
-        changes,
-        local: local,
-        onFrame: onFrame,
-        editor: editor,
-      ),
+      (_) => _apply(revision, changes, local: local, editor: editor),
     );
     _tail = result.then<void>((_) {}, onError: (_) {});
     return result;
@@ -709,7 +685,6 @@ class SettingsService {
     String baseRevision,
     Map<String, Object?> changes, {
     required bool local,
-    required bool onFrame,
     required Object? editor,
   }) async {
     final permissionErrors = await _missingPermissions(changes);
@@ -722,7 +697,6 @@ class SettingsService {
           baseRevision,
           changes,
           local: local,
-          onFrame: onFrame,
           editor: editor,
           permissionErrors: permissionErrors,
         );
@@ -782,7 +756,6 @@ class SettingsService {
     String baseRevision,
     Map<String, Object?> changes, {
     required bool local,
-    required bool onFrame,
     required Object? editor,
     required Map<String, String> permissionErrors,
   }) {
@@ -797,14 +770,8 @@ class SettingsService {
         errors[key] = 'Unknown setting.';
         continue;
       }
-      final allowed =
-          local ||
-          field.browser == BrowserAccess.edit ||
-          (onFrame && field.browser == BrowserAccess.view);
-      if (!allowed) {
-        errors[key] = onFrame
-            ? 'Change this setting in the full settings.'
-            : _changeOnFrame;
+      if (field.browser != BrowserAccess.edit && !local) {
+        errors[key] = _changeOnFrame;
         continue;
       }
       // An unchanged value is always accepted, even if it is out of range.
@@ -812,7 +779,7 @@ class SettingsService {
       final error =
           field.check(value) ??
           permissionErrors[key] ??
-          (local ? null : _checkPage(key, value, onFrame));
+          (local ? null : _checkRemote(key, value));
       if (error != null) {
         errors[key] = error;
         continue;
@@ -869,20 +836,18 @@ class SettingsService {
         });
   }
 
-  /// Limits on the settings page, in a browser and on the frame.
-  String? _checkPage(String key, Object? value, bool onFrame) {
-    final elsewhere = _elsewhere(onFrame);
+  String? _checkRemote(String key, Object? value) {
     if (key == 'active_source' && !_remoteSources.contains(value)) {
-      return 'Select this photo source $elsewhere.';
+      return 'Select this photo source on the frame.';
     }
     if (key == 'nextcloud_url') {
       // Otherwise a browser could send the stored password to another server.
       if (_hasNextcloudCredentials) {
-        return _changeUrlElsewhere(onFrame);
+        return _changeUrlOnFrame;
       }
       if (WebDavSourceConfig.splitInlineCredentials(value as String).username !=
           null) {
-        return 'Enter server credentials $elsewhere.';
+        return 'Enter server credentials on the frame.';
       }
     }
     if (key == 'nextcloud_folders') {
@@ -891,7 +856,7 @@ class SettingsService {
         _nextcloudSource(_config),
       ).map((folder) => folder['path']);
       if (!selected.every(known.contains)) {
-        return 'Load the folder list $elsewhere first.';
+        return 'Load the folder list on the frame first.';
       }
       if (value['all'] == false && selected.isEmpty) {
         return 'Select at least one folder.';

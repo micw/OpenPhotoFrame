@@ -218,15 +218,8 @@
   </div>
 </section>
 
-<!-- FULL SETTINGS -->
-<section class="frame-only">
-  <h2>Full Settings</h2>
-  <p>Device photos, server passwords, silent updates and Android settings are in the full settings.</p>
-  <button class="btn-s" type="button" id="full-settings">Open full settings</button>
-</section>
-
 <!-- LOG -->
-<section class="browser-only">
+<section>
   <h2>App Log</h2>
   <div style="display:flex;gap:8px;margin-bottom:8px">
     <button class="btn-s" style="padding:6px 14px;font-size:.8rem" id="log-refresh" type="button">Refresh</button>
@@ -242,7 +235,7 @@
 </section>
 
 <!-- UPLOAD -->
-<section class="browser-only">
+<section>
   <h2>Upload Photos</h2>
   <div id="drop-zone">
     Drop photos here, or click to select files
@@ -252,7 +245,7 @@
 </section>
 
 <div id="toast"></div>
-<script src="/@@ADAPTER@@"></script>
+<script src="/browser.js"></script>
 <script src="/settings.js"></script>
 </body>
 </html>

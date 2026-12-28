@@ -23,7 +23,6 @@ import '../../infrastructure/services/webdav_sync_service.dart';
 import '../../infrastructure/services/native_screen_control_service.dart';
 import '../../infrastructure/services/keep_alive_service.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'shared_settings_screen.dart';
 
 const PermissionRequestOption _devicePhotoPermissionRequest =
     PermissionRequestOption(
@@ -270,7 +269,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final devicePhotosConfig = config.getSourceConfig('device_photos');
     _selectedAlbumId = devicePhotosConfig['albumId'] as String?;
     
-    _savedValues = _currentValues();
+    _savedValues = currentValues();
   }
 
   /// Shows the stored settings again, replacing the values on screen.
@@ -347,7 +346,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   }
   
   /// Every value on this screen, keyed as in [SettingsService].
-  Map<String, Object?> _currentValues() {
+  @visibleForTesting
+  Map<String, Object?> currentValues() {
     // app_folder and local_folder both use an empty source type (no sync)
     final isLocalMode = _syncType == 'local_folder' || _syncType == 'app_folder';
     final webDav = _buildWebDavSourceConfig(
@@ -428,7 +428,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final l10n = AppLocalizations.of(context)!;
     // Show the value that is saved if a typed one was out of range.
     FocusManager.instance.primaryFocus?.unfocus();
-    final values = _currentValues();
+    final values = currentValues();
     final changes = {
       for (final MapEntry(:key, :value) in values.entries)
         if (jsonEncode(value) != jsonEncode(_savedValues[key])) key: value,
@@ -963,14 +963,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             const SizedBox(height: 8),
 
             _buildAutoUpdateSection(),
-            ListTile(
-              leading: const Icon(Icons.preview),
-              title: const Text('New settings page (preview)'),
-              subtitle: const Text(
-                'The same page as in the browser. Changes are saved to the frame.',
-              ),
-              onTap: _openSharedSettings,
-            ),
 
             const SizedBox(height: 24),
             const Divider(),
@@ -1005,22 +997,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       ),
     ),   // end Scaffold (child of PopScope)
     );   // end PopScope
-  }
-
-  Future<void> _openSharedSettings() async {
-    if (!await _saveSettings() || !mounted) return;
-    final worked = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const SharedSettingsScreen()),
-    );
-    if (!mounted) return;
-    _reloadFromConfig();
-    if (worked == false) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('The new settings page did not work. Use these settings.'),
-        ),
-      );
-    }
   }
 
   Widget _buildAutoUpdateSection() {
