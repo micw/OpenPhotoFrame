@@ -255,6 +255,8 @@
   "screenOrientationLandscapeLeft": "Querformat (links)",
   "screenOrientationLandscapeRight": "Querformat (rechts)",
 
+  "save": "Speichern",
+  "settingsSaved": "Einstellungen gespeichert",
   "settingsNotSavedTitle": "Einstellungen nicht gespeichert",
   "settingsKeepEditing": "Weiter bearbeiten",
   "settingsConflictMessage": "Einige der geänderten Einstellungen wurden auch im Browser geändert.",

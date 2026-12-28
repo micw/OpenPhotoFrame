@@ -130,6 +130,32 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     // Allow all orientations in settings for easier configuration
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     
+    _loadFromConfig();
+
+    // If device_photos is active, auto-load albums (permission already granted)
+    if (_syncType == 'device_photos') {
+      // Use post-frame callback to avoid calling setState during build
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadDeviceAlbums();
+      });
+    }
+
+    if (_syncType == 'nextcloud_link' &&
+        _nextcloudUrlController.text.isNotEmpty &&
+        _nextcloudFolderSyncMode == WebDavFolderSyncMode.selectedFolders) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _refreshLocalFolderImageCounts();
+        _loadAvailableNextcloudFolders();
+      });
+    }
+    
+    // Load default folder path async
+    _loadDefaultFolderPath();
+    _loadAppVersion();
+  }
+  
+  /// Sets every field on this screen from the stored settings.
+  void _loadFromConfig() {
     final config = context.read<ConfigProvider>();
     _settingsRevision = context.read<SettingsService>().revision;
     _slideDurationSeconds = config.slideDurationSeconds.clamp(10, 3600);
@@ -235,29 +261,26 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     _selectedAlbumId = devicePhotosConfig['albumId'] as String?;
     
     _savedValues = _currentValues();
-
-    // If device_photos is active, auto-load albums (permission already granted)
-    if (_syncType == 'device_photos') {
-      // Use post-frame callback to avoid calling setState during build
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _loadDeviceAlbums();
-      });
-    }
-
-    if (_syncType == 'nextcloud_link' &&
-        nextcloudConfig.url.isNotEmpty &&
-        _nextcloudFolderSyncMode == WebDavFolderSyncMode.selectedFolders) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _refreshLocalFolderImageCounts();
-        _loadAvailableNextcloudFolders();
-      });
-    }
-    
-    // Load default folder path async
-    _loadDefaultFolderPath();
-    _loadAppVersion();
   }
-  
+
+  /// Shows the stored settings again, replacing the values on screen.
+  void _reloadFromConfig() {
+    final oldControllers = [
+      _nextcloudUrlController,
+      _webdavUserController,
+      _webdavPasswordController,
+      _icloudAlbumUrlController,
+      _webUiPasswordController,
+    ];
+    setState(_loadFromConfig);
+    // The text fields use the old controllers until the next frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final controller in oldControllers) {
+        controller.dispose();
+      }
+    });
+  }
+
   Future<void> _loadDefaultFolderPath() async {
     // Get the actual default directory (not custom path)
     // We need to compute it the same way StorageProvider does
@@ -368,12 +391,27 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   }
 
   Future<void> _saveAndClose() async {
-    if (await _saveSettings() && mounted) Navigator.of(context).pop();
+    if (await _saveSettings(closing: true) && mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _saveAndStay() async {
+    if (!await _saveSettings() || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context)!.settingsSaved)),
+      );
   }
 
   /// Saves the edited settings. Returns false if the user chose to keep
-  /// editing after a conflict or an error.
-  Future<bool> _saveSettings({bool syncSourceChanges = true}) async {
+  /// editing after a conflict or an error. [closing] offers to discard edits
+  /// that cannot be saved.
+  Future<bool> _saveSettings({
+    bool syncSourceChanges = true,
+    bool closing = false,
+  }) async {
     final settings = context.read<SettingsService>();
     final photoService = context.read<PhotoService>();
     final l10n = AppLocalizations.of(context)!;
@@ -385,6 +423,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     if (changes.isEmpty) return true;
 
     var revision = _settingsRevision;
+    var usedOtherValues = false;
     while (true) {
       try {
         final result = await settings.apply(
@@ -393,7 +432,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           local: true,
           editor: this,
         );
+        if (!mounted) return false;
         _savedValues = values;
+        if (usedOtherValues && !closing) _reloadFromConfig();
         const sourceKeys = {'active_source', 'icloud_album', 'nextcloud_link'};
         if (syncSourceChanges &&
             result.changedKeys.any(sourceKeys.contains) &&
@@ -415,12 +456,13 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           revision = conflict.revision;
         } else {
           changes.removeWhere((key, _) => conflict.keys.contains(key));
+          usedOtherValues = true;
         }
       } catch (error) {
         if (!mounted) return false;
         final discard = await _askAfterFailedSave(
           message: l10n.settingsSaveFailed(error.toString()),
-          discardLabel: l10n.settingsDiscardChanges,
+          discardLabel: closing ? l10n.settingsDiscardChanges : null,
         );
         return discard != null;
       }
@@ -438,7 +480,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   /// Returns true to replace, false to discard, or null to keep editing.
   Future<bool?> _askAfterFailedSave({
     required String message,
-    required String discardLabel,
+    String? discardLabel,
     String? replaceLabel,
   }) {
     final l10n = AppLocalizations.of(context)!;
@@ -452,10 +494,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: Text(l10n.settingsKeepEditing),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(discardLabel),
-          ),
+          if (discardLabel != null)
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(discardLabel),
+            ),
           if (replaceLabel != null)
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
@@ -483,6 +526,16 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           icon: const Icon(Icons.arrow_back),
           onPressed: _saveAndClose,
         ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton.icon(
+              onPressed: _saveAndStay,
+              icon: const Icon(Icons.save),
+              label: Text(AppLocalizations.of(context)!.save),
+            ),
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
@@ -915,6 +968,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 applicationLegalese: '© 2026 Michael Wyraz',
               );
             },
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: _saveAndStay,
+            icon: const Icon(Icons.save),
+            label: Text(AppLocalizations.of(context)!.save),
           ),
         ],
       ),

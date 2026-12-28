@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/settings_store.dart';
+import 'package:open_photo_frame/domain/interfaces/sync_provider.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
 import 'package:open_photo_frame/infrastructure/services/settings_service.dart';
@@ -38,6 +39,12 @@ class _Photos extends ChangeNotifier implements PhotoService {
 
   @override
   SyncStatus? get syncStatus => null;
+
+  @override
+  SyncProgress? get syncProgress => null;
+
+  @override
+  bool get isSyncing => false;
 
   @override
   Future<void> triggerSync() async => syncs++;
@@ -178,5 +185,78 @@ void main() {
     store.fail = false;
     await back(tester);
     expect(jsonEncode(store.commits), '[{"blur_borders":false}]');
+  });
+
+  testWidgets('both Save buttons save and stay on the screen', (tester) async {
+    await open(tester);
+    await toggleBlur(tester);
+    final top = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('Save'),
+    );
+    await tester.tap(top);
+    await tester.pumpAndSettle();
+    expect(find.text('Settings saved'), findsOneWidget);
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(config.blurBorders, false);
+
+    await toggleBlur(tester);
+    final bottom = find.descendant(
+      of: find.byType(ListView),
+      matching: find.text('Save'),
+    );
+    await tester.scrollUntilVisible(bottom, 300,
+        scrollable: find.byType(Scrollable).first);
+    // Let the message close, because it covers the end of the list.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(bottom);
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(config.blurBorders, true);
+
+    await back(tester);
+    expect(store.commits, hasLength(2));
+  });
+
+  testWidgets('Save shows the browser value after the user picks it',
+      (tester) async {
+    await open(tester);
+    await toggleBlur(tester); // true -> false
+    config.blurBorders = false;
+    settings.revision;
+    config.blurBorders = true;
+    settings.revision;
+    await tester.tap(find.text('Save').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use the browser changes'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    final blur = tester.widget<SwitchListTile>(
+      find.ancestor(
+        of: find.byIcon(Icons.blur_linear),
+        matching: find.byType(SwitchListTile),
+      ),
+    );
+    expect(blur.value, true);
+
+    // The reloaded screen can be edited and saved without another conflict.
+    await toggleBlur(tester);
+    await tester.tap(find.text('Save').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Settings not saved'), findsNothing);
+    expect(config.blurBorders, false);
+  });
+
+  testWidgets('Save cannot discard edits after a failed write', (tester) async {
+    await open(tester);
+    await toggleBlur(tester);
+    store.fail = true;
+    await tester.tap(find.text('Save').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Discard my changes'), findsNothing);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Settings saved'), findsNothing);
   });
 }

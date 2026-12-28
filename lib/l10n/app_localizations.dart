@@ -1022,6 +1022,18 @@ abstract class AppLocalizations {
   /// **'Landscape (right)'**
   String get screenOrientationLandscapeRight;
 
+  /// No description provided for @save.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get save;
+
+  /// No description provided for @settingsSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings saved'**
+  String get settingsSaved;
+
   /// No description provided for @settingsNotSavedTitle.
   ///
   /// In en, this message translates to:

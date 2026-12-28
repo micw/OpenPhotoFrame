@@ -262,6 +262,8 @@
   "screenOrientationLandscapeLeft": "Landscape (left)",
   "screenOrientationLandscapeRight": "Landscape (right)",
 
+  "save": "Save",
+  "settingsSaved": "Settings saved",
   "settingsNotSavedTitle": "Settings not saved",
   "settingsKeepEditing": "Keep editing",
   "settingsConflictMessage": "Some of the settings you changed were also changed in the browser.",

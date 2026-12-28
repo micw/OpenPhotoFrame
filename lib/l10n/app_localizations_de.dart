@@ -546,6 +546,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get screenOrientationLandscapeRight => 'Querformat (rechts)';
 
   @override
+  String get save => 'Speichern';
+
+  @override
+  String get settingsSaved => 'Einstellungen gespeichert';
+
+  @override
   String get settingsNotSavedTitle => 'Einstellungen nicht gespeichert';
 
   @override

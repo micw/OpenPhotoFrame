@@ -540,6 +540,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get screenOrientationLandscapeRight => 'Landscape (right)';
 
   @override
+  String get save => 'Save';
+
+  @override
+  String get settingsSaved => 'Settings saved';
+
+  @override
   String get settingsNotSavedTitle => 'Settings not saved';
 
   @override
