@@ -65,6 +65,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   late bool _deleteOrphanedFiles;
   late bool _autostartOnBoot;
   late bool _keepAliveEnabled;
+  late bool _wifiAdbEnabled;
   late bool _autoUpdateEnabled;
   late bool _autoUpdateSilent;
   bool _canInstallSilently = false;
@@ -179,6 +180,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         TextEditingController(text: config.webUiPassword);
     _autostartOnBoot = config.autostartOnBoot;
     _keepAliveEnabled = config.keepAliveEnabled;
+    _wifiAdbEnabled = config.wifiAdbEnabled;
     _autoUpdateEnabled = config.autoUpdateEnabled;
     _autoUpdateSilent = config.autoUpdateSilent;
     if (Platform.isAndroid) {
@@ -375,6 +377,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       'web_ui_password': _webUiPasswordController.text.trim(),
       'autostart_on_boot': _autostartOnBoot,
       'keep_alive_enabled': _keepAliveEnabled,
+      'wifi_adb_enabled': _wifiAdbEnabled,
       'auto_update_enabled': _autoUpdateEnabled,
       'auto_update_silent': _autoUpdateSilent,
       'show_clock': _showClock,
@@ -422,6 +425,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final settings = context.read<SettingsService>();
     final photoService = context.read<PhotoService>();
     final l10n = AppLocalizations.of(context)!;
+    // Show the value that is saved if a typed one was out of range.
+    FocusManager.instance.primaryFocus?.unfocus();
     final values = _currentValues();
     final changes = {
       for (final MapEntry(:key, :value) in values.entries)
@@ -583,8 +588,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             settingKey: 'slide_duration_seconds',
             icon: Icons.timer,
             value: _slideDurationSeconds,
+            typedDecimals: 0,
             formatValue: (s) {
-              if (s < 60) return '${s}s';
+              if (s < 60) return '';
               final m = s ~/ 60;
               final rem = s % 60;
               return rem > 0 ? '${m}m ${rem}s' : '${m}m';
@@ -600,9 +606,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             settingKey: 'transition_duration_ms',
             icon: Icons.blur_on,
             value: (_transitionDurationSeconds * 1000).round(),
-            formatValue: (ms) =>
-                '${(ms / 1000).toStringAsFixed(1)} '
-                '${AppLocalizations.of(context)!.unitSeconds}',
+            unitsPerSecond: 1000,
+            typedDecimals: 1,
+            formatValue: (_) => '',
             onChanged: (value) {
               setState(() => _transitionDurationSeconds = value / 1000);
             },
@@ -924,6 +930,16 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
             const SizedBox(height: 8),
 
+            SwitchListTile(
+              title: Text(_label('wifi_adb_enabled')),
+              subtitle: Text(_hint('wifi_adb_enabled')),
+              secondary: const Icon(Icons.adb),
+              value: _wifiAdbEnabled,
+              onChanged: (value) => setState(() => _wifiAdbEnabled = value),
+            ),
+
+            const SizedBox(height: 8),
+
             // On-device escape hatch: if the web UI password is forgotten, it can
             // always be cleared here.
             Padding(
@@ -1096,6 +1112,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     required int value,
     required String Function(int) formatValue,
     required ValueChanged<int> onChanged,
+    // Set this to add a box for typing the value in seconds.
+    int? typedDecimals,
+    int unitsPerSecond = 1,
   }) {
     final range = settingField(settingKey).range!;
     return Column(
@@ -1112,6 +1131,18 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 fontWeight: FontWeight.bold,
               ),
             ),
+            if (typedDecimals != null) ...[
+              const SizedBox(width: 12),
+              _SecondsField(
+                key: ValueKey(settingKey),
+                label: _label(settingKey),
+                value: value,
+                unitsPerSecond: unitsPerSecond,
+                decimals: typedDecimals,
+                range: range,
+                onChanged: onChanged,
+              ),
+            ],
           ],
         ),
         Slider(
@@ -2751,6 +2782,95 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               color: isSelected ? Colors.white : Colors.grey,
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A box for typing a duration in seconds.
+///
+/// It reports the closest allowed value while the user types, and shows that
+/// value when the user leaves the box.
+class _SecondsField extends StatefulWidget {
+  const _SecondsField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.unitsPerSecond,
+    required this.decimals,
+    required this.range,
+    required this.onChanged,
+  });
+
+  final String label;
+  final int value;
+  final int unitsPerSecond;
+  final int decimals;
+  final SettingRange range;
+  final ValueChanged<int> onChanged;
+
+  @override
+  State<_SecondsField> createState() => _SecondsFieldState();
+}
+
+class _SecondsFieldState extends State<_SecondsField> {
+  late final _controller = TextEditingController(text: _text);
+  late final _focus = FocusNode()..addListener(_showValue);
+
+  String get _text =>
+      (widget.value / widget.unitsPerSecond).toStringAsFixed(widget.decimals);
+
+  void _showValue() {
+    if (!_focus.hasFocus && _controller.text != _text) _controller.text = _text;
+  }
+
+  @override
+  void didUpdateWidget(_SecondsField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Follow the slider, but leave the text alone while the user types.
+    _showValue();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _read(String text) {
+    final seconds = double.tryParse(text.replaceAll(',', '.'));
+    if (seconds == null) return;
+    widget.onChanged(widget.range.closest(seconds * widget.unitsPerSecond));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final unit = AppLocalizations.of(context)!.unitSeconds;
+    return SizedBox(
+      width: 120,
+      child: Semantics(
+        label: '${widget.label} ($unit)',
+        child: TextField(
+          controller: _controller,
+          focusNode: _focus,
+          keyboardType: TextInputType.numberWithOptions(
+            decimal: widget.decimals > 0,
+          ),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(
+              RegExp(widget.decimals > 0 ? '[0-9.,]' : '[0-9]'),
+            ),
+          ],
+          textAlign: TextAlign.end,
+          decoration: InputDecoration(
+            suffixText: unit,
+            isDense: true,
+            border: const OutlineInputBorder(),
+          ),
+          onChanged: _read,
+          onTapOutside: (_) => _focus.unfocus(),
         ),
       ),
     );

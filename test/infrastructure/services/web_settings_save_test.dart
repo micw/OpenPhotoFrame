@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logging/logging.dart';
 import 'package:open_photo_frame/domain/interfaces/photo_repository.dart';
 import 'package:open_photo_frame/domain/interfaces/playlist_strategy.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
@@ -114,6 +115,49 @@ void main() {
     expect(result.code, 409);
     expect(result.json['error'], contains('Reload'));
     expect(config.blurBorders, true);
+  });
+
+  test('refuses frame-only settings in direct requests, and does not sync',
+      () async {
+    config.setSourceConfig('nextcloud_link', {
+      'url': 'https://cloud.example/dav',
+      'auth_mode': 'user_password',
+      'username': 'user',
+      'password': 'secret',
+    });
+    for (final MapEntry(:key, :value) in {
+      'wifi_adb_enabled': false,
+      'auto_update_silent': true,
+      'nextcloud_link': {'url': 'https://evil.example/dav'},
+      'nextcloud_url': 'https://evil.example/dav',
+      'custom_photo_path': '/',
+      'use_native_screen_off': true, // no Device Admin here
+    }.entries) {
+      for (final path in ['/api/config', '/api/sync']) {
+        final result = await call('POST', path, body: {
+          'revision': await revision(),
+          'changes': {key: value},
+        });
+        expect(result.code, 400, reason: key);
+        expect(result.json['fields'], contains(key));
+      }
+    }
+    expect(syncs, isEmpty);
+    expect(config.wifiAdbEnabled, true);
+    expect(jsonEncode((await call('GET', '/api/config')).json),
+        isNot(contains('secret')));
+  });
+
+  test('the log hides credentials and share links', () async {
+    Logger('test').warning(
+      'Sync https://user:secret@cloud.example/dav',
+      'https://cloud.example/s/TOKEN1 '
+          'https://www.icloud.com/sharedalbum/#TOKEN2 '
+          'https://photos.icloud.com/shared/album/TOKEN3',
+    );
+    final log = jsonEncode((await call('GET', '/api/log')).json);
+    expect(log, contains('https://***@cloud.example/dav'));
+    expect(log, isNot(matches('secret|TOKEN')));
   });
 
   test('reports invalid fields and conflicts, and does not sync', () async {

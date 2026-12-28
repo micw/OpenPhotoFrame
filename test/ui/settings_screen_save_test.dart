@@ -154,8 +154,8 @@ void main() {
   testWidgets('sliders show stored values and save allowed steps',
       (tester) async {
     await open(tester);
-    expect(find.text('10s'), findsOneWidget); // stored as 5
-    expect(find.text('2.3 sec'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '10'), findsOneWidget); // stored as 5
+    expect(find.widgetWithText(TextField, '2.3'), findsOneWidget);
     final interval = find.byIcon(Icons.schedule);
     await tester.scrollUntilVisible(interval, 100,
         scrollable: find.byType(Scrollable).first);
@@ -171,6 +171,39 @@ void main() {
     expect(store.commits, [
       {'sync_interval_minutes': 25},
     ]);
+  });
+
+  testWidgets('durations can be typed in seconds', (tester) async {
+    await open(tester);
+    final slide = find.byType(TextField).at(0);
+    final transition = find.byType(TextField).at(1);
+    double slider(int index) =>
+        tester.widget<Slider>(find.byType(Slider).at(index)).value;
+
+    await tester.enterText(slide, '95');
+    await tester.enterText(transition, '0,7');
+    await tester.pump();
+    expect(find.text('1m 35s'), findsOneWidget);
+    expect([slider(0), slider(1)], [95, 700]);
+    // The box shows the closest allowed value after the user leaves it.
+    expect(find.widgetWithText(TextField, '0,7'), findsOneWidget);
+    await tester.tap(find.text('Save').first);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '0.7'), findsOneWidget);
+    expect(store.commits, [
+      {'slide_duration_seconds': 95, 'transition_duration_ms': 700},
+    ]);
+
+    await tester.enterText(slide, '2');
+    await back(tester);
+    expect(store.commits.last, {'slide_duration_seconds': 10});
+  });
+
+  testWidgets('the slider updates the typed value', (tester) async {
+    await open(tester);
+    tester.widget<Slider>(find.byType(Slider).at(0)).onChanged!(118);
+    await tester.pump();
+    expect(find.widgetWithText(TextField, '120'), findsOneWidget);
   });
 
   testWidgets('a conflict lets the user keep editing or replace',

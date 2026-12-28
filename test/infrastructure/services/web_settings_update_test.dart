@@ -95,7 +95,7 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
-  Future<({int code, String body})> request(
+  Future<({int code, String body, HttpHeaders headers})> request(
     String method,
     String path, {
     bool authenticate = true,
@@ -107,7 +107,11 @@ void main() {
     }
     if (origin != null) req.headers.set('origin', origin);
     final res = await req.close();
-    return (code: res.statusCode, body: await utf8.decodeStream(res));
+    return (
+      code: res.statusCode,
+      body: await utf8.decodeStream(res),
+      headers: res.headers,
+    );
   }
 
   test(
@@ -117,12 +121,15 @@ void main() {
       expect(page.code, 200);
       expect(page.body, contains('<h1>Open Photo Frame 1.12.8</h1>'));
       expect(page.body, contains('Check for updates</button>'));
-      expect('onclick="saveSettings()"'.allMatches(page.body), hasLength(2));
+      expect('class="btn-p save"'.allMatches(page.body), hasLength(2));
+      expect(page.body, isNot(contains('onclick=')));
+      expect(page.body, isNot(contains('<style>')));
       expect(page.body, isNot(contains('@@')));
       expect(
         page.body,
         contains('id="slide-dur" min="10" max="3600" step="10">'),
       );
+      expect(page.body, contains('min="0.5" max="5.0" step="0.1"> s'));
       expect(page.body, contains('<span>Sync timeout<small'));
       expect(
         page.body,
@@ -133,6 +140,34 @@ void main() {
       expect(releaseRequests, 0);
     },
   );
+
+  test('serves only the page files, with their types', () async {
+    for (final (path, type) in [
+      ('/', 'text/html; charset=utf-8'),
+      ('/settings.css', 'text/css; charset=utf-8'),
+      ('/settings.js', 'text/javascript; charset=utf-8'),
+      ('/browser.js', 'text/javascript; charset=utf-8'),
+    ]) {
+      final file = await request('GET', path);
+      expect(file.code, 200, reason: path);
+      expect(file.headers.value('content-type'), type);
+      expect(file.headers.value('cache-control'), 'no-store');
+      expect(
+        file.headers.value('content-security-policy'),
+        contains("script-src 'self';"),
+      );
+      expect((await request('GET', path, authenticate: false)).code, 401);
+    }
+    for (final path in [
+      '/index.html',
+      '/album_preview.html',
+      '/config.json',
+      '/%2e%2e/config.json',
+      '/settings.js/',
+    ]) {
+      expect((await request('GET', path)).code, 404, reason: path);
+    }
+  });
 
   test(
     'requires authentication and rejects checks from a different origin',

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_photo_frame/infrastructure/services/directory_sync.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 
 void main() {
@@ -87,6 +88,44 @@ void main() {
     expect(repairedConfig['sync_interval_minutes'], 15);
     expect(repairedConfig['active_source'], '');
     expect(await backupFile().readAsString(), await configFile().readAsString());
+  });
+
+  test('every save flushes the directory after replacing the file', () async {
+    final flushed = <Object?>[];
+    final service = JsonConfigService(
+      defaultConfigLoader: () async => '{}',
+      documentsDirectoryProvider: () async => tempDir,
+      syncDirectory: (directory) async {
+        expect(directory.path, configDirectory().path);
+        final saved = json.decode(await configFile().readAsString()) as Map;
+        flushed.add(saved['night_start_hour']);
+        await syncDirectory(directory);
+      },
+    );
+    await service.load();
+    service.nightStartHour = 21;
+    await service.save();
+    await service.commitSettings(() => {'night_start_hour': 22});
+    expect(flushed, [21, 22]);
+  });
+
+  test('a failed directory flush does not fail the save', () async {
+    final service = JsonConfigService(
+      defaultConfigLoader: () async => '{}',
+      documentsDirectoryProvider: () async => tempDir,
+      syncDirectory: (_) async => throw const FileSystemException('no'),
+    );
+    await service.load();
+    expect(await service.commitSettings(() => {'night_start_hour': 22}), true);
+    expect(service.nightStartHour, 22);
+  });
+
+  test('syncDirectory reports a missing directory', () async {
+    await syncDirectory(tempDir);
+    await expectLater(
+      syncDirectory(Directory('${tempDir.path}/missing')),
+      throwsA(isA<FileSystemException>()),
+    );
   });
 
   test('save updates primary and backup config atomically from memory', () async {

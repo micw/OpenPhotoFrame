@@ -14,6 +14,7 @@ import 'domain/interfaces/photo_repository.dart';
 import 'domain/interfaces/display_controller.dart';
 import 'infrastructure/services/app_initializer.dart';
 import 'infrastructure/services/json_config_service.dart';
+import 'infrastructure/services/log_redaction.dart';
 import 'infrastructure/services/exif_metadata_provider.dart';
 import 'infrastructure/services/icloud_album_source_config.dart';
 import 'infrastructure/services/icloud_album_sync_service.dart';
@@ -38,9 +39,9 @@ void main() async {
   // Setup Logging
   Logger.root.level = Level.ALL;
   Logger.root.onRecord.listen((record) {
-    print('${record.level.name}: ${record.time}: ${record.message}');
+    print('${record.level.name}: ${record.time}: ${redactSecrets(record.message)}');
     if (record.error != null) {
-      print('ERROR: ${record.error}');
+      print('ERROR: ${redactSecrets(record.error.toString())}');
     }
     if (record.stackTrace != null) {
       print(record.stackTrace);

@@ -7,6 +7,8 @@ import '../../domain/interfaces/settings_store.dart';
 import '../../l10n/app_localizations.dart';
 import 'android_runtime_settings_sync.dart';
 import 'icloud_album_source_config.dart';
+import 'keep_alive_service.dart';
+import 'native_screen_control_service.dart';
 import 'webdav_source_config.dart';
 
 /// Another editor changed the same settings after this editor read them.
@@ -58,16 +60,25 @@ typedef SettingText = String Function(AppLocalizations l10n);
 
 /// Whole numbers from [min] to [max] in steps of [step].
 class SettingRange {
-  const SettingRange(this.min, this.max, [this.step = 1]);
+  const SettingRange(this.min, this.max, [this.step = 1, int? sliderStep])
+    : sliderStep = sliderStep ?? step;
 
   final int min;
   final int max;
   final int step;
 
-  int get divisions => (max - min) ~/ step;
+  /// Sliders use this step. Typed values use [step].
+  final int sliderStep;
+
+  int get divisions => (max - min) ~/ sliderStep;
+
+  /// The slider value closest to [value].
+  int snap(num value) => _closest(value, sliderStep);
 
   /// The allowed value closest to [value].
-  int snap(num value) =>
+  int closest(num value) => _closest(value, step);
+
+  int _closest(num value, int step) =>
       min + ((value.clamp(min, max) - min) / step).round() * step;
 
   String? check(Object? v) =>
@@ -75,6 +86,38 @@ class SettingRange {
       ? null
       : 'Must be $min to $max${step == 1 ? '' : ' in steps of $step'}.';
 }
+
+/// What the browser may do with a setting.
+enum BrowserAccess {
+  edit,
+
+  /// The browser shows the value, but only the frame can change it.
+  view,
+
+  /// The browser never receives the value.
+  hidden,
+}
+
+/// Android permission that a setting needs before it can be turned on.
+enum SettingPermission {
+  deviceAdmin('Allow Device Admin on the frame before turning this on.'),
+  notifications('Allow notifications on the frame before turning this on.');
+
+  const SettingPermission(this.missing);
+
+  /// Explains what to do when the permission is missing.
+  final String missing;
+
+  Future<bool> isGranted() async => switch (this) {
+    deviceAdmin => await NativeScreenControlService.isDeviceAdminEnabled(),
+    notifications =>
+      !await KeepAliveService.shouldRequestNotificationPermission(),
+  };
+}
+
+const _changeOnFrame = 'Change this setting on the frame.';
+const _changeUrlOnFrame =
+    'This server uses a stored password. Change its URL on the frame.';
 
 class SettingOption {
   const SettingOption(this.value, this.label, {this.shortLabel});
@@ -94,7 +137,8 @@ class SettingField {
     this.check, {
     String? storageKey,
     this.group,
-    this.localOnly = false,
+    this.browser = BrowserAccess.edit,
+    this.permission,
     this.checksConflicts = true,
     this.label,
     this.hint,
@@ -113,7 +157,8 @@ class SettingField {
        check = range.check,
        options = const [],
        group = null,
-       localOnly = false,
+       browser = BrowserAccess.edit,
+       permission = null,
        checksConflicts = true,
        toggleLabel = null;
 
@@ -126,7 +171,8 @@ class SettingField {
   }) : storageKey = key,
        check = _oneOf(options),
        range = null,
-       localOnly = false,
+       browser = BrowserAccess.edit,
+       permission = null,
        checksConflicts = true,
        hint = null,
        toggleLabel = null;
@@ -141,8 +187,10 @@ class SettingField {
   /// Fields in one group conflict with each other.
   final String? group;
 
-  /// Only the frame's own settings screen may change this field.
-  final bool localOnly;
+  final BrowserAccess browser;
+
+  /// Needed before this setting can be turned on.
+  final SettingPermission? permission;
   final bool checksConflicts;
 
   /// Null if the editors use different controls for this setting.
@@ -192,6 +240,14 @@ String? _albums(Object? v) {
   return null;
 }
 
+String? _folders(Object? v) =>
+    v is Map &&
+        v['all'] is bool &&
+        v['selected'] is List &&
+        (v['selected'] as List).every((folder) => folder is String)
+    ? null
+    : 'Must contain "all" and a list of selected folders.';
+
 final _corners = [
   SettingOption('bottomRight', (l) => l.positionBottomRight),
   SettingOption('bottomLeft', (l) => l.positionBottomLeft),
@@ -204,6 +260,9 @@ final _sizes = [
   SettingOption('large', (l) => l.sizeLarge, shortLabel: 'L'),
 ];
 const _remoteSources = {'', 'icloud_album', 'nextcloud_link'};
+
+WebDavSourceConfig _nextcloudSource(ConfigProvider c) =>
+    WebDavSourceConfig.fromMap(c.getSourceConfig('nextcloud_link'));
 
 String _nextcloudUrl(ConfigProvider c) =>
     c.getSourceConfig('nextcloud_link')['url'] as String? ?? '';
@@ -227,7 +286,7 @@ final List<SettingField> _fields = [
     (c) => c.customPhotoPath,
     _nullable(_string),
     group: 'source',
-    localOnly: true,
+    browser: BrowserAccess.hidden,
   ),
   SettingField(
     'device_photos',
@@ -235,7 +294,7 @@ final List<SettingField> _fields = [
     _map,
     storageKey: 'sources.device_photos',
     group: 'source',
-    localOnly: true,
+    browser: BrowserAccess.hidden,
   ),
   SettingField(
     'icloud_album',
@@ -247,27 +306,39 @@ final List<SettingField> _fields = [
     _albums,
     storageKey: 'sources.icloud_album',
   ),
-  // These three fields share one stored object. See [_storageChanges].
+  // These four fields share one stored object. See [_storageChanges].
   SettingField(
     'nextcloud_link',
     (c) => c.getSourceConfig('nextcloud_link')..remove('cached_folders'),
     _map,
     group: 'nextcloud',
-    localOnly: true,
+    browser: BrowserAccess.hidden,
   ),
   SettingField('nextcloud_url', _nextcloudUrl, _string, group: 'nextcloud'),
+  SettingField(
+    'nextcloud_folders',
+    (c) {
+      final source = _nextcloudSource(c);
+      return {
+        'all': source.syncAllFolders,
+        'selected': source.normalizedSelectedFolders.toList()..sort(),
+      };
+    },
+    _folders,
+    group: 'nextcloud',
+  ),
   SettingField(
     'nextcloud_cached_folders',
     (c) => c.getSourceConfig('nextcloud_link')['cached_folders'] ?? const [],
     (v) => v is List ? null : 'Must be a list.',
-    localOnly: true,
+    browser: BrowserAccess.hidden,
     checksConflicts: false,
   ),
   // Slideshow
   SettingField.range(
     'slide_duration_seconds',
     (c) => c.slideDurationSeconds,
-    const SettingRange(10, 3600, 10),
+    const SettingRange(10, 3600, 1, 10),
     label: (l) => l.slideDuration,
   ),
   SettingField.range(
@@ -435,6 +506,7 @@ final List<SettingField> _fields = [
     _bool,
     label: (l) => l.nativeScreenOff,
     hint: (l) => l.nativeScreenOffEnabledSubtitle,
+    permission: SettingPermission.deviceAdmin,
   ),
   // Android
   SettingField(
@@ -450,6 +522,7 @@ final List<SettingField> _fields = [
     _bool,
     label: (l) => l.keepAppRunning,
     hint: (l) => l.keepAppRunningSubtitle,
+    permission: SettingPermission.notifications,
   ),
   SettingField(
     'wifi_adb_enabled',
@@ -457,6 +530,7 @@ final List<SettingField> _fields = [
     _bool,
     label: (l) => l.wifiAdb,
     hint: (l) => l.wifiAdbSubtitle,
+    browser: BrowserAccess.view,
   ),
   SettingField(
     'web_ui_password',
@@ -476,7 +550,7 @@ final List<SettingField> _fields = [
     'auto_update_silent',
     (c) => c.autoUpdateSilent,
     _bool,
-    localOnly: true,
+    browser: BrowserAccess.hidden,
     label: (l) => l.autoUpdateSilentTitle,
     hint: (l) => l.autoUpdateSilentSubtitle,
   ),
@@ -490,6 +564,7 @@ SettingField settingField(String key) => _fieldsByKey[key]!;
 const _nextcloudKeys = {
   'nextcloud_link',
   'nextcloud_url',
+  'nextcloud_folders',
   'nextcloud_cached_folders',
 };
 
@@ -499,9 +574,12 @@ class SettingsService {
     required ConfigProvider config,
     required SettingsStore store,
     AndroidRuntimeSettingsSync? runtimeSync,
+    Future<bool> Function(SettingPermission permission)? hasPermission,
   }) : _config = config,
        _store = store,
-       _runtimeSync = runtimeSync ?? AndroidRuntimeSettingsSync() {
+       _runtimeSync = runtimeSync ?? AndroidRuntimeSettingsSync(),
+       _hasPermission =
+           hasPermission ?? ((permission) => permission.isGranted()) {
     _observe();
   }
 
@@ -514,6 +592,7 @@ class SettingsService {
   final ConfigProvider _config;
   final SettingsStore _store;
   final AndroidRuntimeSettingsSync _runtimeSync;
+  final Future<bool> Function(SettingPermission permission) _hasPermission;
   final _log = Logger('SettingsService');
 
   // Revisions from before an app restart must not match the new counter.
@@ -531,21 +610,53 @@ class SettingsService {
   }
 
   /// Settings for the browser. Stored passwords are left out.
-  Map<String, dynamic> readForBrowser() {
-    final nextcloud = WebDavSourceConfig.fromMap(
-      _config.getSourceConfig('nextcloud_link'),
-    );
+  ///
+  /// `limits` explains the settings that the browser cannot fully change. A
+  /// setting that is not `read_only` can still be turned off.
+  Future<Map<String, dynamic>> readForBrowser() async {
+    final limits = <String, Map<String, dynamic>>{
+      for (final field in _fields)
+        if (field.browser == BrowserAccess.view)
+          field.key: {'reason': _changeOnFrame, 'read_only': true},
+      for (final field in _fields)
+        if (field.permission case final permission?)
+          if (!await _hasPermission(permission))
+            field.key: {'reason': permission.missing, 'read_only': false},
+    };
+    // Read the values and the revision together, after every await.
+    final nextcloud = _nextcloudSource(_config);
+    if (_hasNextcloudCredentials) {
+      limits['nextcloud_url'] = {
+        'reason': _changeUrlOnFrame,
+        'read_only': true,
+      };
+    }
     return {
       for (final field in _fields)
-        if (!field.localOnly && field.key != 'web_ui_password')
+        if (field.browser != BrowserAccess.hidden &&
+            field.key != 'web_ui_password')
           field.key: field.read(_config),
       'nextcloud_url': WebDavSourceConfig.splitInlineCredentials(
         nextcloud.url,
       ).url,
-      'nextcloud_url_locked': _hasNextcloudCredentials,
+      'nextcloud_known_folders': _knownFolders(nextcloud),
       'web_ui_password_set': _config.webUiPassword.isNotEmpty,
+      'limits': limits,
       'revision': revision,
     };
+  }
+
+  /// Folders from the last scan on the frame, plus those already selected.
+  List<Map<String, dynamic>> _knownFolders(WebDavSourceConfig source) {
+    final counts = <String, int?>{
+      for (final folder in source.normalizedSelectedFolders) folder: null,
+      for (final folder in source.cachedFolders)
+        WebDavSourceConfig.normalizeFolderPath(folder.path): folder.fileCount,
+    };
+    return [
+      for (final path in counts.keys.toList()..sort())
+        {'path': path, 'count': counts[path]},
+    ];
   }
 
   /// Saves [changes] if nobody else changed those settings since [revision].
@@ -572,6 +683,7 @@ class SettingsService {
     required bool local,
     required Object? editor,
   }) async {
+    final permissionErrors = await _missingPermissions(changes);
     var changed = <String>{};
     final bool backupSaved;
     try {
@@ -582,6 +694,7 @@ class SettingsService {
           changes,
           local: local,
           editor: editor,
+          permissionErrors: permissionErrors,
         );
         return _storageChanges({for (final key in changed) key: changes[key]});
       });
@@ -624,12 +737,23 @@ class SettingsService {
     );
   }
 
+  /// An error for each setting that [changes] turns on without its permission.
+  Future<Map<String, String>> _missingPermissions(
+    Map<String, Object?> changes,
+  ) async => {
+    for (final key in changes.keys)
+      if (_fieldsByKey[key]?.permission case final permission?)
+        if (changes[key] == true && !await _hasPermission(permission))
+          key: permission.missing,
+  };
+
   /// Returns the keys whose values differ, after conflict and value checks.
   Set<String> _checkedChanges(
     String baseRevision,
     Map<String, Object?> changes, {
     required bool local,
     required Object? editor,
+    required Map<String, String> permissionErrors,
   }) {
     final errors = <String, String>{};
     final conflicts = <String>{};
@@ -642,13 +766,16 @@ class SettingsService {
         errors[key] = 'Unknown setting.';
         continue;
       }
-      if (field.localOnly && !local) {
-        errors[key] = 'Change this setting on the frame.';
+      if (field.browser != BrowserAccess.edit && !local) {
+        errors[key] = _changeOnFrame;
         continue;
       }
       // An unchanged value is always accepted, even if it is out of range.
       if (jsonEncode(value) == _known[key]) continue;
-      final error = field.check(value) ?? (local ? null : _checkRemote(key, value));
+      final error =
+          field.check(value) ??
+          permissionErrors[key] ??
+          (local ? null : _checkRemote(key, value));
       if (error != null) {
         errors[key] = error;
         continue;
@@ -666,6 +793,12 @@ class SettingsService {
         (next('fri_sat_night_start_hour') == null) !=
             (next('fri_sat_night_start_minute') == null)) {
       errors['fri_sat_night_start_hour'] = 'Set both the hour and the minute.';
+    }
+
+    if (!local &&
+        changed.contains('nextcloud_url') &&
+        changed.contains('nextcloud_folders')) {
+      errors['nextcloud_folders'] = 'Save the new URL before choosing folders.';
     }
 
     if (errors.isNotEmpty) throw SettingsValidationException(errors);
@@ -706,20 +839,30 @@ class SettingsService {
     if (key == 'nextcloud_url') {
       // Otherwise a browser could send the stored password to another server.
       if (_hasNextcloudCredentials) {
-        return 'This server uses a stored password. Change its URL on the frame.';
+        return _changeUrlOnFrame;
       }
       if (WebDavSourceConfig.splitInlineCredentials(value as String).username !=
           null) {
         return 'Enter server credentials on the frame.';
       }
     }
+    if (key == 'nextcloud_folders') {
+      final selected = (value as Map)['selected'] as List;
+      final known = _knownFolders(
+        _nextcloudSource(_config),
+      ).map((folder) => folder['path']);
+      if (!selected.every(known.contains)) {
+        return 'Load the folder list on the frame first.';
+      }
+      if (value['all'] == false && selected.isEmpty) {
+        return 'Select at least one folder.';
+      }
+    }
     return null;
   }
 
   bool get _hasNextcloudCredentials {
-    final source = WebDavSourceConfig.fromMap(
-      _config.getSourceConfig('nextcloud_link'),
-    );
+    final source = _nextcloudSource(_config);
     return source.password.isNotEmpty ||
         WebDavSourceConfig.splitInlineCredentials(source.url).username != null;
   }
@@ -739,7 +882,16 @@ class SettingsService {
         ..._config.getSourceConfig('nextcloud_link'),
         if (changes['nextcloud_link'] case final Map link)
           ...Map<String, dynamic>.from(link),
-        if (changes['nextcloud_url'] case final String url) 'url': url.trim(),
+        if (changes['nextcloud_url'] case final String url) ...{
+          'url': url.trim(),
+          // These folders belong to the previous server.
+          'folder_sync_mode': 'all',
+          'selected_folders': const <String>[],
+          'cached_folders': const <Object>[],
+        } else if (changes['nextcloud_folders'] case final Map folders) ...{
+          'folder_sync_mode': folders['all'] == true ? 'all' : 'selected',
+          'selected_folders': folders['selected'],
+        },
         if (changes['nextcloud_cached_folders'] case final List folders)
           'cached_folders': folders,
       };

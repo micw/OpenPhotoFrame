@@ -51,6 +51,8 @@ Status, 28 December 2026: `SettingsService` holds the contract, and the native s
 - Tested on the Echo Show 8 on 28 December 2026 with the signed build of `2d2021d`. The user reported passes for a browser change appearing on the frame, the conflict prompt, and **Sync Now** in the browser. Settings and albums were unchanged after the upgrade from `0a0f953`.
 - Tested on the Echo Show 8 on 28 December 2026 with the signed build of `bddb224`. The user reported passes for both **Save** buttons on the settings screen and for the saved changes appearing in the browser. Settings and albums were unchanged after the upgrade from `2d2021d`.
 - Tested on the Echo Show 8 on 28 December 2026 with the signed build of `8ee56c1`. The user changed all four sliders, the clock size and the screen orientation on the frame, and reported that the browser showed the same values. Settings and albums were unchanged after the upgrade from `bddb224`.
+- The user reported that the **Save** button at the top of the browser page works with the signed build of `ac906fa`.
+- A save now flushes the config directory. Without this, a Pexar PX-110 with a 200-second f2fs checkpoint interval can return to the old settings after a power cut. This is the likely cause of a night time that reverted on 28 December 2026. It has not been reproduced or tested with a power cut.
 
 ### 3. Extract the shared page and migrate the remote browser
 
@@ -64,6 +66,18 @@ Status, 28 December 2026: `SettingsService` holds the contract, and the native s
 - Keep browser uploads and log tools remote-specific. Preserve authentication and the existing metrics behavior.
 - Report failed HTTP operations as failures. Status refresh must not replace unsaved edits.
 - Gate: browser tests cover source preservation, album migration, validation, failed saves, concurrent edits and exactly one sync request.
+
+Status, 28 December 2026: implemented. Not yet tested on a frame. `test/browser/settings_page_test.dart` runs the page in Chrome against the real server and covers the gate. It is skipped if Chrome is missing. Differences and open items:
+
+- The page is in `assets/settings/`. `settings.js` is the shared form. `browser.js` holds the HTTP adapter, uploads and the log.
+- `BrowserAccess` and `SettingPermission` in `settings_service.dart` hold the policy for each setting. The browser shows settings that it cannot change, with the reason.
+- Wi-Fi ADB could only be changed in the browser. It is now a switch on the frame, and the browser shows it read-only.
+- A setting that lacks its Android permission can still be turned off.
+- Changing the server URL in the browser resets the folder choice to all folders, because the old folders belong to the old server.
+- The WebDAV library sent the saved password to redirect targets on other servers. The app now removes it.
+- On the frame, changing a server URL keeps the password that is in the password field.
+- Any website can still send requests to the settings server, because it allows all origins. A web UI password blocks this.
+- Slide and transition durations can be typed in seconds in both editors.
 
 ### 4. Wire the on-frame page to native capabilities
 

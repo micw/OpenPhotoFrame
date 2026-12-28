@@ -32,6 +32,7 @@ void main() {
   late JsonConfigService config;
   late _RuntimeWriter runtime;
   late SettingsService settings;
+  late Set<SettingPermission> granted;
 
   File file([String suffix = '']) {
     final desktop = Platform.isLinux || Platform.isWindows || Platform.isMacOS;
@@ -47,6 +48,7 @@ void main() {
     config: config,
     store: config,
     runtimeSync: AndroidRuntimeSettingsSync(writer: runtime),
+    hasPermission: (permission) async => granted.contains(permission),
   );
 
   setUp(() async {
@@ -57,6 +59,7 @@ void main() {
     );
     await config.load();
     runtime = _RuntimeWriter();
+    granted = {...SettingPermission.values};
     settings = createService();
   });
 
@@ -103,7 +106,10 @@ void main() {
         expect(settingField(key).read(config), value);
       }
       await expectLater(save({key: max + range.step}), rejects(key));
-      expect(range.snap(min + range.step * 1.4), min + range.step);
+      expect(
+        range.snap(min + range.sliderStep * 1.4),
+        min + range.sliderStep,
+      );
       expect(range.snap(max + 1000), max);
     }
     for (final key in [
@@ -156,6 +162,134 @@ void main() {
         rejects('active_source'));
     await save({'active_source': 'device_photos'}, local: true);
     expect(config.activeSourceType, 'device_photos');
+  });
+
+  test('typed durations can be more exact than the sliders', () async {
+    await save({'slide_duration_seconds': 45, 'transition_duration_ms': 700});
+    expect(config.slideDurationSeconds, 45);
+    final range = settingField('slide_duration_seconds').range!;
+    expect([range.closest(44.6), range.closest(3), range.snap(44)], [45, 10, 40]);
+    await expectLater(save({'transition_duration_ms': 750}),
+        rejects('transition_duration_ms'));
+  });
+
+  test('the browser can see Wi-Fi ADB but not change it', () async {
+    for (final value in [true, false]) {
+      config.wifiAdbEnabled = !value;
+      await expectLater(
+        save({'wifi_adb_enabled': value}),
+        rejects('wifi_adb_enabled'),
+      );
+    }
+    final values = await settings.readForBrowser();
+    expect(values['wifi_adb_enabled'], true);
+    expect(values['limits']['wifi_adb_enabled']['read_only'], true);
+    expect(values, isNot(contains('auto_update_silent')));
+    await save({'wifi_adb_enabled': false}, local: true);
+    expect(config.wifiAdbEnabled, false);
+  });
+
+  test('a setting cannot be turned on without its Android permission',
+      () async {
+    for (final (key, permission) in [
+      ('use_native_screen_off', SettingPermission.deviceAdmin),
+      ('keep_alive_enabled', SettingPermission.notifications),
+    ]) {
+      for (final local in [false, true]) {
+        granted.remove(permission);
+        await expectLater(
+          save({key: true, 'show_clock': false}, local: local),
+          rejects(key),
+        );
+        expect(config.showClock, true);
+        final limits = (await settings.readForBrowser())['limits'] as Map;
+        expect(limits[key], {'reason': permission.missing, 'read_only': false});
+
+        granted.add(permission);
+        await save({key: true}, local: local);
+        expect((await settings.readForBrowser())['limits'], isNot(contains(key)));
+
+        // It can still be turned off after the permission is removed.
+        granted.remove(permission);
+        await save({key: true, 'blur_borders': false}, local: local);
+        await save({key: false, 'blur_borders': true}, local: local);
+        expect(settingField(key).read(config), false);
+        granted.add(permission);
+      }
+    }
+  });
+
+  group('WebDAV folders in the browser', () {
+    setUp(() {
+      config.setSourceConfig('nextcloud_link', {
+        'url': 'https://cloud.example/s/abc',
+        'folder_sync_mode': 'selected',
+        'selected_folders': ['old'],
+        'cached_folders': [
+          {'path': 'a', 'count': 3},
+          {'path': '', 'count': 1},
+        ],
+      });
+    });
+
+    test('can be selected from the last scan', () async {
+      final values = await settings.readForBrowser();
+      expect(values['nextcloud_folders'], {'all': false, 'selected': ['old']});
+      expect(values['nextcloud_known_folders'], [
+        {'path': '', 'count': 1},
+        {'path': 'a', 'count': 3},
+        {'path': 'old', 'count': null},
+      ]);
+      await save({
+        'nextcloud_folders': {'all': false, 'selected': ['a', '']},
+      });
+      final source = config.getSourceConfig('nextcloud_link');
+      expect(source['selected_folders'], ['a', '']);
+      expect(source['url'], 'https://cloud.example/s/abc');
+      expect(source['cached_folders'], hasLength(2));
+    });
+
+    test('must be known and not empty', () async {
+      for (final folders in [
+        {'all': false, 'selected': ['unknown']},
+        {'all': false, 'selected': <String>[]},
+        {'all': false},
+        'a',
+      ]) {
+        await expectLater(
+          save({'nextcloud_folders': folders}),
+          rejects('nextcloud_folders'),
+        );
+      }
+    });
+
+    test('are reset when the browser changes the server', () async {
+      const url = 'https://other.example/s/xyz';
+      await expectLater(
+        save({
+          'nextcloud_url': url,
+          'nextcloud_folders': {'all': false, 'selected': ['a']},
+        }),
+        rejects('nextcloud_folders'),
+      );
+      await save({'nextcloud_url': url});
+      final values = await settings.readForBrowser();
+      expect(values['nextcloud_folders'], {'all': true, 'selected': <String>[]});
+      expect(values['nextcloud_known_folders'], isEmpty);
+    });
+
+    test('conflict with a change on the frame', () async {
+      final opened = settings.revision;
+      await save({
+        'nextcloud_link': {'selected_folders': ['a']},
+      }, local: true);
+      await expectLater(
+        save({
+          'nextcloud_folders': {'all': true, 'selected': <String>[]},
+        }, revision: opened),
+        conflictOn({'nextcloud_folders'}),
+      );
+    });
   });
 
   test('a rejected value prevents the whole save', () async {
@@ -335,11 +469,11 @@ void main() {
       });
     });
 
-    test('are left out of the browser settings', () {
-      final values = settings.readForBrowser();
+    test('are left out of the browser settings', () async {
+      final values = await settings.readForBrowser();
       expect(jsonEncode(values), isNot(contains('secret')));
       expect(values['web_ui_password_set'], true);
-      expect(values['nextcloud_url_locked'], true);
+      expect(values['limits']['nextcloud_url']['read_only'], true);
     });
 
     test('survive unrelated saves and cannot be sent elsewhere', () async {
@@ -361,7 +495,7 @@ void main() {
       await save({'web_ui_password': 'other'});
       expect(stored()['web_ui_password'], 'other');
       await save({'web_ui_password': ''});
-      expect(settings.readForBrowser()['web_ui_password_set'], false);
+      expect((await settings.readForBrowser())['web_ui_password_set'], false);
     });
   });
 }

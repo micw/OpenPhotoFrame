@@ -5,6 +5,7 @@ import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../domain/interfaces/config_provider.dart';
 import '../../domain/interfaces/settings_store.dart';
+import 'directory_sync.dart';
 
 enum ConfigLoadState {
   clean,
@@ -48,15 +49,18 @@ class JsonConfigService extends ConfigProvider implements SettingsStore {
   JsonConfigService({
     Future<String> Function()? defaultConfigLoader,
     Future<Directory> Function()? documentsDirectoryProvider,
+    Future<void> Function(Directory directory) syncDirectory = syncDirectory,
   }) : _defaultConfigLoader =
            defaultConfigLoader ??
            (() => rootBundle.loadString('assets/config.json')),
        _documentsDirectoryProvider =
-           documentsDirectoryProvider ?? getApplicationDocumentsDirectory;
+           documentsDirectoryProvider ?? getApplicationDocumentsDirectory,
+       _syncDirectory = syncDirectory;
 
   final _log = Logger('JsonConfigService');
   final Future<String> Function() _defaultConfigLoader;
   final Future<Directory> Function() _documentsDirectoryProvider;
+  final Future<void> Function(Directory directory) _syncDirectory;
   Map<String, dynamic> _config = {};
   File? _configFile;
   ConfigLoadResult _lastLoadResult = const ConfigLoadResult.clean();
@@ -195,8 +199,19 @@ class JsonConfigService extends ConfigProvider implements SettingsStore {
     required File backupFile,
   }) async {
     final jsonString = const JsonEncoder.withIndent('  ').convert(_config);
-    await _writeConfigAtomically(primaryFile, jsonString);
+    await _writePrimary(primaryFile, jsonString);
     await _writeConfigAtomically(backupFile, jsonString);
+  }
+
+  /// Writes [file] so that a power cut after this call cannot undo it.
+  Future<void> _writePrimary(File file, String jsonString) async {
+    await _writeConfigAtomically(file, jsonString);
+    try {
+      await _syncDirectory(file.parent);
+    } catch (e) {
+      // The file is written, but an immediate power cut could still undo it.
+      _log.warning('Could not flush the config directory', e);
+    }
   }
 
   Future<void> _writeConfigAtomically(File file, String jsonString) async {
@@ -227,7 +242,7 @@ class JsonConfigService extends ConfigProvider implements SettingsStore {
     final candidate = json.decode(json.encode(_config)) as Map<String, dynamic>;
     _applyChanges(candidate, changes);
     final jsonString = const JsonEncoder.withIndent('  ').convert(candidate);
-    await _writeConfigAtomically(primaryFile, jsonString);
+    await _writePrimary(primaryFile, jsonString);
 
     // Apply to the live map, which may hold newer values such as a sync time.
     _applyChanges(_config, changes);

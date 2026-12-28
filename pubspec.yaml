@@ -102,6 +102,10 @@ flutter:
   assets:
     - assets/config.json
     - assets/settings/album_preview.html
+    - assets/settings/index.html
+    - assets/settings/settings.css
+    - assets/settings/settings.js
+    - assets/settings/browser.js
 
   fonts:
     - family: RougeScript

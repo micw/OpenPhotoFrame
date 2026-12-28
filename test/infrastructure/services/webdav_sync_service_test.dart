@@ -64,6 +64,52 @@ class FakeWebDavRemoteClient implements WebDavRemoteClient {
 }
 
 void main() {
+  test('credentials stay on the configured server after a redirect', () async {
+    Future<HttpServer> serve(
+      List<String?> seen,
+      void Function(HttpRequest request) reply,
+    ) async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        await request.drain<void>();
+        seen.add(request.headers.value('authorization'));
+        reply(request);
+        await request.response.close();
+      });
+      return server;
+    }
+
+    final otherSeen = <String?>[];
+    final other = await serve(otherSeen, (request) {
+      request.response.write('photo');
+    });
+    final ownSeen = <String?>[];
+    final own = await serve(ownSeen, (request) {
+      if (request.headers.value('authorization') == null) {
+        request.response
+          ..statusCode = 401
+          ..headers.set('www-authenticate', 'Basic realm="x"');
+      } else if (request.method == 'GET') {
+        request.response
+          ..statusCode = 302
+          ..headers.set('location', 'http://127.0.0.1:${other.port}/p.jpg');
+      }
+    });
+
+    final directory = await Directory.systemTemp.createTemp('webdav-redirect-');
+    addTearDown(() => directory.delete(recursive: true));
+    await createWebDavRemoteClientImpl(
+      webDavUrl: 'http://127.0.0.1:${own.port}/dav',
+      user: 'user',
+      password: 'secret',
+    ).downloadFile('/p.jpg', '${directory.path}/p.jpg');
+
+    expect(await File('${directory.path}/p.jpg').readAsString(), 'photo');
+    expect(ownSeen.last, startsWith('Basic '));
+    expect(otherSeen, [null]);
+  });
+
   group('WebDavSourceConfig', () {
     test('normalizes root and nested folders', () {
       final config = WebDavSourceConfig.fromMap({
