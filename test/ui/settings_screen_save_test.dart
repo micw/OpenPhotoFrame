@@ -54,8 +54,12 @@ class _Photos extends ChangeNotifier implements PhotoService {
 }
 
 class _Server implements WebServerService {
+  /// Null until the address is looked up, as when Wi-Fi connects late.
   @override
-  String? get serverUrl => null;
+  String? serverUrl;
+
+  @override
+  Future<void> refreshLanIp() async => serverUrl = 'http://192.0.2.1:8080';
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -152,6 +156,11 @@ void main() {
         if (!const {'nextcloud_url', 'nextcloud_folders'}.contains(field.key))
           field.key,
     });
+  });
+
+  testWidgets('looks up the web address when settings opens', (tester) async {
+    await open(tester);
+    expect(find.textContaining('http://192.0.2.1:8080'), findsOneWidget);
   });
 
   testWidgets('shows settings in the defined order', (tester) async {

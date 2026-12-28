@@ -131,6 +131,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     // Allow all orientations in settings for easier configuration
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     
+    context.read<WebServerService>().refreshLanIp().then((_) {
+      if (mounted) setState(() {});
+    });
+
     _loadFromConfig();
 
     // If device_photos is active, auto-load albums (permission already granted)

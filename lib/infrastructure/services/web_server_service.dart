@@ -77,7 +77,7 @@ class WebServerService {
     });
 
     try {
-      _lanIp = await _findLanIp();
+      await refreshLanIp();
       _server = await HttpServer.bind(address ?? InternetAddress.anyIPv4, listenPort);
       _log.info('Web settings server on port $boundPort (LAN: $_lanIp)');
       _handleRequests();
@@ -724,6 +724,12 @@ class WebServerService {
   // ---------------------------------------------------------------------------
   // Network
   // ---------------------------------------------------------------------------
+
+  /// Looks up the LAN IP again. Wi-Fi may connect after the app starts, and the
+  /// address can change while the app runs.
+  Future<void> refreshLanIp() async {
+    _lanIp = await _findLanIp();
+  }
 
   Future<String?> _findLanIp() async {
     try {
