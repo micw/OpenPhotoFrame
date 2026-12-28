@@ -142,6 +142,38 @@ void main() {
     });
   });
 
+  testWidgets('shows settings in the defined order', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1000, 6000); // everything at once
+    addTearDown(tester.view.reset);
+    await open(tester);
+    for (final icon in [
+      Icons.access_time,
+      Icons.info_outline,
+      Icons.nightlight_round,
+    ]) {
+      final toggle = find.widgetWithIcon(SwitchListTile, icon);
+      if (!tester.widget<SwitchListTile>(toggle).value) {
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+      }
+    }
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    final positions = <String, double>{};
+    for (final field in settingFields) {
+      final text = (field.toggleLabel ?? field.label)?.call(l10n);
+      if (text == null) continue;
+      final label = find.text(text);
+      // Skips labels that several settings share, and Android settings.
+      if (label.evaluate().length != 1) continue;
+      positions[field.key] = tester.getTopLeft(label).dy;
+    }
+    expect(positions.length, greaterThan(12));
+    final sorted = positions.keys.toList()
+      ..sort((a, b) => positions[a]!.compareTo(positions[b]!));
+    expect(sorted, positions.keys.toList());
+  });
+
   testWidgets('Back without edits writes nothing', (tester) async {
     await open(tester);
     await back(tester);

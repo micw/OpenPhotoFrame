@@ -498,4 +498,19 @@ void main() {
       expect((await settings.readForBrowser())['web_ui_password_set'], false);
     });
   });
+
+  test('the browser page shows settings in the defined order', () {
+    final page = File('assets/settings/index.html').readAsStringSync();
+    final shown = {
+      for (final match in RegExp(
+        r'@@(?:label|toggle|option):(\w+)',
+      ).allMatches(page))
+        match[1]!,
+    };
+    expect(shown.length, greaterThan(20));
+    expect(shown.toList(), [
+      for (final field in settingFields)
+        if (shown.contains(field.key)) field.key,
+    ]);
+  });
 }

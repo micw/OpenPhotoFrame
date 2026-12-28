@@ -267,9 +267,100 @@ WebDavSourceConfig _nextcloudSource(ConfigProvider c) =>
 String _nextcloudUrl(ConfigProvider c) =>
     c.getSourceConfig('nextcloud_link')['url'] as String? ?? '';
 
-/// The one definition of every setting that an editor can change.
+/// The one definition of every setting that an editor can change, in the order
+/// that both editors show them.
 final List<SettingField> _fields = [
-  // Source
+  // Slideshow
+  SettingField.range(
+    'slide_duration_seconds',
+    (c) => c.slideDurationSeconds,
+    const SettingRange(10, 3600, 1, 10),
+    label: (l) => l.slideDuration,
+  ),
+  SettingField.range(
+    'transition_duration_ms',
+    (c) => c.transitionDurationMs,
+    const SettingRange(500, 5000, 100),
+    label: (l) => l.transitionDuration,
+  ),
+  SettingField(
+    'blur_borders',
+    (c) => c.blurBorders,
+    _bool,
+    label: (l) => l.blurBorders,
+    hint: (l) => l.blurBordersSubtitle,
+  ),
+  SettingField.options(
+    'screen_orientation',
+    (c) => c.screenOrientation,
+    [
+      SettingOption('auto', (l) => l.screenOrientationAuto),
+      SettingOption('portraitUp', (l) => l.screenOrientationPortraitUp),
+      SettingOption('portraitDown', (l) => l.screenOrientationPortraitDown),
+      SettingOption('landscapeLeft', (l) => l.screenOrientationLandscapeLeft),
+      SettingOption('landscapeRight', (l) => l.screenOrientationLandscapeRight),
+    ],
+    label: (l) => l.screenOrientation,
+  ),
+  // Clock
+  SettingField(
+    'show_clock',
+    (c) => c.showClock,
+    _bool,
+    label: (l) => l.showClock,
+    hint: (l) => l.showClockSubtitle,
+  ),
+  SettingField.options(
+    'clock_size',
+    (c) => c.clockSize,
+    _sizes,
+    label: (l) => l.size,
+  ),
+  SettingField.options(
+    'clock_position',
+    (c) => c.clockPosition,
+    _corners,
+    label: (l) => l.position,
+  ),
+  // Photo info
+  SettingField(
+    'show_photo_info',
+    (c) => c.showPhotoInfo,
+    _bool,
+    label: (l) => l.showPhotoInfo,
+    hint: (l) => l.showPhotoInfoSubtitle,
+  ),
+  SettingField.options(
+    'photo_info_position',
+    (c) => c.photoInfoPosition,
+    _corners,
+    label: (l) => l.position,
+  ),
+  SettingField.options(
+    'photo_info_size',
+    (c) => c.photoInfoSize,
+    [
+      SettingOption('xsmall', (l) => l.sizeXSmall, shortLabel: 'XS'),
+      ..._sizes,
+    ],
+    label: (l) => l.size,
+  ),
+  SettingField(
+    'use_script_font',
+    (c) => c.useScriptFontForMetadata,
+    _bool,
+    storageKey: 'use_script_font_for_metadata',
+    label: (l) => l.useScriptFont,
+    hint: (l) => l.useScriptFontSubtitle,
+  ),
+  SettingField(
+    'geocoding_enabled',
+    (c) => c.geocodingEnabled,
+    _bool,
+    label: (l) => l.resolveLocationNames,
+    hint: (l) => l.resolveLocationNamesSubtitle,
+  ),
+  // Photo source
   SettingField.options(
     'active_source',
     (c) => c.activeSourceType,
@@ -334,27 +425,6 @@ final List<SettingField> _fields = [
     browser: BrowserAccess.hidden,
     checksConflicts: false,
   ),
-  // Slideshow
-  SettingField.range(
-    'slide_duration_seconds',
-    (c) => c.slideDurationSeconds,
-    const SettingRange(10, 3600, 1, 10),
-    label: (l) => l.slideDuration,
-  ),
-  SettingField.range(
-    'transition_duration_ms',
-    (c) => c.transitionDurationMs,
-    const SettingRange(500, 5000, 100),
-    label: (l) => l.transitionDuration,
-  ),
-  SettingField(
-    'blur_borders',
-    (c) => c.blurBorders,
-    _bool,
-    label: (l) => l.blurBorders,
-    hint: (l) => l.blurBordersSubtitle,
-  ),
-  // Sync
   SettingField.range(
     'sync_interval_minutes',
     (c) => c.syncIntervalMinutes,
@@ -374,64 +444,6 @@ final List<SettingField> _fields = [
     _bool,
     label: (l) => l.deleteOrphanedFiles,
     hint: (l) => l.deleteOrphanedFilesSubtitle,
-  ),
-  // Clock
-  SettingField(
-    'show_clock',
-    (c) => c.showClock,
-    _bool,
-    label: (l) => l.showClock,
-    hint: (l) => l.showClockSubtitle,
-  ),
-  SettingField.options(
-    'clock_size',
-    (c) => c.clockSize,
-    _sizes,
-    label: (l) => l.size,
-  ),
-  SettingField.options(
-    'clock_position',
-    (c) => c.clockPosition,
-    _corners,
-    label: (l) => l.position,
-  ),
-  // Photo info
-  SettingField(
-    'show_photo_info',
-    (c) => c.showPhotoInfo,
-    _bool,
-    label: (l) => l.showPhotoInfo,
-    hint: (l) => l.showPhotoInfoSubtitle,
-  ),
-  SettingField.options(
-    'photo_info_position',
-    (c) => c.photoInfoPosition,
-    _corners,
-    label: (l) => l.position,
-  ),
-  SettingField.options(
-    'photo_info_size',
-    (c) => c.photoInfoSize,
-    [
-      SettingOption('xsmall', (l) => l.sizeXSmall, shortLabel: 'XS'),
-      ..._sizes,
-    ],
-    label: (l) => l.size,
-  ),
-  SettingField(
-    'use_script_font',
-    (c) => c.useScriptFontForMetadata,
-    _bool,
-    storageKey: 'use_script_font_for_metadata',
-    label: (l) => l.useScriptFont,
-    hint: (l) => l.useScriptFontSubtitle,
-  ),
-  SettingField(
-    'geocoding_enabled',
-    (c) => c.geocodingEnabled,
-    _bool,
-    label: (l) => l.resolveLocationNames,
-    hint: (l) => l.resolveLocationNamesSubtitle,
   ),
   // Schedule
   SettingField(
@@ -486,19 +498,6 @@ final List<SettingField> _fields = [
     group: 'fri_sat',
     label: (l) => l.differentNightTimeFridaysAndSaturdays,
     toggleLabel: (l) => l.differentNightTimeOnFridaysAndSaturdays,
-  ),
-  // Display
-  SettingField.options(
-    'screen_orientation',
-    (c) => c.screenOrientation,
-    [
-      SettingOption('auto', (l) => l.screenOrientationAuto),
-      SettingOption('portraitUp', (l) => l.screenOrientationPortraitUp),
-      SettingOption('portraitDown', (l) => l.screenOrientationPortraitDown),
-      SettingOption('landscapeLeft', (l) => l.screenOrientationLandscapeLeft),
-      SettingOption('landscapeRight', (l) => l.screenOrientationLandscapeRight),
-    ],
-    label: (l) => l.screenOrientation,
   ),
   SettingField(
     'use_native_screen_off',
@@ -559,7 +558,8 @@ final List<SettingField> _fields = [
 final Map<String, SettingField> _fieldsByKey = {for (final f in _fields) f.key: f};
 
 /// Every setting. Add a control for each new one to the frame's settings screen
-/// and to the browser page, or set [SettingField.browser] to hidden.
+/// and to the browser page, in this order, or set [SettingField.browser] to
+/// hidden.
 Iterable<SettingField> get settingFields => _fields;
 
 /// The definition of the setting named [key].

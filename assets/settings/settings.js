@@ -161,6 +161,7 @@ function applyStatus(s){
 function showSrcFields(src){
   document.getElementById('sf-icloud').classList.toggle('show',src==='icloud_album');
   document.getElementById('sf-nc').classList.toggle('show',src==='nextcloud_link');
+  document.getElementById('sf-sync').classList.toggle('show',['icloud_album','nextcloud_link'].includes(src));
 }
 document.querySelectorAll('input[name=src]').forEach(r=>r.addEventListener('change',()=>{
   document.querySelectorAll('.src-opt').forEach(o=>o.classList.remove('active'));
