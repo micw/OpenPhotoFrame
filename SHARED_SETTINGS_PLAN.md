@@ -50,6 +50,7 @@ Status, 28 December 2026: `SettingsService` holds the contract, and the native s
 - `SettingField` in `settings_service.dart` defines each setting's label, hint, options and range, and both editors use it. The browser page is still English only. The album list, Nextcloud URL and section headings still have separate text in each editor, because their controls differ or milestone 3 replaces them.
 - Tested on the Echo Show 8 on 28 December 2026 with the signed build of `2d2021d`. The user reported passes for a browser change appearing on the frame, the conflict prompt, and **Sync Now** in the browser. Settings and albums were unchanged after the upgrade from `0a0f953`.
 - Tested on the Echo Show 8 on 28 December 2026 with the signed build of `bddb224`. The user reported passes for both **Save** buttons on the settings screen and for the saved changes appearing in the browser. Settings and albums were unchanged after the upgrade from `2d2021d`.
+- Tested on the Echo Show 8 on 28 December 2026 with the signed build of `8ee56c1`. The user changed all four sliders, the clock size and the screen orientation on the frame, and reported that the browser showed the same values. Settings and albums were unchanged after the upgrade from `bddb224`.
 
 ### 3. Extract the shared page and migrate the remote browser
 
