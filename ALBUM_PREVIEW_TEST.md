@@ -22,3 +22,25 @@ This is a feature-branch test, not a release candidate. It keeps the installed `
 Startup failure: the preview should return to native settings if the provider is missing or its page fails to initialize within five seconds. Test provider/renderer failure on a disposable emulator; do not disable the WebView provider on the Echo Show.
 
 Rollback: install the original signed v1.12.10 APK for the same ABI using `adb install -r`. No release tag or `dev-latest` update is needed.
+
+## Results: 28 December 2026
+
+| Item | Value |
+|---|---|
+| Commit | `0a0f953c40e0051842cafd9bb2e77c4363ab3fd9` |
+| APK | `OpenPhotoFrame-1.12.10-dev-0108-armeabi-v7a.apk` (signed CI build) |
+| Model | Echo Show 8 |
+| OS | LineageOS (`lineage_crown`), Android 11 |
+| ABI | `armeabi-v7a` |
+| WebView | `com.android.webview` 146.0.7680.153 |
+
+The user reported these checks as passed:
+
+- The preview opens from the Android section of settings.
+- Sample albums can be edited, added and removed, and **Test save** works.
+- The original samples return after **Back to settings** and after Android Back.
+- The preview opens with Wi-Fi off.
+
+Not yet reported: long URL entry, scrolling and keyboard dismissal, rotation,
+and whether real album settings stayed unchanged. Provider and renderer failure
+have not been tested on an emulator.
