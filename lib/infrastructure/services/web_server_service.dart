@@ -650,7 +650,8 @@ class WebServerService {
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:system-ui,sans-serif;background:#111;color:#eee;padding:16px;max-width:700px;margin:0 auto}
-h1{font-size:1.3rem;margin-bottom:20px;color:#fff}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+h1{font-size:1.3rem;color:#fff}
 h2{font-size:.75rem;margin:20px 0 10px;color:#bbb;text-transform:uppercase;letter-spacing:.08em}
 section{background:#1e1e1e;border-radius:8px;padding:16px;margin-bottom:12px}
 label{display:block;margin-bottom:10px}
@@ -698,7 +699,10 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 </style>
 </head>
 <body>
-<h1>Open Photo Frame@@APP_VERSION@@</h1>
+<header>
+  <h1>Open Photo Frame@@APP_VERSION@@</h1>
+  <button class="btn-p" onclick="saveSettings()">Save</button>
+</header>
 
 <div id="status-bar">
   <span>Photos: <b id="s-count">…</b></span>

@@ -117,6 +117,7 @@ void main() {
       expect(page.code, 200);
       expect(page.body, contains('<h1>Open Photo Frame 1.12.8</h1>'));
       expect(page.body, contains('Check for updates</button>'));
+      expect('onclick="saveSettings()"'.allMatches(page.body), hasLength(2));
       expect(page.body, isNot(contains('@@')));
       expect(
         page.body,
