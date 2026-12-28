@@ -593,6 +593,102 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           // === DEVICE ADMIN WARNING ===
           if (Platform.isAndroid && _deviceAdminEnabled) ..._buildDeviceAdminWarning(),
 
+          // === SYNC SETTINGS ===
+          _buildSectionHeader(AppLocalizations.of(context)!.sectionPhotoSource),
+          const SizedBox(height: 8),
+
+          // Web settings address. Android shows it at the top of the screen.
+          if (!Platform.isAndroid) Builder(builder: (ctx) {
+            final webServer = ctx.read<WebServerService>();
+            final url = webServer.serverUrl;
+            if (url == null) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: ListTile(
+                leading: const Icon(Icons.open_in_browser),
+                title: Text(
+                  AppLocalizations.of(ctx)!.webSettingsAddress(url),
+                  style: const TextStyle(fontSize: 13),
+                ),
+                dense: true,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  side: BorderSide(
+                      color: Theme.of(ctx).colorScheme.outline.withOpacity(0.4)),
+                ),
+              ),
+            );
+          }),
+
+          // Sync Type Selection (includes inline folder selector for local_folder)
+          _buildSyncTypeSelector(),
+
+          // iCloud URL field (only visible if iCloud selected)
+          if (_syncType == 'icloud_album') ...[
+            const SizedBox(height: 16),
+            _buildICloudAlbumSettings(),
+          ],
+
+          // Nextcloud URL (only visible if nextcloud selected)
+          if (_syncType == 'nextcloud_link') ...[
+            const SizedBox(height: 16),
+            _buildNextcloudSettings(),
+          ],
+
+          // Sync options (iCloud or Nextcloud)
+          if (_syncType == 'icloud_album' || _syncType == 'nextcloud_link') ...[
+            const SizedBox(height: 16),
+            
+            // Sync Interval Slider
+            _buildSliderSetting(
+              settingKey: 'sync_interval_minutes',
+              icon: Icons.schedule,
+              value: _syncIntervalMinutes,
+              formatValue: (minutes) => minutes == 0
+                  ? AppLocalizations.of(context)!.disabled
+                  : '$minutes ${AppLocalizations.of(context)!.unitMinutes}',
+              onChanged: (value) {
+                setState(() => _syncIntervalMinutes = value);
+              },
+            ),
+
+            const SizedBox(height: 8),
+
+            // Sync Timeout Slider
+            _buildSliderSetting(
+              settingKey: 'sync_timeout_seconds',
+              icon: Icons.timer_outlined,
+              value: _syncTimeoutSeconds,
+              formatValue: (seconds) => '$seconds s',
+              onChanged: (value) {
+                setState(() => _syncTimeoutSeconds = value);
+              },
+            ),
+
+            const SizedBox(height: 8),
+
+            // Delete orphaned files checkbox
+                SwitchListTile(
+              title: Text(_label('delete_orphaned_files')),
+              subtitle: Text(_hint('delete_orphaned_files')),
+                  secondary: const Icon(Icons.delete_sweep),
+              value: _deleteOrphanedFiles,
+              onChanged: (value) {
+                    setState(() => _deleteOrphanedFiles = value);
+              },
+            ),
+            
+            const SizedBox(height: 16),
+            _buildSyncNowButton(),
+            
+            const SizedBox(height: 8),
+            _buildLastSyncInfo(),
+          ],
+          
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+          
           // === SLIDESHOW SETTINGS ===
           _buildSectionHeader(AppLocalizations.of(context)!.sectionSlideshow),
           const SizedBox(height: 8),
@@ -721,102 +817,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ),
-          ],
-          
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 16),
-          
-          // === SYNC SETTINGS ===
-          _buildSectionHeader(AppLocalizations.of(context)!.sectionPhotoSource),
-          const SizedBox(height: 8),
-
-          // Web settings server banner
-          Builder(builder: (ctx) {
-            final webServer = ctx.read<WebServerService>();
-            final url = webServer.serverUrl;
-            if (url == null) return const SizedBox.shrink();
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: ListTile(
-                leading: const Icon(Icons.open_in_browser),
-                title: Text(
-                  AppLocalizations.of(ctx)!.webSettingsAddress(url),
-                  style: const TextStyle(fontSize: 13),
-                ),
-                dense: true,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(
-                      color: Theme.of(ctx).colorScheme.outline.withOpacity(0.4)),
-                ),
-              ),
-            );
-          }),
-
-          // Sync Type Selection (includes inline folder selector for local_folder)
-          _buildSyncTypeSelector(),
-
-          // iCloud URL field (only visible if iCloud selected)
-          if (_syncType == 'icloud_album') ...[
-            const SizedBox(height: 16),
-            _buildICloudAlbumSettings(),
-          ],
-
-          // Nextcloud URL (only visible if nextcloud selected)
-          if (_syncType == 'nextcloud_link') ...[
-            const SizedBox(height: 16),
-            _buildNextcloudSettings(),
-          ],
-
-          // Sync options (iCloud or Nextcloud)
-          if (_syncType == 'icloud_album' || _syncType == 'nextcloud_link') ...[
-            const SizedBox(height: 16),
-            
-            // Sync Interval Slider
-            _buildSliderSetting(
-              settingKey: 'sync_interval_minutes',
-              icon: Icons.schedule,
-              value: _syncIntervalMinutes,
-              formatValue: (minutes) => minutes == 0
-                  ? AppLocalizations.of(context)!.disabled
-                  : '$minutes ${AppLocalizations.of(context)!.unitMinutes}',
-              onChanged: (value) {
-                setState(() => _syncIntervalMinutes = value);
-              },
-            ),
-
-            const SizedBox(height: 8),
-
-            // Sync Timeout Slider
-            _buildSliderSetting(
-              settingKey: 'sync_timeout_seconds',
-              icon: Icons.timer_outlined,
-              value: _syncTimeoutSeconds,
-              formatValue: (seconds) => '$seconds s',
-              onChanged: (value) {
-                setState(() => _syncTimeoutSeconds = value);
-              },
-            ),
-
-            const SizedBox(height: 8),
-
-            // Delete orphaned files checkbox
-                SwitchListTile(
-              title: Text(_label('delete_orphaned_files')),
-              subtitle: Text(_hint('delete_orphaned_files')),
-                  secondary: const Icon(Icons.delete_sweep),
-              value: _deleteOrphanedFiles,
-              onChanged: (value) {
-                    setState(() => _deleteOrphanedFiles = value);
-              },
-            ),
-            
-            const SizedBox(height: 16),
-            _buildSyncNowButton(),
-            
-            const SizedBox(height: 8),
-            _buildLastSyncInfo(),
           ],
           
           const SizedBox(height: 24),

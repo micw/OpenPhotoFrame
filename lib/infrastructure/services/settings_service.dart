@@ -270,6 +270,91 @@ String _nextcloudUrl(ConfigProvider c) =>
 /// The one definition of every setting that an editor can change, in the order
 /// that both editors show them.
 final List<SettingField> _fields = [
+  // Photo source
+  SettingField.options(
+    'active_source',
+    (c) => c.activeSourceType,
+    [
+      SettingOption('', (l) => l.appFolder),
+      SettingOption('device_photos', (l) => l.devicePhotos),
+      SettingOption('icloud_album', (l) => l.icloudAlbum),
+      SettingOption('nextcloud_link', (l) => l.nextcloud),
+    ],
+    group: 'source',
+  ),
+  SettingField(
+    'custom_photo_path',
+    (c) => c.customPhotoPath,
+    _nullable(_string),
+    group: 'source',
+    browser: BrowserAccess.hidden,
+  ),
+  SettingField(
+    'device_photos',
+    (c) => {'albumId': c.getSourceConfig('device_photos')['albumId']},
+    _map,
+    storageKey: 'sources.device_photos',
+    group: 'source',
+    browser: BrowserAccess.hidden,
+  ),
+  SettingField(
+    'icloud_album',
+    (c) => {
+      'albums': ICloudAlbumSourceConfig.fromMap(
+        c.getSourceConfig('icloud_album'),
+      ).albums.map((album) => album.toRow()).toList(),
+    },
+    _albums,
+    storageKey: 'sources.icloud_album',
+  ),
+  // These four fields share one stored object. See [_storageChanges].
+  SettingField(
+    'nextcloud_link',
+    (c) => c.getSourceConfig('nextcloud_link')..remove('cached_folders'),
+    _map,
+    group: 'nextcloud',
+    browser: BrowserAccess.hidden,
+  ),
+  SettingField('nextcloud_url', _nextcloudUrl, _string, group: 'nextcloud'),
+  SettingField(
+    'nextcloud_folders',
+    (c) {
+      final source = _nextcloudSource(c);
+      return {
+        'all': source.syncAllFolders,
+        'selected': source.normalizedSelectedFolders.toList()..sort(),
+      };
+    },
+    _folders,
+    group: 'nextcloud',
+  ),
+  SettingField(
+    'nextcloud_cached_folders',
+    (c) => c.getSourceConfig('nextcloud_link')['cached_folders'] ?? const [],
+    (v) => v is List ? null : 'Must be a list.',
+    browser: BrowserAccess.hidden,
+    checksConflicts: false,
+  ),
+  SettingField.range(
+    'sync_interval_minutes',
+    (c) => c.syncIntervalMinutes,
+    const SettingRange(0, 180, 5),
+    label: (l) => l.autoSyncInterval,
+  ),
+  SettingField.range(
+    'sync_timeout_seconds',
+    (c) => c.syncTimeoutSeconds,
+    const SettingRange(15, 120, 15),
+    label: (l) => l.syncTimeout,
+    hint: (l) => l.syncTimeoutSubtitle,
+  ),
+  SettingField(
+    'delete_orphaned_files',
+    (c) => c.deleteOrphanedFiles,
+    _bool,
+    label: (l) => l.deleteOrphanedFiles,
+    hint: (l) => l.deleteOrphanedFilesSubtitle,
+  ),
   // Slideshow
   SettingField.range(
     'slide_duration_seconds',
@@ -359,91 +444,6 @@ final List<SettingField> _fields = [
     _bool,
     label: (l) => l.resolveLocationNames,
     hint: (l) => l.resolveLocationNamesSubtitle,
-  ),
-  // Photo source
-  SettingField.options(
-    'active_source',
-    (c) => c.activeSourceType,
-    [
-      SettingOption('', (l) => l.appFolder),
-      SettingOption('device_photos', (l) => l.devicePhotos),
-      SettingOption('icloud_album', (l) => l.icloudAlbum),
-      SettingOption('nextcloud_link', (l) => l.nextcloud),
-    ],
-    group: 'source',
-  ),
-  SettingField(
-    'custom_photo_path',
-    (c) => c.customPhotoPath,
-    _nullable(_string),
-    group: 'source',
-    browser: BrowserAccess.hidden,
-  ),
-  SettingField(
-    'device_photos',
-    (c) => {'albumId': c.getSourceConfig('device_photos')['albumId']},
-    _map,
-    storageKey: 'sources.device_photos',
-    group: 'source',
-    browser: BrowserAccess.hidden,
-  ),
-  SettingField(
-    'icloud_album',
-    (c) => {
-      'albums': ICloudAlbumSourceConfig.fromMap(
-        c.getSourceConfig('icloud_album'),
-      ).albums.map((album) => album.toRow()).toList(),
-    },
-    _albums,
-    storageKey: 'sources.icloud_album',
-  ),
-  // These four fields share one stored object. See [_storageChanges].
-  SettingField(
-    'nextcloud_link',
-    (c) => c.getSourceConfig('nextcloud_link')..remove('cached_folders'),
-    _map,
-    group: 'nextcloud',
-    browser: BrowserAccess.hidden,
-  ),
-  SettingField('nextcloud_url', _nextcloudUrl, _string, group: 'nextcloud'),
-  SettingField(
-    'nextcloud_folders',
-    (c) {
-      final source = _nextcloudSource(c);
-      return {
-        'all': source.syncAllFolders,
-        'selected': source.normalizedSelectedFolders.toList()..sort(),
-      };
-    },
-    _folders,
-    group: 'nextcloud',
-  ),
-  SettingField(
-    'nextcloud_cached_folders',
-    (c) => c.getSourceConfig('nextcloud_link')['cached_folders'] ?? const [],
-    (v) => v is List ? null : 'Must be a list.',
-    browser: BrowserAccess.hidden,
-    checksConflicts: false,
-  ),
-  SettingField.range(
-    'sync_interval_minutes',
-    (c) => c.syncIntervalMinutes,
-    const SettingRange(0, 180, 5),
-    label: (l) => l.autoSyncInterval,
-  ),
-  SettingField.range(
-    'sync_timeout_seconds',
-    (c) => c.syncTimeoutSeconds,
-    const SettingRange(15, 120, 15),
-    label: (l) => l.syncTimeout,
-    hint: (l) => l.syncTimeoutSubtitle,
-  ),
-  SettingField(
-    'delete_orphaned_files',
-    (c) => c.deleteOrphanedFiles,
-    _bool,
-    label: (l) => l.deleteOrphanedFiles,
-    hint: (l) => l.deleteOrphanedFilesSubtitle,
   ),
   // Schedule
   SettingField(

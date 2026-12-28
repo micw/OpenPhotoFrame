@@ -67,7 +67,11 @@ void main() {
   late SettingsService settings;
   late _Photos photos;
 
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(WidgetTester tester, {double width = 800}) async {
+    // Tall enough to show every setting without scrolling.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = Size(width, 6000);
+    addTearDown(tester.view.reset);
     PackageInfo.setMockInitialValues(
       appName: 'a',
       packageName: 'a',
@@ -123,6 +127,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// The slider or text box of the setting with [icon].
+  Finder control(IconData icon, Type type) => find.descendant(
+    of: find
+        .ancestor(of: find.byIcon(icon), matching: find.byType(Column))
+        .first,
+    matching: find.byType(type),
+  );
+
   Future<void> toggleBlur(WidgetTester tester) async {
     final blur = find.byIcon(Icons.blur_linear);
     await tester.scrollUntilVisible(blur, 100,
@@ -143,9 +155,6 @@ void main() {
   });
 
   testWidgets('shows settings in the defined order', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1000, 6000); // everything at once
-    addTearDown(tester.view.reset);
     await open(tester);
     for (final icon in [
       Icons.access_time,
@@ -203,10 +212,7 @@ void main() {
     await tester.scrollUntilVisible(interval, 100,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('7 min'), findsOneWidget);
-    final slider = find.descendant(
-      of: find.ancestor(of: interval, matching: find.byType(Column)).first,
-      matching: find.byType(Slider),
-    );
+    final slider = control(Icons.schedule, Slider);
     tester.widget<Slider>(slider).onChanged!(26.4);
     await tester.pump();
     expect(find.text('25 min'), findsOneWidget);
@@ -218,16 +224,16 @@ void main() {
 
   testWidgets('durations can be typed in seconds', (tester) async {
     await open(tester);
-    final slide = find.byType(TextField).at(0);
-    final transition = find.byType(TextField).at(1);
-    double slider(int index) =>
-        tester.widget<Slider>(find.byType(Slider).at(index)).value;
+    final slide = control(Icons.timer, TextField);
+    final transition = control(Icons.blur_on, TextField);
+    double slider(IconData icon) =>
+        tester.widget<Slider>(control(icon, Slider)).value;
 
     await tester.enterText(slide, '95');
     await tester.enterText(transition, '0,7');
     await tester.pump();
     expect(find.text('1m 35s'), findsOneWidget);
-    expect([slider(0), slider(1)], [95, 700]);
+    expect([slider(Icons.timer), slider(Icons.blur_on)], [95, 700]);
     // The box shows the closest allowed value after the user leaves it.
     expect(find.widgetWithText(TextField, '0,7'), findsOneWidget);
     await tester.tap(find.text('Save').first);
@@ -244,7 +250,7 @@ void main() {
 
   testWidgets('the slider updates the typed value', (tester) async {
     await open(tester);
-    tester.widget<Slider>(find.byType(Slider).at(0)).onChanged!(118);
+    tester.widget<Slider>(control(Icons.timer, Slider)).onChanged!(118);
     await tester.pump();
     expect(find.widgetWithText(TextField, '120'), findsOneWidget);
   });
@@ -360,10 +366,7 @@ void main() {
 
   for (final width in [800.0, 600.0]) {
     testWidgets('albums are edited in rows, $width wide', (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(width, 900);
-      addTearDown(tester.view.reset);
-      await open(tester);
+      await open(tester, width: width);
       final add = find.text('Add album');
       await tester.scrollUntilVisible(add, 100,
           scrollable: find.byType(Scrollable).first);
