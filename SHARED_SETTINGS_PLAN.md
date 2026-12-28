@@ -92,6 +92,17 @@ Status, 28 December 2026: implemented. Tested on the Echo Show 8 with the signed
 - Refresh capabilities on resume without resetting the form. For unsaved changes, Back offers Save, Discard or Cancel.
 - Gate: verify every control in the audit is shared, intentionally local, intentionally remote or explicitly deferred.
 
+Status, 28 December 2026: first part implemented. Not yet tested on a frame.
+
+- **New settings page (preview)** in the full settings opens the shared page. It replaces the sample album preview. The full settings screen is still the default.
+- `SharedSettingsScreen` shows the page in a WebView inside the Flutter screen, so Flutter dialogs and pickers can open above it. `SettingsPageView.kt` answers every request from files in the app.
+- `SettingsBridge` handles messages from the page and refuses unknown actions. `SettingsPageView.kt` checks the sender's origin and that it is the top-level page. A WebView without that support opens the full settings instead.
+- The full settings also open again if the page does not start within five seconds or its process stops.
+- Wi-Fi ADB can be changed. Device Admin and notification permission can be requested. Back offers to save, discard or keep editing.
+- Saving a changed photo source starts a sync, as in the full settings. The browser still needs **Sync Now**.
+- Still only in the full settings: device photos, server credentials, certificate override, connection test, loading the folder list, silent updates, Android settings and reboot.
+- Tests run the page in Chrome with the real bridge. The Android WebView itself has no automated test.
+
 ### 5. Test, release and retire the duplicate form
 
 - Run service and adapter parity tests: edit in one client, reopen in the other. Include 120-minute sync, disabled albums, unknown sources and credential preservation.

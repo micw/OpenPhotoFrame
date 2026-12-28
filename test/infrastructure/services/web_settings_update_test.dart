@@ -164,7 +164,7 @@ void main() {
     }
     for (final path in [
       '/index.html',
-      '/album_preview.html',
+      '/frame.js',
       '/config.json',
       '/%2e%2e/config.json',
       '/settings.js/',

@@ -15,6 +15,8 @@ const post=(path,data)=>request(path,{method:'POST',
   headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 
 const adapter={
+  elsewhere:'on the frame',
+  confirm:async message=>confirm(message),
   load:()=>request('/api/config'),
   save:edits=>post('/api/config',edits),
   sync:edits=>post('/api/sync',edits),

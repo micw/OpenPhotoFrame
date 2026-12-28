@@ -34,7 +34,7 @@ function applyConfig(c){
   document.getElementById('opt-frame').style.display=editable?'none':'';
   document.getElementById('src-frame').value=editable?'frame-only':src;
   const frameName=document.getElementById('src-frame-name');
-  frameName.textContent=(src==='device_photos'?frameName.dataset.devicePhotos:src)+' (set on the frame)';
+  frameName.textContent=(src==='device_photos'?frameName.dataset.devicePhotos:src)+` (set ${adapter.elsewhere})`;
   document.querySelectorAll('input[name=src]').forEach(r=>{
     r.checked=r.value===src;
     r.closest('.src-opt').classList.toggle('active',r.value===src);
@@ -114,10 +114,24 @@ function applyLimits(limits){
     if(!limit) continue;
     const note=document.createElement('small');
     note.className='note'; note.id=id+'-note'; note.textContent=limit.reason;
+    if(limit.can_request){
+      const allow=document.createElement('button');
+      allow.type='button'; allow.className='btn-s'; allow.textContent='Allow';
+      allow.addEventListener('click',async()=>{
+        try{await adapter.allow(key);await refreshLimits();}
+        catch(e){toast('Could not ask for the permission: '+e.message,'err');}
+      });
+      note.append(allow);
+    }
     input.setAttribute('aria-describedby',note.id);
     if(input.type==='checkbox') input.previousElementSibling.append(note);
     else input.after(note);
   }
+}
+
+// Permissions can change while the page is open. Keeps unsaved edits.
+async function refreshLimits(){
+  if(baseline) applyLimits((await adapter.load()).limits);
 }
 
 /* ---- WebDAV folders ---- */
@@ -135,7 +149,7 @@ function applyFolders(folders,known){
   }));
   document.getElementById('nc-folder-note').textContent=known.length
     ?'This list is from the last time the frame loaded the folders.'
-    :'To choose folders, load the folder list on the frame.';
+    :`To choose folders, load the folder list ${adapter.elsewhere}.`;
   showFolders();
 }
 function showFolders(){
@@ -277,7 +291,7 @@ async function submit(send){
     for(;;){
       const result=await send({revision,changes});
       if(result.conflicts){
-        if(!confirm('Changed elsewhere since you opened this page: '+settingNames(result.conflicts)+
+        if(!await adapter.confirm('Changed elsewhere since you opened this page: '+settingNames(result.conflicts)+
           '.\n\nReplace those changes with yours?')){
           toast('Nothing was saved. Your edits are still in the form.','err');
           return null;
@@ -366,5 +380,6 @@ document.getElementById('sync-now').addEventListener('click',syncNow);
 document.getElementById('check-update').addEventListener('click',checkForUpdates);
 document.getElementById('add-album').addEventListener('click',()=>addAlbum().focus());
 
-load();loadStatus();
+load().then(loaded=>{if(loaded&&adapter.ready) adapter.ready();});
+loadStatus();
 setInterval(loadStatus,10000);   // refresh status bar only — don't reset the form

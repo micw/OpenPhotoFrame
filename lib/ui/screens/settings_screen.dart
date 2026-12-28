@@ -23,6 +23,7 @@ import '../../infrastructure/services/webdav_sync_service.dart';
 import '../../infrastructure/services/native_screen_control_service.dart';
 import '../../infrastructure/services/keep_alive_service.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'shared_settings_screen.dart';
 
 const PermissionRequestOption _devicePhotoPermissionRequest =
     PermissionRequestOption(
@@ -964,19 +965,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             _buildAutoUpdateSection(),
             ListTile(
               leading: const Icon(Icons.preview),
-              title: const Text('Album editor preview'),
-              subtitle: const Text('Sample albums only. Does not change frame settings.'),
-              onTap: () async {
-                try {
-                  await const MethodChannel('openphotoframe/album_preview')
-                      .invokeMethod<void>('open');
-                } on PlatformException {
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Album preview unavailable.')),
-                  );
-                }
-              },
+              title: const Text('New settings page (preview)'),
+              subtitle: const Text(
+                'The same page as in the browser. Changes are saved to the frame.',
+              ),
+              onTap: _openSharedSettings,
             ),
 
             const SizedBox(height: 24),
@@ -1012,6 +1005,22 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       ),
     ),   // end Scaffold (child of PopScope)
     );   // end PopScope
+  }
+
+  Future<void> _openSharedSettings() async {
+    if (!await _saveSettings() || !mounted) return;
+    final worked = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const SharedSettingsScreen()),
+    );
+    if (!mounted) return;
+    _reloadFromConfig();
+    if (worked == false) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('The new settings page did not work. Use these settings.'),
+        ),
+      );
+    }
   }
 
   Widget _buildAutoUpdateSection() {

@@ -12,9 +12,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../domain/interfaces/config_provider.dart';
 import '../../domain/interfaces/storage_provider.dart';
-import '../../l10n/app_localizations.dart';
 import 'log_redaction.dart';
 import 'photo_service.dart';
+import 'settings_page.dart';
 import 'settings_service.dart';
 import 'update_service.dart';
 
@@ -145,7 +145,7 @@ class WebServerService {
     } else if (method == 'POST' && path == '/api/config') {
       await _handleSaveConfig(request);
     } else if (method == 'GET' && path == '/api/status') {
-      _sendJson(request, _buildStatusMap());
+      _sendJson(request, settingsPageStatus(_config, _photoService));
     } else if (method == 'POST' && path == '/api/sync') {
       await _handleTriggerSync(request);
     } else if (method == 'POST' && path == '/api/update/check') {
@@ -311,16 +311,6 @@ class WebServerService {
     return null;
   }
 
-  Map<String, dynamic> _buildStatusMap() {
-    final lastSync = _config.lastSuccessfulSync;
-    return {
-      'photo_count': _photoService.photoCount,
-      'is_syncing': _photoService.isSyncing,
-      'last_sync_iso': lastSync?.toIso8601String(),
-      'last_sync_result': _photoService.syncStatus?.kind.name,
-    };
-  }
-
   /// Saves any edits in the request body, then requests one sync. A failed
   /// save does not start a sync.
   Future<void> _handleTriggerSync(HttpRequest request) async {
@@ -342,12 +332,14 @@ class WebServerService {
     } catch (error) {
       _log.warning('Could not read the installed version', error);
     }
-    final suffix = version.isEmpty ? '' : ' ${const HtmlEscape().convert(version)}';
-    final template = await _assets.loadString('assets/settings/index.html');
     _sendPage(
       request,
       ContentType.html,
-      _addSettingText(template).replaceAll('@@APP_VERSION@@', suffix),
+      renderSettingsPage(
+        await _assets.loadString('assets/settings/index.html'),
+        version: version,
+        adapter: 'browser.js',
+      ),
     );
   }
 
@@ -357,43 +349,6 @@ class WebServerService {
     '/settings.js': ContentType('text', 'javascript', charset: 'utf-8'),
     '/browser.js': ContentType('text', 'javascript', charset: 'utf-8'),
   };
-
-  /// Fills in labels, ranges and options from the setting definitions.
-  /// The rest of the page is English, so these are too.
-  static String _addSettingText(String template) {
-    final l10n = lookupAppLocalizations(const Locale('en'));
-    String text(SettingText? value) =>
-        const HtmlEscape().convert(value!(l10n));
-    return template.replaceAllMapped(
-      RegExp(r'@@(\w+):(\w+)(?:/(\w*))?@@'),
-      (match) {
-        final field = settingField(match[2]!);
-        return switch (match[1]) {
-          'label' => text(field.label),
-          'hint' => text(field.hint),
-          'toggle' => text(field.toggleLabel),
-          'option' => text(field.option(match[3]!).label),
-          'range' =>
-            'min="${field.range!.min}" max="${field.range!.max}" '
-                'step="${field.range!.sliderStep}"',
-          // The same range for a number box in seconds.
-          'seconds' => _secondsRange(field),
-          'options' => [
-            for (final option in field.options)
-              '<option value="${option.value}">${text(option.label)}</option>',
-          ].join(),
-          _ => throw StateError('Unknown placeholder ${match[0]}'),
-        };
-      },
-    );
-  }
-
-  static String _secondsRange(SettingField field) {
-    final range = field.range!;
-    final perSecond = field.key.endsWith('_ms') ? 1000 : 1;
-    return 'min="${range.min / perSecond}" max="${range.max / perSecond}" '
-        'step="${range.step / perSecond}"';
-  }
 
   Future<void> _handleUpdateCheck(HttpRequest request) async {
     final result = await _updateService.checkForUpdateFromWeb();
@@ -667,12 +622,7 @@ class WebServerService {
       // An app update must not leave an old script in the browser.
       ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
       ..headers.set('X-Content-Type-Options', 'nosniff')
-      ..headers.set(
-        'Content-Security-Policy',
-        "default-src 'none'; script-src 'self'; connect-src 'self'; "
-            "style-src 'self' 'unsafe-inline'; form-action 'none'; "
-            "base-uri 'none'; frame-ancestors 'none'",
-      )
+      ..headers.set('Content-Security-Policy', settingsPagePolicy)
       ..write(body);
     req.response.close();
   }

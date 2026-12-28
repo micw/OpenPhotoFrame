@@ -48,16 +48,10 @@ class MainActivity : FlutterActivity() {
         updaterHandler = UpdaterHandler(this)
         updaterHandler.configureChannel(flutterEngine)
 
-        io.flutter.plugin.common.MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger, "openphotoframe/album_preview"
-        ).setMethodCallHandler { call, result ->
-            if (call.method == "open") {
-                AlbumPreviewDialog(this).show()
-                result.success(null)
-            } else {
-                result.notImplemented()
-            }
-        }
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "openphotoframe/settings_page",
+            SettingsPageFactory(this, flutterEngine.dartExecutor.binaryMessenger),
+        )
     }
 
     override fun onStart() {
