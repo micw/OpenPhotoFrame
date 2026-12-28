@@ -540,6 +540,54 @@ class AppLocalizationsEn extends AppLocalizations {
   String get screenOrientationLandscapeRight => 'Landscape (right)';
 
   @override
+  String get sizeXSmall => 'X-Small';
+
+  @override
+  String get sizeSmall => 'Small';
+
+  @override
+  String get sizeMedium => 'Medium';
+
+  @override
+  String get sizeLarge => 'Large';
+
+  @override
+  String get positionBottomRight => 'Bottom Right';
+
+  @override
+  String get positionBottomLeft => 'Bottom Left';
+
+  @override
+  String get positionTopRight => 'Top Right';
+
+  @override
+  String get positionTopLeft => 'Top Left';
+
+  @override
+  String get syncTimeout => 'Sync timeout';
+
+  @override
+  String get syncTimeoutSubtitle =>
+      'Seconds before a slow iCloud/Nextcloud request is aborted';
+
+  @override
+  String get wifiAdb => 'WiFi ADB';
+
+  @override
+  String get wifiAdbSubtitle =>
+      'Enable ADB over WiFi on port 5555 on every boot (requires root)';
+
+  @override
+  String get webUiPassword => 'Web UI password';
+
+  @override
+  String get webUiPasswordSubtitle =>
+      'Protects the web settings page and API. The /metrics endpoint stays open for Prometheus.';
+
+  @override
+  String get webUiPasswordBlankDisables => 'Leave blank to disable.';
+
+  @override
   String get save => 'Save';
 
   @override

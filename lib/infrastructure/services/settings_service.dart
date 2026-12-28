@@ -4,6 +4,7 @@ import 'package:logging/logging.dart';
 
 import '../../domain/interfaces/config_provider.dart';
 import '../../domain/interfaces/settings_store.dart';
+import '../../l10n/app_localizations.dart';
 import 'android_runtime_settings_sync.dart';
 import 'icloud_album_source_config.dart';
 import 'webdav_source_config.dart';
@@ -53,8 +54,41 @@ class SettingsSaveResult {
   final List<String> warnings;
 }
 
-class _Field {
-  const _Field(
+typedef SettingText = String Function(AppLocalizations l10n);
+
+/// Whole numbers from [min] to [max] in steps of [step].
+class SettingRange {
+  const SettingRange(this.min, this.max, [this.step = 1]);
+
+  final int min;
+  final int max;
+  final int step;
+
+  int get divisions => (max - min) ~/ step;
+
+  /// The allowed value closest to [value].
+  int snap(num value) =>
+      min + ((value.clamp(min, max) - min) / step).round() * step;
+
+  String? check(Object? v) =>
+      v is int && v >= min && v <= max && (v - min) % step == 0
+      ? null
+      : 'Must be $min to $max${step == 1 ? '' : ' in steps of $step'}.';
+}
+
+class SettingOption {
+  const SettingOption(this.value, this.label, {this.shortLabel});
+
+  final String value;
+  final SettingText label;
+
+  /// Shown where [label] does not fit.
+  final String? shortLabel;
+}
+
+/// One setting: its storage, allowed values and text for every editor.
+class SettingField {
+  SettingField(
     this.key,
     this.read,
     this.check, {
@@ -62,7 +96,40 @@ class _Field {
     this.group,
     this.localOnly = false,
     this.checksConflicts = true,
-  }) : storageKey = storageKey ?? key;
+    this.label,
+    this.hint,
+    this.toggleLabel,
+  }) : storageKey = storageKey ?? key,
+       range = null,
+       options = const [];
+
+  SettingField.range(
+    this.key,
+    this.read,
+    SettingRange this.range, {
+    required this.label,
+    this.hint,
+  }) : storageKey = key,
+       check = range.check,
+       options = const [],
+       group = null,
+       localOnly = false,
+       checksConflicts = true,
+       toggleLabel = null;
+
+  SettingField.options(
+    this.key,
+    this.read,
+    this.options, {
+    this.label,
+    this.group,
+  }) : storageKey = key,
+       check = _oneOf(options),
+       range = null,
+       localOnly = false,
+       checksConflicts = true,
+       hint = null,
+       toggleLabel = null;
 
   final String key;
   final String storageKey;
@@ -77,6 +144,21 @@ class _Field {
   /// Only the frame's own settings screen may change this field.
   final bool localOnly;
   final bool checksConflicts;
+
+  /// Null if the editors use different controls for this setting.
+  final SettingText? label;
+  final SettingText? hint;
+
+  /// Label of the switch that turns an optional setting on.
+  final SettingText? toggleLabel;
+  final SettingRange? range;
+  final List<SettingOption> options;
+
+  /// The option for [value], or the first option if [value] is not supported.
+  SettingOption option(String value) => options.firstWhere(
+    (option) => option.value == value,
+    orElse: () => options.first,
+  );
 }
 
 String? _bool(Object? v) => v is bool ? null : 'Must be true or false.';
@@ -85,16 +167,14 @@ String? _string(Object? v) => v is String ? null : 'Must be text.';
 
 String? _map(Object? v) => v is Map ? null : 'Must be an object.';
 
-String? Function(Object?) _range(int min, int max, [int step = 1]) =>
-    (v) => v is int && v >= min && v <= max && (v - min) % step == 0
-        ? null
-        : 'Must be $min to $max${step == 1 ? '' : ' in steps of $step'}.';
+String? Function(Object?) _range(int min, int max) =>
+    SettingRange(min, max).check;
 
 String? Function(Object?) _nullable(String? Function(Object?) check) =>
     (v) => v == null ? null : check(v);
 
-String? Function(Object?) _oneOf(Set<String> options) =>
-    (v) => options.contains(v) ? null : 'Not a supported option.';
+String? Function(Object?) _oneOf(List<SettingOption> options) =>
+    (v) => options.any((option) => option.value == v) ? null : 'Not a supported option.';
 
 String? _albums(Object? v) {
   final rows = v is Map ? v['albums'] : null;
@@ -112,29 +192,44 @@ String? _albums(Object? v) {
   return null;
 }
 
-const _corners = {'bottomRight', 'bottomLeft', 'topRight', 'topLeft'};
+final _corners = [
+  SettingOption('bottomRight', (l) => l.positionBottomRight),
+  SettingOption('bottomLeft', (l) => l.positionBottomLeft),
+  SettingOption('topRight', (l) => l.positionTopRight),
+  SettingOption('topLeft', (l) => l.positionTopLeft),
+];
+final _sizes = [
+  SettingOption('small', (l) => l.sizeSmall, shortLabel: 'S'),
+  SettingOption('medium', (l) => l.sizeMedium, shortLabel: 'M'),
+  SettingOption('large', (l) => l.sizeLarge, shortLabel: 'L'),
+];
 const _remoteSources = {'', 'icloud_album', 'nextcloud_link'};
 
 String _nextcloudUrl(ConfigProvider c) =>
     c.getSourceConfig('nextcloud_link')['url'] as String? ?? '';
 
 /// The one definition of every setting that an editor can change.
-final List<_Field> _fields = [
+final List<SettingField> _fields = [
   // Source
-  _Field(
+  SettingField.options(
     'active_source',
     (c) => c.activeSourceType,
-    _oneOf({..._remoteSources, 'device_photos'}),
+    [
+      SettingOption('', (l) => l.appFolder),
+      SettingOption('device_photos', (l) => l.devicePhotos),
+      SettingOption('icloud_album', (l) => l.icloudAlbum),
+      SettingOption('nextcloud_link', (l) => l.nextcloud),
+    ],
     group: 'source',
   ),
-  _Field(
+  SettingField(
     'custom_photo_path',
     (c) => c.customPhotoPath,
     _nullable(_string),
     group: 'source',
     localOnly: true,
   ),
-  _Field(
+  SettingField(
     'device_photos',
     (c) => {'albumId': c.getSourceConfig('device_photos')['albumId']},
     _map,
@@ -142,7 +237,7 @@ final List<_Field> _fields = [
     group: 'source',
     localOnly: true,
   ),
-  _Field(
+  SettingField(
     'icloud_album',
     (c) => {
       'albums': ICloudAlbumSourceConfig.fromMap(
@@ -153,15 +248,15 @@ final List<_Field> _fields = [
     storageKey: 'sources.icloud_album',
   ),
   // These three fields share one stored object. See [_storageChanges].
-  _Field(
+  SettingField(
     'nextcloud_link',
     (c) => c.getSourceConfig('nextcloud_link')..remove('cached_folders'),
     _map,
     group: 'nextcloud',
     localOnly: true,
   ),
-  _Field('nextcloud_url', _nextcloudUrl, _string, group: 'nextcloud'),
-  _Field(
+  SettingField('nextcloud_url', _nextcloudUrl, _string, group: 'nextcloud'),
+  SettingField(
     'nextcloud_cached_folders',
     (c) => c.getSourceConfig('nextcloud_link')['cached_folders'] ?? const [],
     (v) => v is List ? null : 'Must be a list.',
@@ -169,116 +264,228 @@ final List<_Field> _fields = [
     checksConflicts: false,
   ),
   // Slideshow
-  _Field(
+  SettingField.range(
     'slide_duration_seconds',
     (c) => c.slideDurationSeconds,
-    _range(10, 3600, 10),
+    const SettingRange(10, 3600, 10),
+    label: (l) => l.slideDuration,
   ),
-  _Field(
+  SettingField.range(
     'transition_duration_ms',
     (c) => c.transitionDurationMs,
-    _range(500, 5000, 100),
+    const SettingRange(500, 5000, 100),
+    label: (l) => l.transitionDuration,
   ),
-  _Field('blur_borders', (c) => c.blurBorders, _bool),
+  SettingField(
+    'blur_borders',
+    (c) => c.blurBorders,
+    _bool,
+    label: (l) => l.blurBorders,
+    hint: (l) => l.blurBordersSubtitle,
+  ),
   // Sync
-  _Field(
+  SettingField.range(
     'sync_interval_minutes',
     (c) => c.syncIntervalMinutes,
-    _range(0, 180, 5),
+    const SettingRange(0, 180, 5),
+    label: (l) => l.autoSyncInterval,
   ),
-  _Field(
+  SettingField.range(
     'sync_timeout_seconds',
     (c) => c.syncTimeoutSeconds,
-    _range(15, 120, 15),
+    const SettingRange(15, 120, 15),
+    label: (l) => l.syncTimeout,
+    hint: (l) => l.syncTimeoutSubtitle,
   ),
-  _Field('delete_orphaned_files', (c) => c.deleteOrphanedFiles, _bool),
+  SettingField(
+    'delete_orphaned_files',
+    (c) => c.deleteOrphanedFiles,
+    _bool,
+    label: (l) => l.deleteOrphanedFiles,
+    hint: (l) => l.deleteOrphanedFilesSubtitle,
+  ),
   // Clock
-  _Field('show_clock', (c) => c.showClock, _bool),
-  _Field(
+  SettingField(
+    'show_clock',
+    (c) => c.showClock,
+    _bool,
+    label: (l) => l.showClock,
+    hint: (l) => l.showClockSubtitle,
+  ),
+  SettingField.options(
     'clock_size',
     (c) => c.clockSize,
-    _oneOf(const {'small', 'medium', 'large'}),
+    _sizes,
+    label: (l) => l.size,
   ),
-  _Field('clock_position', (c) => c.clockPosition, _oneOf(_corners)),
+  SettingField.options(
+    'clock_position',
+    (c) => c.clockPosition,
+    _corners,
+    label: (l) => l.position,
+  ),
   // Photo info
-  _Field('show_photo_info', (c) => c.showPhotoInfo, _bool),
-  _Field('photo_info_position', (c) => c.photoInfoPosition, _oneOf(_corners)),
-  _Field(
+  SettingField(
+    'show_photo_info',
+    (c) => c.showPhotoInfo,
+    _bool,
+    label: (l) => l.showPhotoInfo,
+    hint: (l) => l.showPhotoInfoSubtitle,
+  ),
+  SettingField.options(
+    'photo_info_position',
+    (c) => c.photoInfoPosition,
+    _corners,
+    label: (l) => l.position,
+  ),
+  SettingField.options(
     'photo_info_size',
     (c) => c.photoInfoSize,
-    _oneOf(const {'xsmall', 'small', 'medium', 'large'}),
+    [
+      SettingOption('xsmall', (l) => l.sizeXSmall, shortLabel: 'XS'),
+      ..._sizes,
+    ],
+    label: (l) => l.size,
   ),
-  _Field(
+  SettingField(
     'use_script_font',
     (c) => c.useScriptFontForMetadata,
     _bool,
     storageKey: 'use_script_font_for_metadata',
+    label: (l) => l.useScriptFont,
+    hint: (l) => l.useScriptFontSubtitle,
   ),
-  _Field('geocoding_enabled', (c) => c.geocodingEnabled, _bool),
+  SettingField(
+    'geocoding_enabled',
+    (c) => c.geocodingEnabled,
+    _bool,
+    label: (l) => l.resolveLocationNames,
+    hint: (l) => l.resolveLocationNamesSubtitle,
+  ),
   // Schedule
-  _Field('schedule_enabled', (c) => c.scheduleEnabled, _bool),
-  _Field(
+  SettingField(
+    'schedule_enabled',
+    (c) => c.scheduleEnabled,
+    _bool,
+    label: (l) => l.dayNightSchedule,
+    hint: (l) => l.dayNightScheduleSubtitle,
+  ),
+  SettingField(
     'day_start_hour',
     (c) => c.dayStartHour,
     _range(0, 23),
     group: 'day_start',
+    label: (l) => l.dayStartsAt,
   ),
-  _Field(
+  SettingField(
     'day_start_minute',
     (c) => c.dayStartMinute,
     _range(0, 59),
     group: 'day_start',
+    label: (l) => l.dayStartsAt,
   ),
-  _Field(
+  SettingField(
     'night_start_hour',
     (c) => c.nightStartHour,
     _range(0, 23),
     group: 'night_start',
+    label: (l) => l.nightStartsAt,
   ),
-  _Field(
+  SettingField(
     'night_start_minute',
     (c) => c.nightStartMinute,
     _range(0, 59),
     group: 'night_start',
+    label: (l) => l.nightStartsAt,
   ),
-  _Field(
+  SettingField(
     'fri_sat_night_start_hour',
     (c) => c.fridaySaturdayNightStartHour,
     _nullable(_range(0, 23)),
     storageKey: 'friday_saturday_night_start_hour',
     group: 'fri_sat',
+    label: (l) => l.differentNightTimeFridaysAndSaturdays,
+    toggleLabel: (l) => l.differentNightTimeOnFridaysAndSaturdays,
   ),
-  _Field(
+  SettingField(
     'fri_sat_night_start_minute',
     (c) => c.fridaySaturdayNightStartMinute,
     _nullable(_range(0, 59)),
     storageKey: 'friday_saturday_night_start_minute',
     group: 'fri_sat',
+    label: (l) => l.differentNightTimeFridaysAndSaturdays,
+    toggleLabel: (l) => l.differentNightTimeOnFridaysAndSaturdays,
   ),
   // Display
-  _Field(
+  SettingField.options(
     'screen_orientation',
     (c) => c.screenOrientation,
-    _oneOf(const {
-      'auto',
-      'portraitUp',
-      'portraitDown',
-      'landscapeLeft',
-      'landscapeRight',
-    }),
+    [
+      SettingOption('auto', (l) => l.screenOrientationAuto),
+      SettingOption('portraitUp', (l) => l.screenOrientationPortraitUp),
+      SettingOption('portraitDown', (l) => l.screenOrientationPortraitDown),
+      SettingOption('landscapeLeft', (l) => l.screenOrientationLandscapeLeft),
+      SettingOption('landscapeRight', (l) => l.screenOrientationLandscapeRight),
+    ],
+    label: (l) => l.screenOrientation,
   ),
-  _Field('use_native_screen_off', (c) => c.useNativeScreenOff, _bool),
+  SettingField(
+    'use_native_screen_off',
+    (c) => c.useNativeScreenOff,
+    _bool,
+    label: (l) => l.nativeScreenOff,
+    hint: (l) => l.nativeScreenOffEnabledSubtitle,
+  ),
   // Android
-  _Field('autostart_on_boot', (c) => c.autostartOnBoot, _bool),
-  _Field('keep_alive_enabled', (c) => c.keepAliveEnabled, _bool),
-  _Field('wifi_adb_enabled', (c) => c.wifiAdbEnabled, _bool),
-  _Field('web_ui_password', (c) => c.webUiPassword, _string),
-  _Field('auto_update_enabled', (c) => c.autoUpdateEnabled, _bool),
-  _Field('auto_update_silent', (c) => c.autoUpdateSilent, _bool,
-      localOnly: true),
+  SettingField(
+    'autostart_on_boot',
+    (c) => c.autostartOnBoot,
+    _bool,
+    label: (l) => l.startOnBoot,
+    hint: (l) => l.startOnBootSubtitle,
+  ),
+  SettingField(
+    'keep_alive_enabled',
+    (c) => c.keepAliveEnabled,
+    _bool,
+    label: (l) => l.keepAppRunning,
+    hint: (l) => l.keepAppRunningSubtitle,
+  ),
+  SettingField(
+    'wifi_adb_enabled',
+    (c) => c.wifiAdbEnabled,
+    _bool,
+    label: (l) => l.wifiAdb,
+    hint: (l) => l.wifiAdbSubtitle,
+  ),
+  SettingField(
+    'web_ui_password',
+    (c) => c.webUiPassword,
+    _string,
+    label: (l) => l.webUiPassword,
+    hint: (l) => l.webUiPasswordSubtitle,
+  ),
+  SettingField(
+    'auto_update_enabled',
+    (c) => c.autoUpdateEnabled,
+    _bool,
+    label: (l) => l.autoUpdateTitle,
+    hint: (l) => l.autoUpdateSubtitle,
+  ),
+  SettingField(
+    'auto_update_silent',
+    (c) => c.autoUpdateSilent,
+    _bool,
+    localOnly: true,
+    label: (l) => l.autoUpdateSilentTitle,
+    hint: (l) => l.autoUpdateSilentSubtitle,
+  ),
 ];
 
-final Map<String, _Field> _fieldsByKey = {for (final f in _fields) f.key: f};
+final Map<String, SettingField> _fieldsByKey = {for (final f in _fields) f.key: f};
+
+/// The definition of the setting named [key].
+SettingField settingField(String key) => _fieldsByKey[key]!;
 
 const _nextcloudKeys = {
   'nextcloud_link',
@@ -469,7 +676,7 @@ class SettingsService {
   }
 
   bool _conflicts(
-    _Field field,
+    SettingField field,
     int? base,
     Map<String, Object?> changes,
     Object? editor,

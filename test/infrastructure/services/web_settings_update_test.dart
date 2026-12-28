@@ -117,7 +117,18 @@ void main() {
       expect(page.code, 200);
       expect(page.body, contains('<h1>Open Photo Frame 1.12.8</h1>'));
       expect(page.body, contains('Check for updates</button>'));
-      expect(page.body, isNot(contains('@@APP_VERSION@@')));
+      expect(page.body, isNot(contains('@@')));
+      expect(
+        page.body,
+        contains('id="slide-dur" min="10" max="3600" step="10">'),
+      );
+      expect(page.body, contains('<span>Sync timeout<small'));
+      expect(
+        page.body,
+        contains('<option value="landscapeLeft">Landscape (left)</option>'),
+      );
+      expect(page.body, contains('value=""> App Folder</label>'));
+      expect(page.body, contains('data-device-photos="Device Photos"'));
       expect(releaseRequests, 0);
     },
   );

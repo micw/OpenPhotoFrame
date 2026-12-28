@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/painting.dart';
+import 'package:flutter/widgets.dart';
 
 import 'native_screen_control_service.dart';
 
@@ -11,6 +11,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../domain/interfaces/config_provider.dart';
 import '../../domain/interfaces/storage_provider.dart';
+import '../../l10n/app_localizations.dart';
 import 'photo_service.dart';
 import 'settings_service.dart';
 import 'update_service.dart';
@@ -286,8 +287,39 @@ class WebServerService {
       _log.warning('Could not read the installed version', error);
     }
     final suffix = version.isEmpty ? '' : ' ${const HtmlEscape().convert(version)}';
-    _sendHtml(request, _settingsPage.replaceAll('@@APP_VERSION@@', suffix));
+    _sendHtml(
+      request,
+      _pageWithSettingText.replaceAll('@@APP_VERSION@@', suffix),
+    );
   }
+
+  /// The page with labels, ranges and options from the setting definitions.
+  /// The rest of the page is English, so these are too.
+  static final String _pageWithSettingText = () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    String text(SettingText? value) =>
+        const HtmlEscape().convert(value!(l10n));
+    return _settingsPage.replaceAllMapped(
+      RegExp(r'@@(\w+):(\w+)(?:/(\w*))?@@'),
+      (match) {
+        final field = settingField(match[2]!);
+        return switch (match[1]) {
+          'label' => text(field.label),
+          'hint' => text(field.hint),
+          'toggle' => text(field.toggleLabel),
+          'option' => text(field.option(match[3]!).label),
+          'range' =>
+            'min="${field.range!.min}" max="${field.range!.max}" '
+                'step="${field.range!.step}"',
+          'options' => [
+            for (final option in field.options)
+              '<option value="${option.value}">${text(option.label)}</option>',
+          ].join(),
+          _ => throw StateError('Unknown placeholder ${match[0]}'),
+        };
+      },
+    );
+  }();
 
   Future<void> _handleUpdateCheck(HttpRequest request) async {
     final origin = request.headers.value('origin');
@@ -678,10 +710,10 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 <section>
   <h2>Photo Source</h2>
   <div class="source-options">
-    <label class="src-opt" id="opt-frame" style="display:none"><input type="radio" name="src" id="src-frame"> <span id="src-frame-name"></span></label>
-    <label class="src-opt" id="opt-none"><input type="radio" name="src" value=""> App Folder</label>
-    <label class="src-opt" id="opt-icloud"><input type="radio" name="src" value="icloud_album"> iCloud Shared Album</label>
-    <label class="src-opt" id="opt-nc"><input type="radio" name="src" value="nextcloud_link"> Nextcloud / WebDAV</label>
+    <label class="src-opt" id="opt-frame" style="display:none"><input type="radio" name="src" id="src-frame"> <span id="src-frame-name" data-device-photos="@@option:active_source/device_photos@@"></span></label>
+    <label class="src-opt" id="opt-none"><input type="radio" name="src" value=""> @@option:active_source/@@</label>
+    <label class="src-opt" id="opt-icloud"><input type="radio" name="src" value="icloud_album"> @@option:active_source/icloud_album@@</label>
+    <label class="src-opt" id="opt-nc"><input type="radio" name="src" value="nextcloud_link"> @@option:active_source/nextcloud_link@@</label>
   </div>
   <div class="src-fields" id="sf-icloud">
     <div id="album-list"></div>
@@ -704,17 +736,17 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 <section>
   <h2>Slideshow</h2>
   <div class="row">
-    <label><span>Slide duration</span></label>
-    <input type="range" id="slide-dur" min="10" max="3600" step="10">
+    <label><span>@@label:slide_duration_seconds@@</span></label>
+    <input type="range" id="slide-dur" @@range:slide_duration_seconds@@>
     <span class="val" id="dur-lbl">—</span>
   </div>
   <div class="row">
-    <label><span>Transition duration</span></label>
-    <input type="range" id="trans-dur" min="500" max="5000" step="100">
+    <label><span>@@label:transition_duration_ms@@</span></label>
+    <input type="range" id="trans-dur" @@range:transition_duration_ms@@>
     <span class="val" id="trans-lbl">—</span>
   </div>
   <div class="toggle">
-    <span>Blur borders<small>Fill screen edges with blurred image</small></span>
+    <span>@@label:blur_borders@@<small>@@hint:blur_borders@@</small></span>
     <input type="checkbox" id="blur-borders">
   </div>
 </section>
@@ -723,25 +755,16 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 <section>
   <h2>Clock</h2>
   <div class="toggle">
-    <span>Show clock</span>
+    <span>@@label:show_clock@@<small>@@hint:show_clock@@</small></span>
     <input type="checkbox" id="show-clock">
   </div>
   <div id="clock-detail" style="display:none;margin-top:12px">
     <div class="two">
-      <label><span>Size</span>
-        <select id="clock-size">
-          <option value="small">Small</option>
-          <option value="medium">Medium</option>
-          <option value="large">Large</option>
-        </select>
+      <label><span>@@label:clock_size@@</span>
+        <select id="clock-size">@@options:clock_size@@</select>
       </label>
-      <label><span>Position</span>
-        <select id="clock-pos">
-          <option value="bottomRight">Bottom Right</option>
-          <option value="bottomLeft">Bottom Left</option>
-          <option value="topRight">Top Right</option>
-          <option value="topLeft">Top Left</option>
-        </select>
+      <label><span>@@label:clock_position@@</span>
+        <select id="clock-pos">@@options:clock_position@@</select>
       </label>
     </div>
   </div>
@@ -751,34 +774,24 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 <section>
   <h2>Photo Information</h2>
   <div class="toggle">
-    <span>Show photo info<small>Date and location overlay on slideshow</small></span>
+    <span>@@label:show_photo_info@@<small>@@hint:show_photo_info@@</small></span>
     <input type="checkbox" id="show-info">
   </div>
   <div id="info-detail" style="display:none;margin-top:12px">
     <div class="two" style="margin-bottom:10px">
-      <label><span>Size</span>
-        <select id="info-size">
-          <option value="xsmall">X-Small</option>
-          <option value="small">Small</option>
-          <option value="medium">Medium</option>
-          <option value="large">Large</option>
-        </select>
+      <label><span>@@label:photo_info_size@@</span>
+        <select id="info-size">@@options:photo_info_size@@</select>
       </label>
-      <label><span>Position</span>
-        <select id="info-pos">
-          <option value="bottomRight">Bottom Right</option>
-          <option value="bottomLeft">Bottom Left</option>
-          <option value="topRight">Top Right</option>
-          <option value="topLeft">Top Left</option>
-        </select>
+      <label><span>@@label:photo_info_position@@</span>
+        <select id="info-pos">@@options:photo_info_position@@</select>
       </label>
     </div>
     <div class="toggle">
-      <span>Script font<small>Handwritten style for metadata</small></span>
+      <span>@@label:use_script_font@@<small>@@hint:use_script_font@@</small></span>
       <input type="checkbox" id="script-font">
     </div>
     <div class="toggle">
-      <span>Resolve location names<small>Use OpenStreetMap to show place names</small></span>
+      <span>@@label:geocoding_enabled@@<small>@@hint:geocoding_enabled@@</small></span>
       <input type="checkbox" id="geocoding">
     </div>
   </div>
@@ -788,24 +801,24 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 <section>
   <h2>Display Schedule</h2>
   <div class="toggle">
-    <span>Day / Night schedule<small>Turn off display at night</small></span>
+    <span>@@label:schedule_enabled@@<small>@@hint:schedule_enabled@@</small></span>
     <input type="checkbox" id="schedule-on">
   </div>
   <div id="sched-detail" style="display:none;margin-top:12px">
     <div class="two" style="margin-bottom:10px">
-      <label><span>Day starts at</span>
+      <label><span>@@label:day_start_hour@@</span>
         <input type="text" id="day-start" placeholder="08:00" maxlength="5">
       </label>
-      <label><span>Night starts at</span>
+      <label><span>@@label:night_start_hour@@</span>
         <input type="text" id="night-start" placeholder="22:00" maxlength="5">
       </label>
     </div>
     <div class="toggle" style="margin-bottom:10px">
-      <span>Different night time on Fri / Sat</span>
+      <span>@@toggle:fri_sat_night_start_hour@@</span>
       <input type="checkbox" id="fri-sat-on">
     </div>
     <div id="fri-sat-detail" style="display:none">
-      <label><span>Fri / Sat night starts at</span>
+      <label><span>@@label:fri_sat_night_start_hour@@</span>
         <input type="text" id="fri-sat-start" placeholder="23:00" maxlength="5">
       </label>
     </div>
@@ -815,17 +828,11 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 <!-- SCREEN -->
 <section>
   <h2>Screen</h2>
-  <label><span>Screen orientation</span>
-    <select id="orientation">
-      <option value="auto">Automatic (Sensor)</option>
-      <option value="portraitUp">Portrait</option>
-      <option value="portraitDown">Portrait (upside down)</option>
-      <option value="landscapeLeft">Landscape (left)</option>
-      <option value="landscapeRight">Landscape (right)</option>
-    </select>
+  <label><span>@@label:screen_orientation@@</span>
+    <select id="orientation">@@options:screen_orientation@@</select>
   </label>
   <div class="toggle" style="margin-top:10px">
-    <span>Native screen off<small>Use Device Admin to fully turn off screen at night</small></span>
+    <span>@@label:use_native_screen_off@@<small>@@hint:use_native_screen_off@@</small></span>
     <input type="checkbox" id="native-off">
   </div>
 </section>
@@ -834,17 +841,17 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 <section>
   <h2>Sync</h2>
   <div class="row">
-    <label><span>Auto-sync interval</span></label>
-    <input type="range" id="sync-int" min="0" max="180" step="5">
+    <label><span>@@label:sync_interval_minutes@@</span></label>
+    <input type="range" id="sync-int" @@range:sync_interval_minutes@@>
     <span class="val" id="sync-lbl">—</span>
   </div>
   <div class="row">
-    <label><span>Sync timeout<small style="display:block">Seconds before a slow iCloud/Nextcloud request is aborted</small></span></label>
-    <input type="range" id="sync-timeout" min="15" max="120" step="15">
+    <label><span>@@label:sync_timeout_seconds@@<small style="display:block">@@hint:sync_timeout_seconds@@</small></span></label>
+    <input type="range" id="sync-timeout" @@range:sync_timeout_seconds@@>
     <span class="val" id="sync-timeout-lbl">—</span>
   </div>
   <div class="toggle">
-    <span>Delete photos removed from source<small>Remove local files no longer on server</small></span>
+    <span>@@label:delete_orphaned_files@@<small>@@hint:delete_orphaned_files@@</small></span>
     <input type="checkbox" id="del-orphans">
   </div>
 </section>
@@ -853,19 +860,19 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
 <section>
   <h2>Android</h2>
   <div class="toggle">
-    <span>Start on boot<small>Automatically launch when device boots</small></span>
+    <span>@@label:autostart_on_boot@@<small>@@hint:autostart_on_boot@@</small></span>
     <input type="checkbox" id="autostart">
   </div>
   <div class="toggle">
-    <span>Keep app running<small>Prevent app being stopped on low memory</small></span>
+    <span>@@label:keep_alive_enabled@@<small>@@hint:keep_alive_enabled@@</small></span>
     <input type="checkbox" id="keep-alive">
   </div>
   <div class="toggle">
-    <span>WiFi ADB<small>Enable ADB over WiFi on port 5555 on every boot (requires root)</small></span>
+    <span>@@label:wifi_adb_enabled@@<small>@@hint:wifi_adb_enabled@@</small></span>
     <input type="checkbox" id="wifi-adb">
   </div>
   <div class="toggle">
-    <span>Automatic updates<small>Check GitHub for new versions</small></span>
+    <span>@@label:auto_update_enabled@@<small>@@hint:auto_update_enabled@@</small></span>
     <input type="checkbox" id="auto-update">
   </div>
   <div class="btn-row" style="align-items:center;margin-bottom:10px">
@@ -873,7 +880,7 @@ button{padding:10px 20px;border:none;border-radius:6px;cursor:pointer;font-size:
     <span id="update-status" role="status" style="font-size:.85rem;color:#bbb"></span>
   </div>
   <div class="row">
-    <label for="web-ui-password">Web UI password<small>Protects this page and the API. Leave blank to keep the current setting. /metrics stays open for Prometheus.</small></label>
+    <label for="web-ui-password">@@label:web_ui_password@@<small>@@hint:web_ui_password@@ Leave blank to keep the current setting.</small></label>
     <input type="password" id="web-ui-password" autocomplete="new-password">
   </div>
   <div class="toggle" id="remove-password-row" style="display:none">
@@ -947,7 +954,8 @@ function applyConfig(c){
   const editable=['','icloud_album','nextcloud_link'].includes(src);
   document.getElementById('opt-frame').style.display=editable?'none':'';
   document.getElementById('src-frame').value=editable?'frame-only':src;
-  document.getElementById('src-frame-name').textContent=(src==='device_photos'?'Device Photos':src)+' (set on the frame)';
+  const frameName=document.getElementById('src-frame-name');
+  frameName.textContent=(src==='device_photos'?frameName.dataset.devicePhotos:src)+' (set on the frame)';
   document.querySelectorAll('input[name=src]').forEach(r=>{
     r.checked=r.value===src;
     r.closest('.src-opt').classList.toggle('active',r.value===src);

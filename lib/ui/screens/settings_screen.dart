@@ -158,8 +158,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   void _loadFromConfig() {
     final config = context.read<ConfigProvider>();
     _settingsRevision = context.read<SettingsService>().revision;
-    _slideDurationSeconds = config.slideDurationSeconds.clamp(10, 3600);
-    _transitionDurationSeconds = (config.transitionDurationMs / 1000.0).clamp(0.5, 5.0);
+    _slideDurationSeconds = config.slideDurationSeconds.clamp(
+      settingField('slide_duration_seconds').range!.min,
+      settingField('slide_duration_seconds').range!.max,
+    );
+    _transitionDurationSeconds = config.transitionDurationMs.clamp(
+          settingField('transition_duration_ms').range!.min,
+          settingField('transition_duration_ms').range!.max,
+        ) /
+        1000;
     _blurBorders = config.blurBorders;
     // Default sync type: app_folder on Android, local_folder on Desktop
     final defaultSyncType = Platform.isAndroid ? 'app_folder' : 'local_folder';
@@ -573,47 +580,39 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           
           // Slide Duration
           _buildSliderSetting(
+            settingKey: 'slide_duration_seconds',
             icon: Icons.timer,
-            title: AppLocalizations.of(context)!.slideDuration,
-            value: _slideDurationSeconds.toDouble(),
-            min: 10,
-            max: 3600,
-            divisions: 359, // 10-second steps
-            unit: '',
-            formatValue: (v) {
-              final s = v.round();
+            value: _slideDurationSeconds,
+            formatValue: (s) {
               if (s < 60) return '${s}s';
               final m = s ~/ 60;
               final rem = s % 60;
               return rem > 0 ? '${m}m ${rem}s' : '${m}m';
             },
             onChanged: (value) {
-              setState(() => _slideDurationSeconds = value.round());
+              setState(() => _slideDurationSeconds = value);
             },
           ),
-          
+
           const SizedBox(height: 16),
-          
-          // Transition Duration (0.5 - 5 seconds, 0.5s steps)
+
           _buildSliderSetting(
+            settingKey: 'transition_duration_ms',
             icon: Icons.blur_on,
-            title: AppLocalizations.of(context)!.transitionDuration,
-            value: _transitionDurationSeconds,
-            min: 0.5,
-            max: 5.0,
-            divisions: 45, // 0.1-second steps
-            unit: AppLocalizations.of(context)!.unitSeconds,
-            formatValue: (v) => v.toStringAsFixed(1),
+            value: (_transitionDurationSeconds * 1000).round(),
+            formatValue: (ms) =>
+                '${(ms / 1000).toStringAsFixed(1)} '
+                '${AppLocalizations.of(context)!.unitSeconds}',
             onChanged: (value) {
-              setState(() => _transitionDurationSeconds = (value * 10).round() / 10);
+              setState(() => _transitionDurationSeconds = value / 1000);
             },
           ),
 
           const SizedBox(height: 16),
 
           SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.blurBorders),
-            subtitle: Text(AppLocalizations.of(context)!.blurBordersSubtitle),
+            title: Text(_label('blur_borders')),
+            subtitle: Text(_hint('blur_borders')),
             secondary: const Icon(Icons.blur_linear),
             value: _blurBorders,
             onChanged: (value) {
@@ -635,8 +634,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           const SizedBox(height: 8),
           
           SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.showClock),
-            subtitle: Text(AppLocalizations.of(context)!.showClockSubtitle),
+            title: Text(_label('show_clock')),
+            subtitle: Text(_hint('show_clock')),
             secondary: const Icon(Icons.access_time),
             value: _showClock,
             onChanged: (value) {
@@ -660,8 +659,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           const SizedBox(height: 8),
           
           SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.showPhotoInfo),
-            subtitle: Text(AppLocalizations.of(context)!.showPhotoInfoSubtitle),
+            title: Text(_label('show_photo_info')),
+            subtitle: Text(_hint('show_photo_info')),
             secondary: const Icon(Icons.info_outline),
             value: _showPhotoInfo,
             onChanged: (value) {
@@ -676,8 +675,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             _buildPhotoInfoSizeSelector(),
             const SizedBox(height: 16),
             SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.useScriptFont),
-              subtitle: Text(AppLocalizations.of(context)!.useScriptFontSubtitle),
+              title: Text(_label('use_script_font')),
+              subtitle: Text(_hint('use_script_font')),
               secondary: const Icon(Icons.font_download),
               value: _useScriptFontForMetadata,
               onChanged: (value) {
@@ -686,8 +685,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             ),
             const SizedBox(height: 16),
             SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.resolveLocationNames),
-              subtitle: Text(AppLocalizations.of(context)!.resolveLocationNamesSubtitle),
+              title: Text(_label('geocoding_enabled')),
+              subtitle: Text(_hint('geocoding_enabled')),
               secondary: const Icon(Icons.location_on),
               value: _geocodingEnabled,
               onChanged: (value) {
@@ -755,19 +754,37 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             const SizedBox(height: 16),
             
             // Sync Interval Slider
-            _buildSyncIntervalSlider(),
+            _buildSliderSetting(
+              settingKey: 'sync_interval_minutes',
+              icon: Icons.schedule,
+              value: _syncIntervalMinutes,
+              formatValue: (minutes) => minutes == 0
+                  ? AppLocalizations.of(context)!.disabled
+                  : '$minutes ${AppLocalizations.of(context)!.unitMinutes}',
+              onChanged: (value) {
+                setState(() => _syncIntervalMinutes = value);
+              },
+            ),
 
             const SizedBox(height: 8),
 
             // Sync Timeout Slider
-            _buildSyncTimeoutSlider(),
+            _buildSliderSetting(
+              settingKey: 'sync_timeout_seconds',
+              icon: Icons.timer_outlined,
+              value: _syncTimeoutSeconds,
+              formatValue: (seconds) => '$seconds s',
+              onChanged: (value) {
+                setState(() => _syncTimeoutSeconds = value);
+              },
+            ),
 
             const SizedBox(height: 8),
 
             // Delete orphaned files checkbox
                 SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.deleteOrphanedFiles),
-              subtitle: Text(AppLocalizations.of(context)!.deleteOrphanedFilesSubtitle),
+              title: Text(_label('delete_orphaned_files')),
+              subtitle: Text(_hint('delete_orphaned_files')),
                   secondary: const Icon(Icons.delete_sweep),
               value: _deleteOrphanedFiles,
               onChanged: (value) {
@@ -791,8 +808,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           const SizedBox(height: 8),
           
           SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.dayNightSchedule),
-            subtitle: Text(AppLocalizations.of(context)!.dayNightScheduleSubtitle),
+            title: Text(_label('schedule_enabled')),
+            subtitle: Text(_hint('schedule_enabled')),
             secondary: const Icon(Icons.nightlight_round),
             value: _scheduleEnabled,
             onChanged: (value) {
@@ -863,8 +880,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             const SizedBox(height: 8),
 
             SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.startOnBoot),
-              subtitle: Text(AppLocalizations.of(context)!.startOnBootSubtitle),
+              title: Text(_label('autostart_on_boot')),
+              subtitle: Text(_hint('autostart_on_boot')),
               secondary: const Icon(Icons.power_settings_new),
               value: _autostartOnBoot,
               onChanged: (value) {
@@ -875,8 +892,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             const SizedBox(height: 8),
             
             SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.keepAppRunning),
-              subtitle: Text(AppLocalizations.of(context)!.keepAppRunningSubtitle),
+              title: Text(_label('keep_alive_enabled')),
+              subtitle: Text(_hint('keep_alive_enabled')),
               secondary: const Icon(Icons.memory),
               value: _keepAliveEnabled,
               onChanged: (value) async {
@@ -914,14 +931,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               child: TextField(
                 controller: _webUiPasswordController,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Web UI password',
+                decoration: InputDecoration(
+                  labelText: _label('web_ui_password'),
                   helperText:
-                      'Protects the web settings page and API. Leave blank to disable. '
-                      'The /metrics endpoint stays open for Prometheus.',
+                      '${_hint('web_ui_password')} '
+                      '${AppLocalizations.of(context)!.webUiPasswordBlankDisables}',
                   helperMaxLines: 3,
-                  prefixIcon: Icon(Icons.lock_outline),
-                  border: OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ),
@@ -989,8 +1006,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SwitchListTile(
-          title: Text(l10n.autoUpdateTitle),
-          subtitle: Text(l10n.autoUpdateSubtitle),
+          title: Text(_label('auto_update_enabled')),
+          subtitle: Text(_hint('auto_update_enabled')),
           secondary: const Icon(Icons.system_update),
           value: _autoUpdateEnabled,
           onChanged: (value) {
@@ -1010,8 +1027,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         if (_autoUpdateEnabled) ...[
           if (_canInstallSilently)
             CheckboxListTile(
-              title: Text(l10n.autoUpdateSilentTitle),
-              subtitle: Text(l10n.autoUpdateSilentSubtitle),
+              title: Text(_label('auto_update_silent')),
+              subtitle: Text(_hint('auto_update_silent')),
               value: _autoUpdateSilent,
               onChanged: (value) =>
                   setState(() => _autoUpdateSilent = value ?? false),
@@ -1064,19 +1081,23 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     );
   }
   
+  String _text(SettingText? text) => text!(AppLocalizations.of(context)!);
+
+  String _label(String key) => _text(settingField(key).label);
+
+  String _hint(String key) => _text(settingField(key).hint);
+
+  String _option(String key, String value) =>
+      _text(settingField(key).option(value).label);
+
   Widget _buildSliderSetting({
+    required String settingKey,
     required IconData icon,
-    required String title,
-    required double value,
-    required double min,
-    required double max,
-    required int divisions,
-    required String unit,
-    required ValueChanged<double> onChanged,
-    String Function(double)? formatValue,
+    required int value,
+    required String Function(int) formatValue,
+    required ValueChanged<int> onChanged,
   }) {
-    final displayValue = formatValue != null ? formatValue(value) : '${value.round()}';
-    
+    final range = settingField(settingKey).range!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1084,9 +1105,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           children: [
             Icon(icon, size: 20),
             const SizedBox(width: 12),
-            Expanded(child: Text(title)),
+            Expanded(child: Text(_label(settingKey))),
             Text(
-              '$displayValue $unit',
+              formatValue(value),
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
@@ -1094,16 +1115,16 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           ],
         ),
         Slider(
-          value: value,
-          min: min,
-          max: max,
-          divisions: divisions,
-          onChanged: onChanged,
+          value: value.clamp(range.min, range.max).toDouble(),
+          min: range.min.toDouble(),
+          max: range.max.toDouble(),
+          divisions: range.divisions,
+          onChanged: (value) => onChanged(range.snap(value)),
         ),
       ],
     );
   }
-  
+
   Widget _buildSyncTypeSelector() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1111,7 +1132,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         // On Android: "App Folder", on Desktop: "Local Folder"
         if (Platform.isAndroid) ...[
           RadioListTile<String>(
-            title: Text(AppLocalizations.of(context)!.appFolder),
+            title: Text(_option('active_source', '')),
             subtitle: Text(AppLocalizations.of(context)!.appFolderSubtitle),
             value: 'app_folder',
             groupValue: _syncType,
@@ -1122,7 +1143,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           if (_syncType == 'app_folder')
             _buildAppFolderInfo(),
           RadioListTile<String>(
-            title: Text(AppLocalizations.of(context)!.devicePhotos),
+            title: Text(_option('active_source', 'device_photos')),
             subtitle: Text(AppLocalizations.of(context)!.devicePhotosSubtitle),
             value: 'device_photos',
             groupValue: _syncType,
@@ -1150,7 +1171,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             _buildLocalFolderSelector(),
         ],
         RadioListTile<String>(
-          title: Text(AppLocalizations.of(context)!.icloudAlbum),
+          title: Text(_option('active_source', 'icloud_album')),
           subtitle: Text(AppLocalizations.of(context)!.icloudAlbumSubtitle),
           value: 'icloud_album',
           groupValue: _syncType,
@@ -1159,7 +1180,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           },
         ),
         RadioListTile<String>(
-          title: Text(AppLocalizations.of(context)!.nextcloud),
+          title: Text(_option('active_source', 'nextcloud_link')),
           subtitle: Text(AppLocalizations.of(context)!.nextcloudSubtitle),
           value: 'nextcloud_link',
           groupValue: _syncType,
@@ -1907,72 +1928,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   }
 
   
-  Widget _buildSyncIntervalSlider() {
-    final displayValue = _syncIntervalMinutes == 0 
-        ? AppLocalizations.of(context)!.disabled 
-        : '$_syncIntervalMinutes ${AppLocalizations.of(context)!.unitMinutes}';
-    
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.schedule, size: 20),
-            const SizedBox(width: 12),
-            Expanded(child: Text(AppLocalizations.of(context)!.autoSyncInterval)),
-            Text(
-              displayValue,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        Slider(
-          value: _syncIntervalMinutes.clamp(0, 180).toDouble(),
-          min: 0,
-          max: 180,
-          divisions: 36, // 5-minute steps
-          onChanged: (value) {
-            // Snap to 5-minute steps
-            final snapped = (value / 5).round() * 5;
-            setState(() => _syncIntervalMinutes = snapped);
-          },
-        ),
-      ],
-    );
-  }
-  
-  Widget _buildSyncTimeoutSlider() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.timer_outlined, size: 20),
-            const SizedBox(width: 12),
-            const Expanded(child: Text('Sync timeout')),
-            Text(
-              '$_syncTimeoutSeconds s',
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        Slider(
-          value: _syncTimeoutSeconds.clamp(15, 120).toDouble(),
-          min: 15,
-          max: 120,
-          divisions: 7, // 15, 30, 45, 60, 75, 90, 105, 120
-          onChanged: (value) {
-            setState(() => _syncTimeoutSeconds = (value / 15).round() * 15);
-          },
-        ),
-      ],
-    );
-  }
-
   Widget _buildSyncNowButton() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -2178,92 +2133,40 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   }
   
   Widget _buildScreenOrientationSelector() {
-    String getOrientationLabel(String value) {
-      switch (value) {
-        case 'auto':
-          return AppLocalizations.of(context)!.screenOrientationAuto;
-        case 'portraitUp':
-          return AppLocalizations.of(context)!.screenOrientationPortraitUp;
-        case 'portraitDown':
-          return AppLocalizations.of(context)!.screenOrientationPortraitDown;
-        case 'landscapeLeft':
-          return AppLocalizations.of(context)!.screenOrientationLandscapeLeft;
-        case 'landscapeRight':
-          return AppLocalizations.of(context)!.screenOrientationLandscapeRight;
-        default:
-          return AppLocalizations.of(context)!.screenOrientationAuto;
-      }
-    }
-    
+    final icons = <String, Widget>{
+      'auto': const Icon(Icons.screen_rotation, size: 20),
+      'portraitUp': const Icon(Icons.stay_current_portrait, size: 20),
+      'portraitDown': Transform.rotate(
+        angle: 3.14159, // 180 degrees
+        child: const Icon(Icons.stay_current_portrait, size: 20),
+      ),
+      'landscapeLeft': const Icon(Icons.stay_current_landscape, size: 20),
+      'landscapeRight': Transform.flip(
+        flipX: true,
+        child: const Icon(Icons.stay_current_landscape, size: 20),
+      ),
+    };
+
     return ListTile(
       leading: const Icon(Icons.screen_rotation),
-      title: Text(AppLocalizations.of(context)!.screenOrientation),
-      subtitle: Text(getOrientationLabel(_screenOrientation)),
+      title: Text(_label('screen_orientation')),
+      subtitle: Text(_option('screen_orientation', _screenOrientation)),
       trailing: DropdownButton<String>(
         value: _screenOrientation,
         underline: const SizedBox(),
         items: [
-          DropdownMenuItem(
-            value: 'auto',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.screen_rotation, size: 20),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationAuto),
-              ],
+          for (final option in settingField('screen_orientation').options)
+            DropdownMenuItem(
+              value: option.value,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ?icons[option.value],
+                  const SizedBox(width: 8),
+                  Text(_text(option.label)),
+                ],
+              ),
             ),
-          ),
-          DropdownMenuItem(
-            value: 'portraitUp',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.stay_current_portrait, size: 20),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationPortraitUp),
-              ],
-            ),
-          ),
-          DropdownMenuItem(
-            value: 'portraitDown',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Transform.rotate(
-                  angle: 3.14159, // 180 degrees
-                  child: const Icon(Icons.stay_current_portrait, size: 20),
-                ),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationPortraitDown),
-              ],
-            ),
-          ),
-          DropdownMenuItem(
-            value: 'landscapeLeft',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.stay_current_landscape, size: 20),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationLandscapeLeft),
-              ],
-            ),
-          ),
-          DropdownMenuItem(
-            value: 'landscapeRight',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Transform.flip(
-                  flipX: true,
-                  child: const Icon(Icons.stay_current_landscape, size: 20),
-                ),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationLandscapeRight),
-              ],
-            ),
-          ),
         ],
         onChanged: (value) {
           if (value != null) {
@@ -2281,13 +2184,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         children: [
           const Icon(Icons.format_size, size: 20),
           const SizedBox(width: 12),
-          Text(AppLocalizations.of(context)!.size),
+          Text(_label('clock_size')),
           const Spacer(),
           SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'small', label: Text('S')),
-              ButtonSegment(value: 'medium', label: Text('M')),
-              ButtonSegment(value: 'large', label: Text('L')),
+            segments: [
+              for (final option in settingField('clock_size').options)
+                ButtonSegment(
+                  value: option.value,
+                  label: Text(option.shortLabel!),
+                ),
             ],
             selected: {_clockSize},
             onSelectionChanged: (value) {
@@ -2309,7 +2214,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             children: [
               const Icon(Icons.grid_view, size: 20),
               const SizedBox(width: 12),
-              Text(AppLocalizations.of(context)!.position),
+              Text(_label('clock_position')),
             ],
           ),
           const SizedBox(height: 8),
@@ -2487,7 +2392,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       // Day start time
       ListTile(
         leading: const Icon(Icons.wb_sunny),
-        title: Text(AppLocalizations.of(context)!.dayStartsAt),
+        title: Text(_label('day_start_hour')),
         trailing: TextButton(
           onPressed: () => _selectTime(isDay: true),
           child: Text(
@@ -2500,7 +2405,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       // Night start time
       ListTile(
         leading: const Icon(Icons.nights_stay),
-        title: Text(AppLocalizations.of(context)!.nightStartsAt),
+        title: Text(_label('night_start_hour')),
         trailing: TextButton(
           onPressed: () => _selectTime(isDay: false),
           child: Text(
@@ -2512,7 +2417,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
       SwitchListTile(
         title: Text(
-          AppLocalizations.of(context)!.differentNightTimeOnFridaysAndSaturdays,
+          _text(settingField('fri_sat_night_start_hour').toggleLabel),
         ),
         secondary: const Icon(Icons.schedule),
         value: _fridaySaturdayNightStartTime != null,
@@ -2523,7 +2428,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         ListTile(
           contentPadding: const EdgeInsets.only(left: 56, right: 16),
           title: Text(
-            AppLocalizations.of(context)!.differentNightTimeFridaysAndSaturdays,
+            _label('fri_sat_night_start_hour'),
           ),
           trailing: TextButton(
             onPressed: _selectFridaySaturdayNightTime,
@@ -2542,10 +2447,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         const SizedBox(height: 8),
         
         SwitchListTile(
-          title: Text(AppLocalizations.of(context)!.nativeScreenOff),
+          title: Text(_label('use_native_screen_off')),
           subtitle: Text(
             _deviceAdminEnabled
-                ? AppLocalizations.of(context)!.nativeScreenOffEnabledSubtitle
+                ? _hint('use_native_screen_off')
                 : AppLocalizations.of(context)!.nativeScreenOffDisabledSubtitle,
           ),
           secondary: const Icon(Icons.screen_lock_portrait),
@@ -2685,14 +2590,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         children: [
           const Icon(Icons.format_size, size: 20),
           const SizedBox(width: 12),
-          Text(AppLocalizations.of(context)!.size),
+          Text(_label('photo_info_size')),
           const Spacer(),
           SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'xsmall', label: Text('XS')),
-              ButtonSegment(value: 'small', label: Text('S')),
-              ButtonSegment(value: 'medium', label: Text('M')),
-              ButtonSegment(value: 'large', label: Text('L')),
+            segments: [
+              for (final option in settingField('photo_info_size').options)
+                ButtonSegment(
+                  value: option.value,
+                  label: Text(option.shortLabel!),
+                ),
             ],
             selected: {_photoInfoSize},
             onSelectionChanged: (value) {
@@ -2714,7 +2620,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             children: [
               const Icon(Icons.grid_view, size: 20),
               const SizedBox(width: 12),
-              Text(AppLocalizations.of(context)!.position),
+              Text(_label('photo_info_position')),
             ],
           ),
           const SizedBox(height: 8),

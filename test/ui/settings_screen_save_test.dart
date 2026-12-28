@@ -151,6 +151,28 @@ void main() {
     expect(photos.syncs, 0);
   });
 
+  testWidgets('sliders show stored values and save allowed steps',
+      (tester) async {
+    await open(tester);
+    expect(find.text('10s'), findsOneWidget); // stored as 5
+    expect(find.text('2.3 sec'), findsOneWidget);
+    final interval = find.byIcon(Icons.schedule);
+    await tester.scrollUntilVisible(interval, 100,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('7 min'), findsOneWidget);
+    final slider = find.descendant(
+      of: find.ancestor(of: interval, matching: find.byType(Column)).first,
+      matching: find.byType(Slider),
+    );
+    tester.widget<Slider>(slider).onChanged!(26.4);
+    await tester.pump();
+    expect(find.text('25 min'), findsOneWidget);
+    await back(tester);
+    expect(store.commits, [
+      {'sync_interval_minutes': 25},
+    ]);
+  });
+
   testWidgets('a conflict lets the user keep editing or replace',
       (tester) async {
     await open(tester);

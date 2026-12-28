@@ -546,6 +546,55 @@ class AppLocalizationsDe extends AppLocalizations {
   String get screenOrientationLandscapeRight => 'Querformat (rechts)';
 
   @override
+  String get sizeXSmall => 'Sehr klein';
+
+  @override
+  String get sizeSmall => 'Klein';
+
+  @override
+  String get sizeMedium => 'Mittel';
+
+  @override
+  String get sizeLarge => 'Groß';
+
+  @override
+  String get positionBottomRight => 'Unten rechts';
+
+  @override
+  String get positionBottomLeft => 'Unten links';
+
+  @override
+  String get positionTopRight => 'Oben rechts';
+
+  @override
+  String get positionTopLeft => 'Oben links';
+
+  @override
+  String get syncTimeout => 'Sync-Timeout';
+
+  @override
+  String get syncTimeoutSubtitle =>
+      'Sekunden, bis eine langsame iCloud-/Nextcloud-Anfrage abgebrochen wird';
+
+  @override
+  String get wifiAdb => 'WLAN-ADB';
+
+  @override
+  String get wifiAdbSubtitle =>
+      'ADB über WLAN auf Port 5555 bei jedem Start aktivieren (erfordert Root)';
+
+  @override
+  String get webUiPassword => 'Passwort für Web-Einstellungen';
+
+  @override
+  String get webUiPasswordSubtitle =>
+      'Schützt die Web-Einstellungen und die API. Der Endpunkt /metrics bleibt für Prometheus offen.';
+
+  @override
+  String get webUiPasswordBlankDisables =>
+      'Leer lassen, um den Schutz auszuschalten.';
+
+  @override
   String get save => 'Speichern';
 
   @override

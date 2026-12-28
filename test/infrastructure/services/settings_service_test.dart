@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/infrastructure/services/android_runtime_settings_sync.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 import 'package:open_photo_frame/infrastructure/services/settings_service.dart';
+import 'package:open_photo_frame/l10n/app_localizations.dart';
 
 class _RuntimeWriter implements AndroidRuntimeSettingsWriter {
   bool fail = false;
@@ -83,6 +85,56 @@ void main() {
       contains(key),
     ),
   );
+
+  test('every option and range limit has a definition that can be saved',
+      () async {
+    final ranges = {
+      'slide_duration_seconds': (10, 3600, 359),
+      'transition_duration_ms': (500, 5000, 45),
+      'sync_interval_minutes': (0, 180, 36),
+      'sync_timeout_seconds': (15, 120, 7),
+    };
+    for (final MapEntry(:key, value: (min, max, divisions))
+        in ranges.entries) {
+      final range = settingField(key).range!;
+      expect((range.min, range.max, range.divisions), (min, max, divisions));
+      for (final value in [min, max]) {
+        await save({key: value});
+        expect(settingField(key).read(config), value);
+      }
+      await expectLater(save({key: max + range.step}), rejects(key));
+      expect(range.snap(min + range.step * 1.4), min + range.step);
+      expect(range.snap(max + 1000), max);
+    }
+    for (final key in [
+      'active_source',
+      'clock_size',
+      'clock_position',
+      'photo_info_size',
+      'photo_info_position',
+      'screen_orientation',
+    ]) {
+      final options = settingField(key).options;
+      expect(options, isNotEmpty);
+      for (final option in options) {
+        await save({key: option.value}, local: true);
+        expect(settingField(key).read(config), option.value);
+      }
+      for (final locale in AppLocalizations.supportedLocales) {
+        final l10n = lookupAppLocalizations(locale);
+        expect(
+          options.map((option) => option.label(l10n)).toSet(),
+          hasLength(options.length),
+        );
+      }
+      await expectLater(save({key: 'other'}, local: true), rejects(key));
+    }
+    expect(
+      settingField('sync_timeout_seconds')
+          .label!(lookupAppLocalizations(const Locale('de'))),
+      'Sync-Timeout',
+    );
+  });
 
   test('an unrelated save keeps Device Photos and a disabled album', () async {
     config.activeSourceType = 'device_photos';

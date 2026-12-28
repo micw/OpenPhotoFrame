@@ -1022,6 +1022,96 @@ abstract class AppLocalizations {
   /// **'Landscape (right)'**
   String get screenOrientationLandscapeRight;
 
+  /// No description provided for @sizeXSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'X-Small'**
+  String get sizeXSmall;
+
+  /// No description provided for @sizeSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Small'**
+  String get sizeSmall;
+
+  /// No description provided for @sizeMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get sizeMedium;
+
+  /// No description provided for @sizeLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Large'**
+  String get sizeLarge;
+
+  /// No description provided for @positionBottomRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom Right'**
+  String get positionBottomRight;
+
+  /// No description provided for @positionBottomLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom Left'**
+  String get positionBottomLeft;
+
+  /// No description provided for @positionTopRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Top Right'**
+  String get positionTopRight;
+
+  /// No description provided for @positionTopLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Top Left'**
+  String get positionTopLeft;
+
+  /// No description provided for @syncTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync timeout'**
+  String get syncTimeout;
+
+  /// No description provided for @syncTimeoutSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Seconds before a slow iCloud/Nextcloud request is aborted'**
+  String get syncTimeoutSubtitle;
+
+  /// No description provided for @wifiAdb.
+  ///
+  /// In en, this message translates to:
+  /// **'WiFi ADB'**
+  String get wifiAdb;
+
+  /// No description provided for @wifiAdbSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable ADB over WiFi on port 5555 on every boot (requires root)'**
+  String get wifiAdbSubtitle;
+
+  /// No description provided for @webUiPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Web UI password'**
+  String get webUiPassword;
+
+  /// No description provided for @webUiPasswordSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Protects the web settings page and API. The /metrics endpoint stays open for Prometheus.'**
+  String get webUiPasswordSubtitle;
+
+  /// No description provided for @webUiPasswordBlankDisables.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave blank to disable.'**
+  String get webUiPasswordBlankDisables;
+
   /// No description provided for @save.
   ///
   /// In en, this message translates to:
