@@ -325,4 +325,61 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Settings saved'), findsNothing);
   });
+
+  for (final width in [800.0, 600.0]) {
+    testWidgets('albums are edited in rows, $width wide', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 900);
+      addTearDown(tester.view.reset);
+      await open(tester);
+      final add = find.text('Add album');
+      await tester.scrollUntilVisible(add, 100,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      Finder field(String label) => find.widgetWithText(TextField, label);
+
+      expect(field('Album URL'), findsOneWidget);
+      expect(find.text('https://www.icloud.com/sharedalbum/#A'), findsOneWidget);
+      await tester.enterText(field('Description'), 'Family');
+      await tester.ensureVisible(find.byTooltip('Enabled'));
+      await tester.tap(find.byTooltip('Enabled'));
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.enterText(field('Album URL').last, 'https://example.org/x');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Enter a valid'), findsOneWidget);
+      const second = 'https://photos.icloud.com/shared/album/B';
+      await tester.enterText(field('Album URL').last, second);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Enter a valid'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      Object? albums() => ((tester.state(find.byType(SettingsScreen)) as dynamic)
+          .currentValues() as Map)['icloud_album'];
+      expect(albums(), {
+        'albums': [
+          {
+            'url': 'https://www.icloud.com/sharedalbum/#A',
+            'description': 'Family',
+            'enabled': false,
+          },
+          {'url': second, 'description': '', 'enabled': true},
+        ],
+      });
+
+      await tester.ensureVisible(find.byTooltip('Remove album').first);
+      await tester.tap(find.byTooltip('Remove album').first);
+      await tester.pumpAndSettle();
+      expect(albums(), {
+        'albums': [
+          {'url': second, 'description': '', 'enabled': true},
+        ],
+      });
+      await tester.tap(find.widgetWithIcon(FilledButton, Icons.save).first);
+      await tester.pumpAndSettle();
+      expect(store.commits.single.keys, ['sources.icloud_album']);
+      expect(photos.syncs, 1);
+    });
+  }
 }

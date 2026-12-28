@@ -287,14 +287,44 @@ abstract class AppLocalizations {
   /// No description provided for @icloudAlbumUrl.
   ///
   /// In en, this message translates to:
-  /// **'iCloud Shared Album URL(s)'**
+  /// **'Album URL'**
   String get icloudAlbumUrl;
 
   /// No description provided for @icloudAlbumUrlHint.
   ///
   /// In en, this message translates to:
-  /// **'https://photos.icloud.com/shared/album/…\nhttps://www.icloud.com/sharedalbum/#…\nOne link per line'**
+  /// **'https://photos.icloud.com/shared/album/…'**
   String get icloudAlbumUrlHint;
+
+  /// No description provided for @icloudAlbumDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Description'**
+  String get icloudAlbumDescription;
+
+  /// No description provided for @icloudAlbumDescriptionHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional'**
+  String get icloudAlbumDescriptionHint;
+
+  /// No description provided for @icloudAlbumEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get icloudAlbumEnabled;
+
+  /// No description provided for @icloudAlbumRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove album'**
+  String get icloudAlbumRemove;
+
+  /// No description provided for @icloudAlbumAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add album'**
+  String get icloudAlbumAdd;
 
   /// No description provided for @icloudAlbumUrlInvalid.
   ///

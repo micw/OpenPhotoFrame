@@ -58,7 +58,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   late TextEditingController _webdavUserController;
   late TextEditingController _webdavPasswordController;
   late bool _webdavAllowInvalidCertificate;
-  late TextEditingController _icloudAlbumUrlController;
+  late List<_AlbumRow> _albumRows;
   late TextEditingController _webUiPasswordController;
   late int _syncIntervalMinutes;
   late int _syncTimeoutSeconds;
@@ -261,9 +261,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final icloudConfig = ICloudAlbumSourceConfig.fromMap(
       config.getSourceConfig('icloud_album'),
     );
-    _icloudAlbumUrlController =
-        TextEditingController(text: icloudConfig.linksText)
-      ..addListener(() => setState(() {}));
+    _albumRows = [
+      for (final album in icloudConfig.albums) _AlbumRow(album),
+      if (icloudConfig.albums.isEmpty) _AlbumRow(),
+    ];
 
     // Load saved album selection for device_photos mode
     final devicePhotosConfig = config.getSourceConfig('device_photos');
@@ -278,14 +279,17 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       _nextcloudUrlController,
       _webdavUserController,
       _webdavPasswordController,
-      _icloudAlbumUrlController,
       _webUiPasswordController,
     ];
+    final oldAlbumRows = _albumRows;
     setState(_loadFromConfig);
     // The text fields use the old controllers until the next frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final controller in oldControllers) {
         controller.dispose();
+      }
+      for (final row in oldAlbumRows) {
+        row.dispose();
       }
     });
   }
@@ -332,7 +336,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     _nextcloudUrlController.dispose();
     _webdavUserController.dispose();
     _webdavPasswordController.dispose();
-    _icloudAlbumUrlController.dispose();
+    for (final row in _albumRows) {
+      row.dispose();
+    }
     _webUiPasswordController.dispose();
     super.dispose();
   }
@@ -362,11 +368,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           ? _localFolderPath
           : null,
       'device_photos': {'albumId': _selectedAlbumId},
-      'icloud_album': {
-        'albums': ICloudAlbumSourceConfig.fromLinkText(
-          _icloudAlbumUrlController.text,
-        ).albums.map((album) => album.toRow()).toList(),
-      },
+      'icloud_album': _albumValues(),
       'nextcloud_link': webDav,
       'nextcloud_cached_folders': cachedFolders,
       'slide_duration_seconds': _slideDurationSeconds,
@@ -400,6 +402,19 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       'screen_orientation': _screenOrientation,
     };
   }
+
+  /// The album rows that have a URL.
+  Map<String, Object?> _albumValues() => {
+    'albums': [
+      for (final row in _albumRows)
+        if (row.url.text.trim().isNotEmpty)
+          {
+            'url': row.url.text.trim(),
+            'description': row.description.text.trim(),
+            'enabled': row.enabled,
+          },
+    ],
+  };
 
   Future<void> _saveAndClose() async {
     if (await _saveSettings(closing: true) && mounted) {
@@ -486,9 +501,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       (_syncType == 'nextcloud_link' &&
           _nextcloudUrlController.text.trim().isNotEmpty) ||
       (_syncType == 'icloud_album' &&
-          ICloudAlbumSourceConfig.fromLinkText(
-            _icloudAlbumUrlController.text,
-          ).isValid);
+          ICloudAlbumSourceConfig.fromMap(_albumValues()).isValid);
 
   /// Returns true to replace, false to discard, or null to keep editing.
   Future<bool?> _askAfterFailedSave({
@@ -1208,51 +1221,104 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     );
   }
 
-  Widget _buildICloudAlbumSettings() {
-    final l10n = AppLocalizations.of(context)!;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(l10n.icloudAlbumUrl,
-              style: Theme.of(context).textTheme.labelLarge),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _icloudAlbumUrlController,
-            maxLines: null,
-            decoration: InputDecoration(
-              hintText: l10n.icloudAlbumUrlHint,
-              border: const OutlineInputBorder(),
-            ),
-            keyboardType: TextInputType.url,
+  Widget _buildICloudAlbumSettings() => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final row in _albumRows)
+          Padding(
+            key: ObjectKey(row),
+            padding: const EdgeInsets.only(top: 8, bottom: 8),
+            child: _buildAlbumRow(row),
           ),
-          const SizedBox(height: 4),
-          Builder(builder: (ctx) {
-            final invalidLinks = ICloudAlbumSourceConfig
-                .fromLinkText(_icloudAlbumUrlController.text)
-                .invalidLinks;
-            if (invalidLinks.isEmpty) return const SizedBox.shrink();
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l10n.icloudAlbumUrlInvalid,
-                    style: TextStyle(
-                        color: Theme.of(ctx).colorScheme.error,
-                        fontSize: 12)),
-                for (final link in invalidLinks)
-                  Text(link,
-                      style: TextStyle(
-                          color: Theme.of(ctx).colorScheme.error,
-                          fontSize: 11)),
-              ],
-            );
-          }),
-        ],
+        OutlinedButton.icon(
+          onPressed: () {
+            final row = _AlbumRow();
+            setState(() => _albumRows.add(row));
+            row.urlFocus.requestFocus();
+          },
+          icon: const Icon(Icons.add, size: 18),
+          label: Text(AppLocalizations.of(context)!.icloudAlbumAdd),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildAlbumRow(_AlbumRow row) {
+    final l10n = AppLocalizations.of(context)!;
+    final link = row.url.text.trim();
+    final url = TextField(
+      controller: row.url,
+      focusNode: row.urlFocus,
+      autocorrect: false,
+      keyboardType: TextInputType.url,
+      onChanged: (_) => setState(() {}), // checks the URL again
+      decoration: InputDecoration(
+        labelText: l10n.icloudAlbumUrl,
+        hintText: l10n.icloudAlbumUrlHint,
+        errorText:
+            row.enabled && link.isNotEmpty && !IcloudAlbumLink(link).isValid
+            ? l10n.icloudAlbumUrlInvalid
+            : null,
+        errorMaxLines: 2,
+        border: const OutlineInputBorder(),
       ),
     );
+    final description = TextField(
+      controller: row.description,
+      decoration: InputDecoration(
+        labelText: l10n.icloudAlbumDescription,
+        hintText: l10n.icloudAlbumDescriptionHint,
+        border: const OutlineInputBorder(),
+      ),
+    );
+    final enabled = Tooltip(
+      message: l10n.icloudAlbumEnabled,
+      child: Switch(
+        value: row.enabled,
+        onChanged: (value) => setState(() => row.enabled = value),
+      ),
+    );
+    final remove = IconButton(
+      tooltip: l10n.icloudAlbumRemove,
+      icon: const Icon(Icons.delete_outline),
+      onPressed: () {
+        setState(() => _albumRows.remove(row));
+        // The text fields use the controllers until the next frame.
+        WidgetsBinding.instance.addPostFrameCallback((_) => row.dispose());
+      },
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth >= 600
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 3, child: url),
+                const SizedBox(width: 8),
+                Expanded(flex: 2, child: description),
+                const SizedBox(width: 8),
+                enabled,
+                remove,
+              ],
+            )
+          : Column(
+              children: [
+                url,
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(child: description),
+                    const SizedBox(width: 8),
+                    enabled,
+                    remove,
+                  ],
+                ),
+              ],
+            ),
+    );
   }
-  
+
   /// Android only: Show app folder path with warning
   Widget _buildAppFolderInfo() {
     return Padding(
@@ -2770,6 +2836,27 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         ),
       ),
     );
+  }
+}
+
+/// One iCloud album in the editor.
+class _AlbumRow {
+  _AlbumRow([IcloudAlbumLink album = const IcloudAlbumLink('')])
+    : enabled = album.enabled {
+    final values = album.toRow();
+    url.text = values['url'] as String;
+    description.text = values['description'] as String;
+  }
+
+  final url = TextEditingController();
+  final description = TextEditingController();
+  final urlFocus = FocusNode();
+  bool enabled;
+
+  void dispose() {
+    url.dispose();
+    description.dispose();
+    urlFocus.dispose();
   }
 }
 

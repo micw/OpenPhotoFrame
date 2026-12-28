@@ -108,11 +108,25 @@ class AppLocalizationsDe extends AppLocalizations {
       'Von Apple Photos geteiltem Album synchronisieren';
 
   @override
-  String get icloudAlbumUrl => 'iCloud geteilte Album-URLs';
+  String get icloudAlbumUrl => 'Album-URL';
 
   @override
-  String get icloudAlbumUrlHint =>
-      'https://photos.icloud.com/shared/album/…\nhttps://www.icloud.com/sharedalbum/#…\nEin Link pro Zeile';
+  String get icloudAlbumUrlHint => 'https://photos.icloud.com/shared/album/…';
+
+  @override
+  String get icloudAlbumDescription => 'Beschreibung';
+
+  @override
+  String get icloudAlbumDescriptionHint => 'Optional';
+
+  @override
+  String get icloudAlbumEnabled => 'Aktiviert';
+
+  @override
+  String get icloudAlbumRemove => 'Album entfernen';
+
+  @override
+  String get icloudAlbumAdd => 'Album hinzufügen';
 
   @override
   String get icloudAlbumUrlInvalid =>
