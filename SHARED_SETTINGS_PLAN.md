@@ -67,7 +67,7 @@ Status, 28 December 2026: `SettingsService` holds the contract, and the native s
 - Report failed HTTP operations as failures. Status refresh must not replace unsaved edits.
 - Gate: browser tests cover source preservation, album migration, validation, failed saves, concurrent edits and exactly one sync request.
 
-Status, 28 December 2026: implemented. Not yet tested on a frame. `test/browser/settings_page_test.dart` runs the page in Chrome against the real server and covers the gate. It is skipped if Chrome is missing. Differences and open items:
+Status, 28 December 2026: implemented. Tested on the Echo Show 8 with the signed build of `ce81dab`. The user reported passes for typed seconds saved from the browser and from the frame, and for Wi-Fi ADB being read-only in the browser with a switch on the frame. Settings and albums were unchanged after the upgrade from `ac906fa`. WebDAV folder choice and missing-permission reasons have not been tested on a frame. `test/browser/settings_page_test.dart` runs the page in Chrome against the real server and covers the gate. It is skipped if Chrome is missing. Differences and open items:
 
 - The page is in `assets/settings/`. `settings.js` is the shared form. `browser.js` holds the HTTP adapter, uploads and the log.
 - `BrowserAccess` and `SettingPermission` in `settings_service.dart` hold the policy for each setting. The browser shows settings that it cannot change, with the reason.
@@ -76,7 +76,7 @@ Status, 28 December 2026: implemented. Not yet tested on a frame. `test/browser/
 - Changing the server URL in the browser resets the folder choice to all folders, because the old folders belong to the old server.
 - The WebDAV library sent the saved password to redirect targets on other servers. The app now removes it.
 - On the frame, changing a server URL keeps the password that is in the password field.
-- Any website can still send requests to the settings server, because it allows all origins. A web UI password blocks this.
+- The settings server refuses requests from other websites. Without a web UI password, it also refuses public domain names in the address, because a website can point its own domain at the frame. IP addresses, single-word names and local names such as `.local` and `.lan` work. `/metrics` is exempt.
 - Slide and transition durations can be typed in seconds in both editors.
 
 ### 4. Wire the on-frame page to native capabilities

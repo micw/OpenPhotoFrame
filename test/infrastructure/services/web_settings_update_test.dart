@@ -100,12 +100,16 @@ void main() {
     String path, {
     bool authenticate = true,
     String? origin,
+    Map<String, String> headers = const {},
+    String? body,
   }) async {
     final req = await client.openUrl(method, base.resolve(path));
     if (authenticate) {
       req.headers.set(HttpHeaders.authorizationHeader, authorization);
     }
     if (origin != null) req.headers.set('origin', origin);
+    headers.forEach(req.headers.set);
+    if (body != null) req.write(body);
     final res = await req.close();
     return (
       code: res.statusCode,
@@ -189,6 +193,120 @@ void main() {
       expect(releaseRequests, 0);
     },
   );
+
+  for (final hasPassword in [true, false]) {
+    test('refuses other websites, password set: $hasPassword', () async {
+      config.webUiPassword = hasPassword ? password : '';
+      final revision =
+          (jsonDecode((await request('GET', '/api/config')).body)
+              as Map)['revision'];
+      final before = config.slideDurationSeconds;
+      final edit = jsonEncode({
+        'revision': revision,
+        'changes': {'slide_duration_seconds': before + 10},
+      });
+      for (final origin in [
+        'http://other.example',
+        'http://127.0.0.1:1',
+        'http://127.0.0.1',
+        'null',
+      ]) {
+        for (final (method, path) in [
+          ('POST', '/api/config'),
+          ('POST', '/api/sync'),
+          ('POST', '/api/photos?filename=a.jpg'),
+          ('POST', '/api/update/check'),
+          ('GET', '/api/config'),
+          ('GET', '/api/log'),
+          ('OPTIONS', '/api/config'),
+        ]) {
+          final res = await request(
+            method,
+            path,
+            origin: origin,
+            body: method == 'POST' ? edit : null,
+          );
+          expect(res.code, 403, reason: '$origin $method $path');
+          expect(res.headers.value('access-control-allow-origin'), isNull);
+        }
+      }
+      expect(config.slideDurationSeconds, before);
+      expect(releaseRequests, 0);
+
+      final own = await request(
+        'POST',
+        '/api/config',
+        origin: base.origin,
+        body: edit,
+      );
+      expect(own.code, 200, reason: own.body);
+      expect(config.slideDurationSeconds, before + 10);
+      final read = await request('GET', '/api/config');
+      expect(read.headers.value('access-control-allow-origin'), isNull);
+    });
+  }
+
+  test('without a password, refuses public names for the frame', () async {
+    config.webUiPassword = '';
+    Future<int> code(String host, [Map<String, String> more = const {}]) async =>
+        (await request(
+          'GET',
+          '/api/config',
+          headers: {'host': host, ...more},
+        )).code;
+
+    for (final host in [
+      'other.example:8080',
+      'other.example.:8080',
+      'local.example',
+      '192.168.0.110.other.example',
+    ]) {
+      expect(await code(host), 403, reason: host);
+      expect(
+        await code(host, {'x-forwarded-host': '192.168.0.110:8080'}),
+        403,
+        reason: host,
+      );
+    }
+    for (final host in [
+      '192.168.0.110:8080',
+      '[fe80::1]:8080',
+      'localhost:8080',
+      'photoframe:8080',
+      'photoframe.local:8080',
+      'photoframe.lan',
+    ]) {
+      expect(await code(host), 200, reason: host);
+    }
+
+    config.webUiPassword = password;
+    expect(await code('frame.example'), 200);
+  });
+
+  test('accepts the page behind an HTTPS proxy', () async {
+    for (final headers in [
+      {'host': 'frame.example'},
+      {'x-forwarded-host': 'frame.example', 'x-forwarded-proto': 'https'},
+    ]) {
+      final res = await request(
+        'POST',
+        '/api/update/check',
+        origin: 'https://frame.example',
+        headers: headers,
+      );
+      expect(res.code, 200, reason: '$headers');
+    }
+  });
+
+  test('metrics stay open to scrapers under any name', () async {
+    final res = await request(
+      'GET',
+      '/metrics',
+      authenticate: false,
+      headers: {'host': 'frame.example'},
+    );
+    expect(res.code, isNot(anyOf(401, 403)));
+  });
 
   test(
     'manual web check works with automatic updates off and prompts on the frame',

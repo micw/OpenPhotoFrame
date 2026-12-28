@@ -107,15 +107,20 @@ class WebServerService {
     final method = request.method;
     final path = request.uri.path;
 
-    request.response.headers
-      ..add('Access-Control-Allow-Origin', '*')
-      ..add('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-      ..add('Access-Control-Allow-Headers', 'Content-Type');
-
-    if (method == 'OPTIONS') {
-      request.response.statusCode = 204;
-      await request.response.close();
-      return;
+    if (path != '/metrics') {
+      if (!_isTrustedHost(request)) {
+        _sendError(
+          request,
+          403,
+          "Open this page with the frame's IP address, or set a web UI "
+              'password on the frame.',
+        );
+        return;
+      }
+      if (_isFromAnotherSite(request)) {
+        _sendError(request, 403, 'Requests from other websites are not allowed');
+        return;
+      }
     }
 
     // /metrics stays open so Prometheus keeps scraping without credentials. It
@@ -154,6 +159,46 @@ class WebServerService {
     } else {
       _sendError(request, 404, 'Not found');
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Requests from other websites
+  // ---------------------------------------------------------------------------
+
+  /// Browsers send Origin with every POST. Clients such as curl omit it.
+  /// The scheme is ignored because an HTTPS proxy may forward plain HTTP.
+  static bool _isFromAnotherSite(HttpRequest request) {
+    final origins = request.headers['origin'];
+    if (origins == null) return false;
+    final origin = origins.length == 1 ? Uri.tryParse(origins.single) : null;
+    if (origin == null || origin.host.isEmpty) return true;
+    return origin.authority != _hostHeader(request)?.authority &&
+        origin.authority != request.requestedUri.authority;
+  }
+
+  /// A website can point its own domain at the frame's address, and its
+  /// requests then look like the frame's own. Without a password, accept only
+  /// IP addresses and names that public DNS cannot provide. With a password,
+  /// the browser does not send it to a different domain.
+  bool _isTrustedHost(HttpRequest request) {
+    if (_config.webUiPassword.isNotEmpty) return true;
+    // X-Forwarded-Host is ignored here because such a page could set it.
+    final host = _hostHeader(request)?.host.replaceFirst(RegExp(r'\.$'), '');
+    if (host == null || host.isEmpty) return false;
+    return InternetAddress.tryParse(host) != null ||
+        !host.contains('.') ||
+        _localSuffixes.any(host.endsWith);
+  }
+
+  static const _localSuffixes = [
+    '.local', '.localhost', '.localdomain', '.lan', '.home', '.home.arpa',
+    '.internal', '.fritz.box', //
+  ];
+
+  static Uri? _hostHeader(HttpRequest request) {
+    final values = request.headers[HttpHeaders.hostHeader];
+    if (values == null || values.length != 1) return null;
+    return Uri.tryParse('http://${values.single}');
   }
 
   // ---------------------------------------------------------------------------
@@ -351,11 +396,6 @@ class WebServerService {
   }
 
   Future<void> _handleUpdateCheck(HttpRequest request) async {
-    final origin = request.headers.value('origin');
-    if (origin != null && origin != request.requestedUri.origin) {
-      _sendError(request, 403, 'Update checks must come from this settings page');
-      return;
-    }
     final result = await _updateService.checkForUpdateFromWeb();
     _sendJson(request, {
       'status': result.status.name,
