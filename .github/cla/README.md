@@ -2,7 +2,7 @@
 
 ## Rollout
 
-1. Merge the reviewed [agreement](../../CLA.md) and [instructions](../../CONTRIBUTING.md) first. Check that the digest in `check.py` matches `git show origin/master:CLA.md | sha256sum`. For subsequent text changes review the version, SHA-256, statement, instructions and tests together. Changing the digest deliberately invalidates existing checks on rerun; review previous agreements separately.
+1. Merge the reviewed [agreement](../../CLA.md) and [instructions](../../CONTRIBUTING.md) first. Check that the digest in `check.py` matches `git show origin/master:CLA.md | sha256sum`. The digest is internal; contributors only copy the versioned statement. Never reuse a published version for changed terms. Bump the version in the statement, update both documents, the digest and tests together, and recheck all open requests. An updated digest alone cannot distinguish prior signatures.
 2. Merge the [workflow](../workflows/cla.yml). From Actions → Contributor agreement → Run workflow, choose `master` and an open PR number. Verify the **commit status** `cla/individual` on its current head, including a fork PR. Test both a missing statement and acceptance by the actual contributor. No public comment is posted automatically. The status details link to the signing instructions.
 3. After the status has been published, require `cla/individual` from GitHub Actions in the ruleset for `master`, require a pull request, and restrict bypass. Do **not** substitute the workflow job on the base commit. Adding the workflow alone does not configure branch protection. Never require a nonexistent status.
 4. Check existing open requests after initial rollout and every policy change. From the repository with authenticated `gh`:

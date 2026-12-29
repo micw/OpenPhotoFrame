@@ -8,9 +8,8 @@ import subprocess
 
 REPO = 'micw/OpenPhotoFrame'
 OWNER_ID = 186753  # micw; not an organization membership or author name
-DIGEST = 'fc73cad3e4f9d32e5bca9780cd4465ebb6e39347318f6a2b655901d0c6a4c6ca'
-STATEMENT = (f'I agree to the OpenPhotoFrame Individual CLA v1.0 (SHA-256: {DIGEST}) '
-             'for my contributions to this pull request.')
+DIGEST = '190b8c0df43dad6e1d95f99c13cab115e9bd4d2b29f1cecd32bd316fc2189311'
+STATEMENT = 'I have read and agree to the OpenPhotoFrame CLA v1.0.'
 QUERY = '''query($number: Int!) {
   repository(owner: "micw", name: "OpenPhotoFrame") {
     pullRequest(number: $number) {

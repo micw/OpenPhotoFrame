@@ -40,7 +40,7 @@ class EvidenceTest(unittest.TestCase):
 
     def test_wrong_signer_or_text_does_not_count(self):
         for evidence in (comment(2), comment(1, '> ' + check.STATEMENT),
-                         comment(1, check.STATEMENT.replace(check.DIGEST, 'old'))):
+                         comment(1, check.STATEMENT.replace('v1.0', 'v0.9'))):
             with self.assertRaises(ValueError):
                 check.evaluate(request(1, [user(1)], evidence))
 
