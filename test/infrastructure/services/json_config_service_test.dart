@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_photo_frame/domain/models/slide_background.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 
 void main() {
@@ -47,6 +48,36 @@ void main() {
 
   File configFile() => File('${configDirectory().path}/config.json');
   File backupFile() => File('${configFile().path}.bak');
+
+  test('missing background preference defaults to soft', () async {
+    final service = JsonConfigService(
+      defaultConfigLoader: () async => '{}',
+      documentsDirectoryProvider: () async => tempDir,
+    );
+    await service.load();
+    expect(service.slideBackground, SlideBackground.softPhoto);
+  });
+
+  test('existing black background survives upgrades and later changes', () async {
+    await configDirectory().create(recursive: true);
+    await configFile().writeAsString('{"blur_borders":false}');
+    final service = createService();
+    await service.load();
+    expect(service.slideBackground, SlideBackground.black);
+
+    for (final (background, stored) in [
+      (SlideBackground.softPhoto, true),
+      (SlideBackground.black, false),
+    ]) {
+      service.slideBackground = background;
+      await service.save();
+      final saved = json.decode(await configFile().readAsString());
+      expect(saved['blur_borders'], stored);
+      final reloaded = createService();
+      await reloaded.load();
+      expect(reloaded.slideBackground, background);
+    }
+  });
 
   test('load falls back to backup when config is unreadable', () async {
     await configDirectory().create(recursive: true);

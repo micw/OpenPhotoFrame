@@ -11,6 +11,7 @@ import '../../domain/interfaces/config_provider.dart';
 import '../../domain/interfaces/photo_repository.dart';
 import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/sync_provider.dart';
+import '../../domain/models/slide_background.dart';
 import '../../infrastructure/repositories/hybrid_photo_repository.dart';
 import '../../infrastructure/services/photo_service.dart';
 import '../../infrastructure/services/native_updater_service.dart';
@@ -45,6 +46,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
   late int _slideDurationMinutes;
   late double _transitionDurationSeconds;
+  late SlideBackground _slideBackground;
   late String _syncType;
   late TextEditingController _nextcloudUrlController;
   late WebDavAuthMode _webdavAuthMode;
@@ -127,6 +129,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final config = context.read<ConfigProvider>();
     _slideDurationMinutes = (config.slideDurationSeconds / 60).round().clamp(1, 15);
     _transitionDurationSeconds = (config.transitionDurationMs / 1000.0).clamp(0.5, 5.0);
+    _slideBackground = config.slideBackground;
     // Default sync type: app_folder on Android, local_folder on Desktop
     final defaultSyncType = Platform.isAndroid ? 'app_folder' : 'local_folder';
     _syncType = config.activeSourceType.isEmpty ? defaultSyncType : config.activeSourceType;
@@ -314,6 +317,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     
     config.slideDurationSeconds = _slideDurationMinutes * 60;
     config.transitionDurationMs = (_transitionDurationSeconds * 1000).round();
+    config.slideBackground = _slideBackground;
     // app_folder and local_folder both use empty activeSourceType (no sync)
     final isLocalMode = _syncType == 'local_folder' || _syncType == 'app_folder';
     config.activeSourceType = isLocalMode ? '' : _syncType;
@@ -428,9 +432,22 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               setState(() => _transitionDurationSeconds = value);
             },
           ),
-          
+
           const SizedBox(height: 16),
-          
+
+          SwitchListTile(
+            title: Text(AppLocalizations.of(context)!.softPhotoBackground),
+            subtitle: Text(AppLocalizations.of(context)!.softPhotoBackgroundHint),
+            secondary: const Icon(Icons.wallpaper),
+            value: _slideBackground == SlideBackground.softPhoto,
+            onChanged: (enabled) => setState(() {
+              _slideBackground = enabled
+                  ? SlideBackground.softPhoto
+                  : SlideBackground.black;
+            }),
+          ),
+          const SizedBox(height: 16),
+
           // Screen Orientation
           _buildScreenOrientationSelector(),
           

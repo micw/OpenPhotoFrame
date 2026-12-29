@@ -122,6 +122,18 @@ abstract class AppLocalizations {
   /// **'Transition Duration'**
   String get transitionDuration;
 
+  /// No description provided for @softPhotoBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft photo background'**
+  String get softPhotoBackground;
+
+  /// No description provided for @softPhotoBackgroundHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Fill empty space with a blurred copy of the photo instead of black.'**
+  String get softPhotoBackgroundHint;
+
   /// No description provided for @unitMinutes.
   ///
   /// In en, this message translates to:

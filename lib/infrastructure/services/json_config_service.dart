@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../domain/interfaces/config_provider.dart';
+import '../../domain/models/slide_background.dart';
 
 enum ConfigLoadState {
   clean,
@@ -258,6 +259,16 @@ class JsonConfigService extends ConfigProvider {
   @override
   set transitionDurationMs(int value) {
     _config['transition_duration_ms'] = value;
+  }
+
+  @override
+  SlideBackground get slideBackground => _config['blur_borders'] == false
+      ? SlideBackground.black
+      : SlideBackground.softPhoto;
+
+  @override
+  set slideBackground(SlideBackground value) {
+    _config['blur_borders'] = value == SlideBackground.softPhoto;
   }
 
   // Sync settings

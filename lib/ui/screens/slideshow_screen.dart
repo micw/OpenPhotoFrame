@@ -694,6 +694,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
             final child = PhotoSlide(
               key: ValueKey(slide.photo.file.path),
               photo: slide.photo,
+              background: config.slideBackground,
               screenSize: _screenSize!,
             );
             

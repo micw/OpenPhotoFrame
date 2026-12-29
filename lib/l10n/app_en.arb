@@ -6,6 +6,8 @@
   "sectionSlideshow": "Slideshow",
   "slideDuration": "Slide Duration",
   "transitionDuration": "Transition Duration",
+  "softPhotoBackground": "Soft photo background",
+  "softPhotoBackgroundHint": "Fill empty space with a blurred copy of the photo instead of black.",
   "unitMinutes": "min",
   "unitSeconds": "sec",
   
