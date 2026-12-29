@@ -22,7 +22,7 @@ All event types queue only commit IDs. A [single writer queue](https://docs.gith
 
 Verify that the latest run succeeded for the current PR number, head and policy, especially after failures or skipped events. Never treat a previous green status as clearance for a different request. For partial imports, first verify each relevant author's acceptance while the source PR is open and record the source PR, exact revision, selected files or hunks, agreement revision and acceptance permalinks in the new PR. Keep attribution and notices. A maintainer-only commit does not prove that imported code is covered. Do not rely on later acceptance to cover a previously closed request.
 
-The privileged workflow checks out only the trusted `master` branch. Never add a checkout of the submitted head, PR scripts, dependency installation or artifact processing. The workflow uses `issues: write` for PR conversation reminders and `statuses: write` for commit statuses. No signing or release secrets are needed.
+The privileged workflow checks out only the trusted `master` branch. Never add a checkout of the submitted head, PR scripts, dependency installation or artifact processing. The writer uses `pull-requests: write` for PR conversation reminders, `issues: read` for comment lookup and `statuses: write` for commit statuses. During rollout, verify the actual reminder on the fork PR: a failing status alone can also mean the comment request failed. No signing or release secrets are needed.
 
 ## Local verification
 
