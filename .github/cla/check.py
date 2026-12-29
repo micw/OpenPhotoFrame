@@ -1,4 +1,4 @@
-"""Check GitHub metadata without executing PR code. Read-only unless --publish."""
+"""Check GitHub metadata without executing PR code. Read-only unless --publish-head."""
 
 import argparse
 import hashlib
@@ -63,7 +63,28 @@ def contributors(pr):
     return required, unknown
 
 
-def records():
+COMMENT_QUERY = '''query($id: ID!) {
+  node(id: $id) { ... on IssueComment {
+    author { ... on User { databaseId } }
+    url body createdAt lastEditedAt
+  } }
+}'''
+
+
+def original_statement(comment):
+    # The REST user remains the original author even after a moderator edit.
+    result = api('graphql', '-f', f'query={COMMENT_QUERY}', '-f', f"id={comment['node_id']}")
+    node = result['data']['node']
+    if result.get('errors') or not node:
+        raise ValueError('Unable to verify comment history')
+    if (node['lastEditedAt'] is None and node['url'] == comment['html_url']
+            and (node['author'] or {}).get('databaseId') == comment['user']['id']
+            and node['body'].strip() == STATEMENT):
+        return node['createdAt']
+    return None
+
+
+def records(required):
     # Conversation comments on open and closed PRs are the public evidence.
     # Do not accept issue comments, quoted replies, reviews or bot messages.
     accepted, prompts = {}, {}
@@ -74,8 +95,10 @@ def records():
         if not user or not url.startswith(prefix):
             continue
         body = (comment['body'] or '').strip()
-        if user['type'] == 'User' and body == STATEMENT:
-            accepted[user['id']] = (url, comment['updated_at'])
+        if user['type'] == 'User' and user['id'] in required and body == STATEMENT:
+            created = original_statement(comment)
+            if created:
+                accepted[user['id']] = (url, created)
         if (user['type'] == 'Bot' and user['login'] == 'github-actions[bot]'
                 and body.startswith(MARKER)):
             number = int(url[len(prefix):].split('#')[0])
@@ -96,7 +119,7 @@ def update_prompt(number, missing, unknown, previous, revision):
             'including under commercial and proprietary terms. The owner may adapt or use '
             'parts even if this PR is not merged.', '',
             '**Once per version** covers your contributions to all open and future PRs here. '
-            'If you agree and have authority, post this line alone as a new PR comment:', '',
+            'If you agree and have authority, post this line alone as a new, unedited PR comment:', '',
             f'```text\n{STATEMENT}\n```',
         ])
     if unknown:
@@ -118,25 +141,65 @@ def publish(sha, state, description):
         '-f', f'target_url=https://github.com/{REPO}/blob/master/CONTRIBUTING.md')
 
 
-def check(number, write, evidence=None, affected=None):
+def pull_request(number):
     result = api('graphql', '-f', f'query={QUERY}', '-F', f'number={number}')
     pr = result['data']['repository']['pullRequest']
     if result.get('errors') or not pr:
         raise ValueError('Incomplete PR lookup')
-    if pr['state'] != 'OPEN' or pr['baseRefName'] != 'master':
-        return
-    sha = pr['headRefOid']
-    if write and affected is None:
-        publish(sha, 'pending', f'Checking agreement for #{number}')
+    return pr
+
+
+def open_heads():
+    return {pr['number']: pr['head']['sha'] for pr in
+            pages(f'repos/{REPO}/pulls?state=open&base=master&per_page=100')}
+
+
+def targets(event):
+    # Queue identifiers only. Each writer reads current state inside its SHA lock.
+    if 'comment' in event:
+        comment = event['comment']
+        before = event.get('changes', {}).get('body', {}).get('from', '')
+        if STATEMENT not in ((comment['body'] or '').strip(), before.strip()):
+            return []
+        heads = set()
+        for number, sha in open_heads().items():
+            try:
+                required, _ = contributors(pull_request(number))
+                if comment['user']['id'] not in required:
+                    continue
+            except (ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                pass  # If attribution is uncertain, queue a full check anyway.
+            heads.add(sha)
+        return sorted(heads)
+    if 'pull_request' in event:
+        # Also recheck any PR still using the old SHA after a push or closure.
+        previous = event.get('before')
+        current = event['pull_request']['head']['sha']
+        return sorted({current, previous} & set(open_heads().values()))
+    return [open_heads()[int(event['inputs']['number'])]]
+
+
+def unique_request(sha):
+    numbers = [n for n, head in open_heads().items() if head == sha]
+    if len(numbers) != 1:
+        raise ValueError(f'Expected exactly one open PR on {sha}, found {numbers}')
+    return numbers[0]
+
+
+def check(sha, write):
+    if write:
+        publish(sha, 'pending', 'Rechecking contributor agreement')
     try:
+        number = unique_request(sha)
+        pr = pull_request(number)
+        if pr['state'] != 'OPEN' or pr['baseRefName'] != 'master' or pr['headRefOid'] != sha:
+            raise ValueError('Pull request changed during lookup')
         required, unknown = contributors(pr)
-        if affected is not None and affected not in required:
-            return
         if hashlib.sha256((ROOT / 'CLA.md').read_bytes()).hexdigest() != DIGEST:
             raise ValueError('Unreviewed CLA version on master')
         if STATEMENT not in (ROOT / 'CONTRIBUTING.md').read_text(encoding='utf-8'):
             raise ValueError('Acceptance instructions do not match the check')
-        accepted, prompts = evidence if evidence is not None else records()
+        accepted, prompts = records(required)
         for uid in required.keys() & accepted.keys():
             print('CLA', VERSION, uid, *accepted[uid])
         missing = [login for uid, login in required.items() if uid not in accepted]
@@ -145,40 +208,27 @@ def check(number, write, evidence=None, affected=None):
             update_prompt(number, missing, unknown, prompts.get(number), revision)
         if missing or unknown:
             raise ValueError(f'#{number}: missing acceptance: {missing}; unknown author: {unknown}')
+        if unique_request(sha) != number:
+            raise ValueError('Pull request changed before publication')
     except Exception:
         if write:
-            publish(sha, 'failure', f'#{number}: check signatures, identities and workflow log')
+            publish(sha, 'failure', 'Check CLA evidence, identities and shared heads in the log')
         raise
     if write:
         publish(sha, 'success', f'#{number}: CLA records checked; verify provenance manually')
     print(f'#{number} {sha}: CLA records checked')
 
 
-def on_comment(event, write):
-    current = event['comment']
-    before = event.get('changes', {}).get('body', {}).get('from', '')
-    if STATEMENT not in ((current['body'] or '').strip(), before.strip()):
-        return
-    # Edits and deletions can also affect unrelated branches by this author.
-    evidence = records()
-    failed = []
-    for pr in pages(f'repos/{REPO}/pulls?state=open&base=master&per_page=100'):
-        try:
-            check(pr['number'], write, evidence, current['user']['id'])
-        except (ValueError, subprocess.SubprocessError) as error:
-            print(error)
-            failed.append(pr['number'])
-    if failed:
-        raise ValueError(f'CLA checks need review: {failed}')
-
-
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('number', type=int)
-    parser.add_argument('--publish', action='store_true')
-    parser.add_argument('--comment-event', type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('number', type=int, nargs='?')
+    mode.add_argument('--targets', type=Path)
+    mode.add_argument('--publish-head')
     args = parser.parse_args()
-    if args.comment_event:
-        on_comment(json.loads(args.comment_event.read_text()), args.publish)
+    if args.targets:
+        print(json.dumps(targets(json.loads(args.targets.read_text()))))
+    elif args.publish_head:
+        check(args.publish_head, True)
     else:
-        check(args.number, args.publish)
+        check(open_heads()[args.number], False)

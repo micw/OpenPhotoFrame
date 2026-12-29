@@ -3,7 +3,7 @@ name: Contributor agreement
 on:
   pull_request_target:
     branches: [master]
-    types: [opened, reopened, synchronize, ready_for_review, edited]
+    types: [opened, reopened, synchronize, ready_for_review, edited, closed]
   issue_comment:
     types: [created, edited, deleted]
   workflow_dispatch:
@@ -16,33 +16,55 @@ on:
 permissions:
   contents: read
   pull-requests: read
-  issues: write # Create or update the single CLA reminder on the PR.
-  statuses: write
 
 jobs:
-  verify:
+  targets:
     if: >-
       github.repository == 'micw/OpenPhotoFrame' &&
       (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    concurrency:
-      group: cla-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.comment.id || inputs.number }}
-      cancel-in-progress: false
+    outputs:
+      heads: ${{ steps.select.outputs.heads }}
     steps:
-      # Never checkout the contributor's code or consume PR artifacts here.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: refs/heads/master
           persist-credentials: false
-      - name: Check public agreement records on the current head
+      - id: select
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.number }}
         run: |
-          args=()
-          if [[ "$GITHUB_EVENT_NAME" == issue_comment ]]; then
-            args+=(--comment-event "$GITHUB_EVENT_PATH")
-          fi
-          python3 -I .github/cla/check.py "$PR_NUMBER" --publish "${args[@]}"
+          heads=$(python3 -I .github/cla/check.py --targets "$GITHUB_EVENT_PATH")
+          echo "heads=$heads" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: targets
+    if: needs.targets.outputs.heads != '[]'
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+      statuses: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ${{ fromJSON(needs.targets.outputs.heads) }}
+    # All event types share the lock for the exact commit status they write.
+    concurrency:
+      group: cla-individual-${{ matrix.sha }}
+      cancel-in-progress: false
+    steps:
+      # Read policy and code from trusted master, never from the PR head.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/heads/master
+          persist-credentials: false
+      - name: Recompute and publish from current evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ matrix.sha }}
+        run: python3 -I .github/cla/check.py --publish-head "$HEAD_SHA"
