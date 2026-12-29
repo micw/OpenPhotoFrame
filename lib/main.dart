@@ -4,6 +4,12 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/app_localizations.dart';
 import 'package:logging/logging.dart';
 import 'package:provider/provider.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import 'domain/interfaces/photo_catalog.dart';
+import 'infrastructure/database/photo_dao.dart';
+import 'infrastructure/services/storage_migration.dart';
 
 import 'domain/interfaces/config_provider.dart';
 import 'domain/interfaces/metadata_provider.dart';
@@ -52,8 +58,30 @@ void main() async {
   final appInitializer = AppInitializer(configProvider: configService);
   final initializationResult = await appInitializer.initialize();
 
+  final storage = LocalStorageProvider(configProvider: configService);
+  final support = await getApplicationSupportDirectory();
+  await support.create(recursive: true);
+  try {
+    await StorageMigration(storage, stateDirectory: support).run();
+  } catch (error, stack) {
+    // Keep playback available, but never clean up a partially moved library.
+    Logger('StorageMigration').severe(
+      'Retrying migration on next start', error, stack,
+    );
+  }
+  PhotoCatalog catalog;
+  try {
+    catalog = PhotoDao(sqlite3.open('${support.path}/photos.sqlite'));
+  } catch (error, stack) {
+    // The catalog is not authoritative. Preserve the on-disk database for recovery.
+    Logger('PhotoDao').warning('Using temporary photo catalog', error, stack);
+    catalog = PhotoDao(sqlite3.openInMemory());
+  }
+
   runApp(
     OpenPhotoFrameApp(
+      storage: storage,
+      catalog: catalog,
       configProvider: configService,
       initialConfigLoadResult: initializationResult.configLoadResult,
     ),
@@ -62,11 +90,15 @@ void main() async {
 
 class OpenPhotoFrameApp extends StatelessWidget {
   final JsonConfigService configProvider;
+  final LocalStorageProvider storage;
+  final PhotoCatalog catalog;
   final ConfigLoadResult initialConfigLoadResult;
 
   const OpenPhotoFrameApp({
     super.key,
     required this.configProvider,
+    required this.storage,
+    required this.catalog,
     this.initialConfigLoadResult = const ConfigLoadResult.clean(),
   });
 
@@ -76,10 +108,15 @@ class OpenPhotoFrameApp extends StatelessWidget {
       providers: [
         // 1. Infrastructure Services (Singletons)
         ChangeNotifierProvider<ConfigProvider>.value(value: configProvider),
-        ProxyProvider<ConfigProvider, StorageProvider>(
-          update: (_, config, previous) => 
-              previous ?? LocalStorageProvider(configProvider: config),
-          dispose: (_, storage) => (storage as LocalStorageProvider).dispose(),
+        Provider<StorageProvider>(
+          create: (_) => storage,
+          dispose: (_, _) => storage.dispose(),
+          lazy: false,
+        ),
+        Provider<PhotoCatalog>(
+          create: (_) => catalog,
+          dispose: (_, value) => value.close(),
+          lazy: false,
         ),
         Provider<MetadataProvider>(
           create: (_) => ExifMetadataProvider(),
@@ -94,9 +131,11 @@ class OpenPhotoFrameApp extends StatelessWidget {
         
         // Repository needs Storage, Metadata, and Config - REUSE existing instance
         ProxyProvider3<StorageProvider, MetadataProvider, ConfigProvider, PhotoRepository>(
-          update: (_, storage, metadata, config, previous) => 
+          update: (context, provider, metadata, config, previous) =>
               previous ?? HybridPhotoRepository(
-                storageProvider: storage,
+                storageProvider: provider,
+                sourceKey: () => storage.sourceKey,
+                catalog: context.read<PhotoCatalog>(),
                 metadataProvider: metadata,
                 configProvider: config,
               ),

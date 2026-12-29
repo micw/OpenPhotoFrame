@@ -8,6 +8,9 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:open_photo_frame/main.dart';
+import 'package:open_photo_frame/infrastructure/database/photo_dao.dart';
+import 'package:open_photo_frame/infrastructure/services/local_storage_provider.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 
 void main() {
@@ -16,7 +19,11 @@ void main() {
     final configService = JsonConfigService();
     
     // Build our app and trigger a frame.
-    await tester.pumpWidget(OpenPhotoFrameApp(configProvider: configService));
+    await tester.pumpWidget(OpenPhotoFrameApp(
+      configProvider: configService,
+      storage: LocalStorageProvider(configProvider: configService),
+      catalog: PhotoDao(sqlite3.openInMemory()),
+    ));
     
     // If we get here without throwing, the app initialized successfully
     expect(find.byType(OpenPhotoFrameApp), findsOneWidget);
