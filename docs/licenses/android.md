@@ -152,7 +152,13 @@ EOF
 gradle --no-daemon -p android -I "$PWD/audit.gradle" -Psplit-per-abi=true \
   -Ptarget-platform=android-arm,android-arm64,android-x64 \
   :app:auditRelease :app:dependencies --configuration releaseRuntimeClasspath > report.log
-! grep -F FAILED report.log
+if grep -F FAILED report.log >&2; then
+  exit 1
+else
+  status=$?
+  # Only grep status 1 means no matches; propagate read errors.
+  if [ "$status" -ne 1 ]; then exit "$status"; fi
+fi
 grep '^COMPONENT ' report.log | sort -u
 grep '^ARTIFACT ' report.log | sort -u
 ```

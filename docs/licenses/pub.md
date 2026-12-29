@@ -30,6 +30,38 @@ The [checker](../../tool/check_pub_licenses.py) compares names, versions, roles,
 - Lock SHA-256: `6dd154ee416e32a7cd6663993f6cbf326db2f69bd630984ab96f13f76c26b7ed`
 - Licenses SHA-256: `c57f5a3a26642d68c3d178fec3dc3776eaf9e497e7b4b73c4086c2c9014dd9e7`
 
+## Development-only dependencies
+
+With Flutter 3.41.6, **22 packages** (3 direct dev and 19 transitive, listed below) appear only in the full Pub graph. The other **79** are reachable without dev dependencies, including packages shared with tools or tests. Neither set determines APK contents.
+
+Separately from the read-only check above, run from the project root with Flutter 3.41.6 on `PATH`. Compare the package rows of both compact graphs (excluding the project itself) against the reviewed sets:
+
+```sh
+flutter pub get --enforce-lockfile && python3 - <<'PY'
+import subprocess
+
+direct = {'flutter_launcher_icons', 'flutter_lints', 'flutter_test'}
+transitive = {
+    'archive', 'boolean_selector', 'checked_yaml', 'cli_util', 'crypto',
+    'fake_async', 'image', 'json_annotation', 'leak_tracker',
+    'leak_tracker_flutter_testing', 'leak_tracker_testing', 'lints', 'matcher',
+    'posix', 'stack_trace', 'stream_channel', 'test_api', 'vm_service', 'yaml',
+}
+
+def graph(*options):
+    output = subprocess.check_output(
+        ['flutter', 'pub', 'deps', '--style=compact', *options], text=True)
+    return {line.split()[1] for line in output.splitlines() if line.startswith('- ')}
+
+full, main = graph(), graph('--no-dev')
+if len(full) != 101 or len(main) != 79 or not main <= full:
+    raise SystemExit(f'Review Pub graphs: {len(full)} full, {len(main)} without dev')
+if full - main != direct | transitive:
+    raise SystemExit(f'Review dev-only packages: {sorted(full - main)}')
+print('22 dev-only packages match.')
+PY
+```
+
 ## Inventory
 
 Roles are literal lockfile labels. In particular, `transitive` can include dev-only tools, tests and other platforms. The last column describes the root license file or SDK fallback; see above for supplementary terms.
