@@ -1,6 +1,6 @@
 # Pub and Flutter SDK license review
 
-[pubspec.lock](../../pubspec.lock) contains **108 packages**: 19 direct main, 3 direct dev and 86 transitive. All 103 hosted packages had a readable `LICENSE` in the exact version's pub.dev cache directory; each cached archive hash record matched the lock. The table links to the versioned license pages. These are package-level findings, not a list of files proven to ship in an APK or a replacement for the licenses themselves.
+[pubspec.lock](../../pubspec.lock) contains **108 packages**: 20 direct main, 3 direct dev and 85 transitive. All 103 hosted packages had a readable `LICENSE` in the exact version's pub.dev cache directory; each cached archive hash record matched the lock. The table links to the versioned license pages. These are package-level findings, not a list of files proven to ship in an APK or a replacement for the licenses themselves.
 
 ## Release checks
 
@@ -27,7 +27,7 @@ python3 tool/check_pub_licenses.py /path/to/flutter
 
 The [checker](../../tool/check_pub_licenses.py) compares names, versions, roles, sources, cached archive hash records and a combined digest of the reviewed license files, including the four supplementary files above. It does not rehash entire archives, infer legal terms or verify packaging. On drift, review the changed texts, update the rows and notes, then refresh the digests. No Flutter invocation or lockfile rewrite is needed.
 
-- Lock SHA-256: `d3e7d083aab81acfb629131c549f0f5ca4717c909728b910e9d9d3be949b9b43`
+- Lock SHA-256: `54d31efa3fe8b773c29454f5cbff8eb68d715ca94c5f9574b239dd183aae3c19`
 - Licenses SHA-256: `3af1009a7f368afe9064a572fe02f6bfa8be89232615d9bf685461c25a48ef78`
 
 ## Development-only dependencies
@@ -68,6 +68,7 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 
 | Package | Version | Role | Source | License |
 | --- | --- | --- | --- | --- |
+| `crypto` | 3.0.7 | direct main | [pub.dev](https://pub.dev/packages/crypto/versions/3.0.7/license) | BSD-3-Clause |
 | `cupertino_icons` | 1.0.8 | direct main | [pub.dev](https://pub.dev/packages/cupertino_icons/versions/1.0.8/license) | MIT |
 | `dio` | 5.9.0 | direct main | [pub.dev](https://pub.dev/packages/dio/versions/5.9.0/license) | MIT |
 | `exif_reader` | 4.1.0 | direct main | [pub.dev](https://pub.dev/packages/exif_reader/versions/4.1.0/license) | MIT |
@@ -103,7 +104,6 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `collection` | 1.19.1 | transitive | [pub.dev](https://pub.dev/packages/collection/versions/1.19.1/license) | BSD-3-Clause |
 | `convert` | 3.1.2 | transitive | [pub.dev](https://pub.dev/packages/convert/versions/3.1.2/license) | BSD-3-Clause |
 | `cross_file` | 0.3.5+1 | transitive | [pub.dev](https://pub.dev/packages/cross_file/versions/0.3.5+1/license) | BSD-3-Clause |
-| `crypto` | 3.0.7 | transitive | [pub.dev](https://pub.dev/packages/crypto/versions/3.0.7/license) | BSD-3-Clause |
 | `dbus` | 0.7.11 | transitive | [pub.dev](https://pub.dev/packages/dbus/versions/0.7.11/license) | MPL-2.0 |
 | `dio_web_adapter` | 2.1.1 | transitive | [pub.dev](https://pub.dev/packages/dio_web_adapter/versions/2.1.1/license) | MIT |
 | `fake_async` | 1.3.3 | transitive | [pub.dev](https://pub.dev/packages/fake_async/versions/1.3.3/license) | Apache-2.0 |
