@@ -83,6 +83,8 @@ Status, 28 December 2026: implemented. Tested on the Echo Show 8 with the signed
 - The settings server refuses requests from other websites. Without a web UI password, it also refuses public domain names in the address, because a website can point its own domain at the frame. IP addresses, single-word names and local names such as `.local` and `.lan` work. `/metrics` is exempt.
 - Slide and transition durations can be typed in seconds in both editors.
 - Saving a changed photo source in the browser requests a sync, as on the frame.
+- The frame edits iCloud albums in rows, as the browser does. Both screens show settings in the order of `SettingsService`, with Photo Source first.
+- Tested on the Echo Show 8 on 29 December 2026 with the signed build of `3091c00`. The user reported that both screens show Photo Source first and that the frame shows albums in rows. Settings were unchanged after the upgrade from `7183bc4`, and the startup sync succeeded. Adding, editing and deleting album rows on the frame has no reported result.
 
 ### 4. Wire the on-frame page to native capabilities
 
