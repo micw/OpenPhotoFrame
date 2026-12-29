@@ -9,12 +9,15 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    
+    outputs:
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
+      prefix: ${{ steps.package.outputs.prefix }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -76,138 +79,73 @@ jobs:
         if: github.ref == 'refs/heads/master'
         run: flutter build apk --debug
 
-      - name: Rename APKs
+      - name: Prepare complete APK set
+        id: package
+        if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
         run: |
-          VERSION=$(grep 'version:' pubspec.yaml | sed 's/version: //' | sed 's/+.*//')
-          APK_DIR="build/app/outputs/flutter-apk"
-          
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            # Tag build: use clean version
-            for abi in arm64-v8a armeabi-v7a x86_64; do
-              if [[ -f "${APK_DIR}/app-${abi}-release.apk" ]]; then
-                mv "${APK_DIR}/app-${abi}-release.apk" "${APK_DIR}/OpenPhotoFrame-${VERSION}-${abi}.apk"
-              fi
-            done
-            echo "APK_PATTERN=OpenPhotoFrame-${VERSION}-*.apk" >> $GITHUB_ENV
-          else
-            # Branch build: add -dev and commit count
-            COMMIT_COUNT=$(printf "%04d" $(git rev-list --count HEAD))
-            for abi in arm64-v8a armeabi-v7a x86_64; do
-              if [[ -f "${APK_DIR}/app-${abi}-release.apk" ]]; then
-                mv "${APK_DIR}/app-${abi}-release.apk" "${APK_DIR}/OpenPhotoFrame-${VERSION}-dev-${COMMIT_COUNT}-${abi}.apk"
-              fi
-            done
-            # Rename debug APK
-            if [[ -f "${APK_DIR}/app-debug.apk" ]]; then
-              mv "${APK_DIR}/app-debug.apk" "${APK_DIR}/OpenPhotoFrame-${VERSION}-dev-${COMMIT_COUNT}-debug.apk"
-            fi
-            echo "APK_PATTERN=OpenPhotoFrame-${VERSION}-dev-${COMMIT_COUNT}-*.apk" >> $GITHUB_ENV
+          version=$(awk '/^version:/ {split($2, v, "[+]"); print v[1]}' pubspec.yaml)
+          test -n "$version"
+          prefix="OpenPhotoFrame-$version"
+          mkdir release-apks
+          if [[ "$GITHUB_REF" == refs/heads/master ]]; then
+            prefix+="-dev-$(printf '%04d' "$(git rev-list --count HEAD)")"
+            cp build/app/outputs/flutter-apk/app-debug.apk "release-apks/$prefix-debug.apk"
           fi
-          echo "VERSION=${VERSION}" >> $GITHUB_ENV
-          echo "APK_DIR=${APK_DIR}" >> $GITHUB_ENV
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "release-apks/$prefix-$abi.apk"
+          done
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+
+      - name: Pass signed APKs to the publisher
+        id: bundle
+        if: steps.package.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apks-${{ github.run_attempt }}
+          path: release-apks/*.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: openphotoframe-release-writer
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: release-apks
+          digest-mismatch: error
+      - name: Validate release inputs
+        env:
+          PREFIX: ${{ needs.build.outputs.prefix }}
+        run: node tool/publish_dev.cjs
 
       - name: Create Release (on tag push)
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/app/outputs/flutter-apk/OpenPhotoFrame-*.apk
+          files: release-apks/*.apk
+          fail_on_unmatched_files: true
           generate_release_notes: true
           draft: false
           prerelease: false
+
+      - name: Reconcile dev-latest with published releases
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Delete dev-latest release (on tag push)
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: actions/github-script@v7
+          PREFIX: ${{ needs.build.outputs.prefix }}
         with:
           script: |
-            try {
-              const release = await github.rest.repos.getReleaseByTag({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                tag: 'dev-latest'
-              });
-              await github.rest.repos.deleteRelease({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                release_id: release.data.id
-              });
-              await github.rest.git.deleteRef({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                ref: 'tags/dev-latest'
-              });
-              console.log('Deleted dev-latest release and tag');
-            } catch (e) {
-              console.log('No dev-latest release to delete');
-            }
-
-      - name: Update dev-latest pre-release (on master push)
-        if: github.ref == 'refs/heads/master'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const path = require('path');
-            const apkDir = process.env.APK_DIR;
-            const apkPattern = process.env.APK_PATTERN;
-            
-            // Find all APK files matching the pattern
-            const allFiles = fs.readdirSync(apkDir);
-            const apkFiles = allFiles.filter(f => f.startsWith('OpenPhotoFrame-') && f.endsWith('.apk'));
-            
-            // Try to get existing release
-            let release;
-            try {
-              release = await github.rest.repos.getReleaseByTag({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                tag: 'dev-latest'
-              });
-              
-              // Delete existing assets
-              for (const asset of release.data.assets) {
-                await github.rest.repos.deleteReleaseAsset({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  asset_id: asset.id
-                });
-              }
-              
-              // Update release body
-              await github.rest.repos.updateRelease({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                release_id: release.data.id,
-                body: `Latest development build from master branch.\n\nCommit: ${context.sha}\nBuilt: ${new Date().toISOString()}\n\n⚠️ This is an unstable development build. Use at your own risk.`
-              });
-              
-              release = release.data;
-            } catch (e) {
-              // Create new release
-              const newRelease = await github.rest.repos.createRelease({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                tag_name: 'dev-latest',
-                target_commitish: context.sha,
-                name: 'Development Build (Latest)',
-                body: `Latest development build from master branch.\n\nCommit: ${context.sha}\nBuilt: ${new Date().toISOString()}\n\n⚠️ This is an unstable development build. Use at your own risk.`,
-                prerelease: true
-              });
-              release = newRelease.data;
-            }
-            
-            // Upload all APK files
-            for (const apkName of apkFiles) {
-              const apkPath = path.join(apkDir, apkName);
-              const content = fs.readFileSync(apkPath);
-              await github.rest.repos.uploadReleaseAsset({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                release_id: release.id,
-                name: apkName,
-                data: content
-              });
-              console.log(`Uploaded ${apkName}`);
-            }
+            await require('./tool/publish_dev.cjs').publish(github, context);
