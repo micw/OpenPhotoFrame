@@ -77,11 +77,11 @@ def original_statement(comment):
     node = result['data']['node']
     if result.get('errors') or not node:
         raise ValueError('Unable to verify comment history')
-    if (node['lastEditedAt'] is None and node['url'] == comment['html_url']
-            and (node['author'] or {}).get('databaseId') == comment['user']['id']
-            and node['body'].strip() == STATEMENT):
-        return node['createdAt']
-    return None
+    if (node['url'] != comment['html_url']
+            or (node['author'] or {}).get('databaseId') != comment['user']['id']
+            or node['body'].strip() != STATEMENT):
+        raise ValueError('Inconsistent CLA comment metadata')
+    return node['createdAt'] if node['lastEditedAt'] is None else None
 
 
 def records(required):
@@ -210,17 +210,17 @@ def check(sha, write):
             raise ValueError('Pull request changed before publication')
         if unknown or (missing and not write):
             raise ValueError(f'#{number}: missing acceptance: {missing}; unknown author: {unknown}')
+        # Check even partial evidence again after the reminder update.
+        for uid in required.keys() & accepted.keys():
+            comment, created = accepted[uid]
+            if original_statement(comment) != created:
+                raise ValueError('Acceptance changed during check')
+            print('CLA', VERSION, uid, comment['html_url'], created)
         if missing:
             # The check ran correctly; only the PR must remain blocked.
             publish(sha, 'failure', f'#{number}: waiting for CLA {VERSION} acceptance')
             print(f'#{number}: waiting for CLA acceptance from {missing}')
             return
-        # Never publish success from an evidence snapshot taken before a bot write.
-        for uid in required:
-            comment, created = accepted[uid]
-            if original_statement(comment) != created:
-                raise ValueError('Acceptance changed during check')
-            print('CLA', VERSION, uid, comment['html_url'], created)
     except Exception:
         if write:
             publish(sha, 'failure', 'Check CLA evidence, identities and shared heads in the log')
