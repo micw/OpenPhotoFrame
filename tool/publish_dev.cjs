@@ -76,16 +76,18 @@ async function publish(github, context, prefix = process.env.PREFIX, dir = direc
   const names = validate(prefix, dev, dir);
   const releases = await github.paginate(repos.listReleases, {...repo, per_page: 100});
   const current = releases.find(r => !r.draft && r.tag_name === tag);
-  const stable = releases.filter(r => !r.draft && !r.prerelease && r.tag_name.startsWith('v'));
-  const action = plan(candidate, dev, current && publishedCommit(current),
+  const stable = releases.filter(r => !r.draft && !r.prerelease);
+  const oldTag = await existingTag(git, repo);
+  // Stable cleanup may have stopped between deleting the release and its tag.
+  const previousCommit = current ? publishedCommit(current) : (!dev && oldTag && commit(oldTag));
+  const action = plan(candidate, dev, previousCommit,
     dev ? stable.map(r => commit(`refs/tags/${r.tag_name}`)) : []);
   console.log(`${action} ${tag} for ${candidate}`);
   if (action === 'skip') return;
 
-  const oldTag = await existingTag(git, repo);
   if (action === 'retire') {
-    await repos.deleteRelease({...repo, release_id: current.id});
-    await setTag(git, repo, oldTag, null);
+    if (current) await repos.deleteRelease({...repo, release_id: current.id});
+    if (oldTag && ancestor(commit(oldTag), candidate)) await setTag(git, repo, oldTag, null);
     return;
   }
 

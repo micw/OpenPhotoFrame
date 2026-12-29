@@ -73,7 +73,7 @@ function remote() {
   const api = {rest: {repos, git: refs}, paginate: async list => list()};
   const run = (sha, prefix, dev = true) => publish(api,
     {sha, ref: dev ? 'refs/heads/master' : 'refs/tags/v1', repo: {}}, prefix, files(prefix, dev));
-  return {state, repos, run};
+  return {state, repos, refs, run};
 }
 
 function expectBuild(state, sha, prefix) {
@@ -117,6 +117,30 @@ test('published stable retires older dev and prevents resurrection, but keeps ne
   await run(c, 'C');
   await run(b, 'stable', false);
   expectBuild(state, c, 'C');
+});
+
+test('retry stable cleanup after interrupted tag deletion without removing a newer tag', async () => {
+  const {state, refs, run} = remote();
+  await run(a, 'A');
+  const remove = refs.deleteRef;
+  refs.deleteRef = () => { throw new Error('interrupted'); };
+  await assert.rejects(run(b, 'stable', false), /interrupted/);
+  assert.equal(state.release, null);
+  assert.equal(state.tag, a);
+  refs.deleteRef = remove;
+  await run(b, 'stable', false);
+  assert.equal(state.tag, null);
+  state.tag = c;
+  await run(b, 'stable', false);
+  assert.equal(state.tag, c);
+});
+
+test('a manually published non-v stable tag also prevents resurrection', async () => {
+  const {state, run} = remote();
+  git('tag', 'manual', b);
+  state.stable.push({tag_name: 'manual', draft: false, prerelease: false});
+  await run(a, 'A');
+  assert.equal(state.release, null);
 });
 
 test('failure during upload or metadata update preserves the last good release', async () => {
