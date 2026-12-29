@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/metadata_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
+import 'package:open_photo_frame/domain/models/update_channel.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
 import 'package:open_photo_frame/infrastructure/repositories/hybrid_photo_repository.dart';
 
@@ -73,6 +74,8 @@ class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
   @override
   set keepAliveEnabled(bool value) {}
 
+  @override
+  UpdateChannel autoUpdateChannel = UpdateChannel.stable;
   @override
   bool get autoUpdateEnabled => false;
   @override

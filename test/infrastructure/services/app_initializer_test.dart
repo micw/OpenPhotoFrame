@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
+import 'package:open_photo_frame/domain/models/update_channel.dart';
 import 'package:open_photo_frame/infrastructure/services/android_runtime_settings_sync.dart';
 import 'package:open_photo_frame/infrastructure/services/app_initializer.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
@@ -73,6 +74,8 @@ class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
   @override
   bool keepAliveEnabled;
 
+  @override
+  UpdateChannel autoUpdateChannel = UpdateChannel.stable;
   @override
   bool get autoUpdateEnabled => false;
   @override

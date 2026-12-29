@@ -5,6 +5,7 @@ import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../domain/interfaces/config_provider.dart';
 import '../../domain/models/slide_background.dart';
+import '../../domain/models/update_channel.dart';
 
 enum ConfigLoadState {
   clean,
@@ -317,6 +318,17 @@ class JsonConfigService extends ConfigProvider {
   }
 
   // Auto-update settings
+  @override
+  UpdateChannel get autoUpdateChannel =>
+      _config['auto_update_channel'] == UpdateChannel.development.name
+          ? UpdateChannel.development
+          : UpdateChannel.stable;
+
+  @override
+  set autoUpdateChannel(UpdateChannel value) {
+    _config['auto_update_channel'] = value.name;
+  }
+
   @override
   bool get autoUpdateEnabled => _config['auto_update_enabled'] ?? false;
 

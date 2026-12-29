@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/slide_background.dart';
+import '../models/update_channel.dart';
 
 abstract class ConfigProvider extends ChangeNotifier {
   Future<void> load();
@@ -40,6 +41,9 @@ abstract class ConfigProvider extends ChangeNotifier {
   set keepAliveEnabled(bool value);
 
   // Auto-update settings (GitHub releases; opt-in, not for Play Store)
+  UpdateChannel get autoUpdateChannel;
+  set autoUpdateChannel(UpdateChannel value);
+
   bool get autoUpdateEnabled; // Periodically check GitHub for new releases
   set autoUpdateEnabled(bool value);
 
