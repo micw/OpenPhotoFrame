@@ -33,11 +33,9 @@ class HybridPhotoRepository implements PhotoRepository {
   final String Function() _sourceKey;
   final _photosController = StreamController<void>.broadcast();
   Map<String, PhotoEntry> _photos = {};
-  final _changedPaths = <String>{};
   int _generation = 0;
   int _scanId = 0;
   StreamSubscription<FileSystemEvent>? _dirWatcher;
-  Timer? _watchRefresh;
   void Function(dynamic)? _mediaStoreListener;
 
   HybridPhotoRepository({
@@ -68,13 +66,14 @@ class HybridPhotoRepository implements PhotoRepository {
     final generation = ++_generation;
     ++_scanId;
     _photos = {};
-    _changedPaths.clear();
+    // Never leave the previous source visible while the next one is empty,
+    // slow or inaccessible. This also invalidates pending slide preloads.
+    if (!_photosController.isClosed) _photosController.add(null);
     await _cleanup();
     if (generation == _generation) await refresh();
   }
 
   Future<void> _cleanup() async {
-    _watchRefresh?.cancel();
     final watcher = _dirWatcher;
     _dirWatcher = null;
     final listener = _mediaStoreListener;
@@ -83,14 +82,11 @@ class HybridPhotoRepository implements PhotoRepository {
     await watcher?.cancel();
   }
 
-  /// Absolute paths of known replacements invalidate even same-size, same-time
-  /// entries. Keep them pending if a watcher supersedes this scan.
-  Future<void> refresh({Set<String> changedPaths = const {}}) async {
+  Future<void> refresh() async {
     if (_photosController.isClosed) return;
     final generation = _generation;
     final source = _sourceKey();
     final scanId = ++_scanId;
-    _changedPaths.addAll(changedPaths);
     bool active() => generation == _generation && source == _sourceKey();
     bool current() => scanId == _scanId && active();
 
@@ -124,7 +120,6 @@ class HybridPhotoRepository implements PhotoRepository {
       } catch (e) {
         _log.warning('Could not record photo observations', e);
       }
-      _changedPaths.clear();
       _photos = next;
       _photosController.add(null);
     } catch (e) {
@@ -135,8 +130,7 @@ class HybridPhotoRepository implements PhotoRepository {
   PhotoEntry? _unchanged(String key, File file, DateTime date, int size) {
     final cached = _photos[key];
     if (cached == null || cached.file.path != file.path ||
-        cached.date != date || cached.sizeBytes != size ||
-        _changedPaths.contains(file.path)) {
+        cached.date != date || cached.sizeBytes != size) {
       return null;
     }
     return cached;
@@ -169,12 +163,7 @@ class HybridPhotoRepository implements PhotoRepository {
 
         if (shouldScan && active()) {
           _log.info("File change detected: ${event.type} ${event.path}");
-          // A single write can send several events (including the parent
-          // directory creation). Avoid a full scan for each of them.
-          _watchRefresh?.cancel();
-          _watchRefresh = Timer(const Duration(milliseconds: 100), () {
-            if (active()) unawaited(refresh());
-          });
+          unawaited(refresh());
         }
       }, onError: (Object error) {
         _log.warning('File watching failed', error);

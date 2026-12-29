@@ -63,6 +63,10 @@ void main() async {
   await support.create(recursive: true);
   try {
     await StorageMigration(storage, stateDirectory: support).run();
+  } on StorageMigrationDecisionException {
+    // Without a durable upgrade decision even changing settings is unsafe.
+    storage.dispose();
+    rethrow;
   } catch (error, stack) {
     // Keep playback available, but never clean up a partially moved library.
     Logger('StorageMigration').severe(

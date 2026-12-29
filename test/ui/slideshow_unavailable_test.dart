@@ -372,6 +372,26 @@ void main() {
   });
 
   testWidgets(
+    'empty replacement source invalidates the visible and pending slides',
+    (tester) async {
+      await _cache(a);
+      final pending = Completer<void>();
+      await _cache(b, pending: pending.future);
+      await start(tester);
+      await tester.tapAt(const Offset(750, 300));
+      await tester.pump();
+      expect((b.file as _File).attempts, 1);
+      repository.photos.clear();
+      repository.changes.add(null);
+      await tester.pump();
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(PhotoSlide), findsNothing);
+      expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'sync invalidates a delayed preload while current slide survives',
     (tester) async {
       await _cache(a);

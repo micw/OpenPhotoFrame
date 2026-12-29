@@ -350,39 +350,19 @@ void main() {
       },
     );
 
-    test(
-      'refresh invalidates only known replacements with equal stats',
-      () async {
-        final file = await File('${tempDir.path}/a.jpg').writeAsString('old');
-        await file.setLastModified(now);
-        await File('${tempDir.path}/b.jpg').writeAsString('other');
-        await repository.initialize();
-        final before = repository.photos;
-        before.first.setExifMetadata(captureDate: now);
-        await file.writeAsString('new');
-        await file.setLastModified(before.first.date);
-        await repository.refresh();
-        expect(repository.photos.first, same(before.first));
-        await repository.refresh(changedPaths: {file.absolute.path});
-        expect(repository.photos.first, isNot(same(before.first)));
-        expect(repository.photos.first.exifLoaded, isFalse);
-        expect(repository.photos.last, same(before.last));
-      },
-    );
-
-    test('a superseding scan retains pending invalidations', () async {
-      final file = await File('${tempDir.path}/a.jpg').writeAsString('old');
+    test('source change clears old entries before an empty scan finishes', () async {
+      await File('${tempDir.path}/a.jpg').writeAsString('old');
       await repository.initialize();
-      final original = repository.photos.single;
+      final empty = await Directory('${tempDir.path}/next').create();
       final pending = storageProvider.pending = Completer<Directory>();
-      final stale = repository.refresh(changedPaths: {file.absolute.path});
-      storageProvider.pending = null;
-      await repository.refresh();
-      final replacement = repository.photos.single;
-      expect(replacement, isNot(same(original)));
-      pending.complete(tempDir);
-      await stale;
-      expect(repository.photos.single, same(replacement));
+      final cleared = repository.onPhotosChanged.first;
+      source = 'other';
+      final switched = repository.reinitialize();
+      await cleared;
+      expect(repository.photos, isEmpty);
+      pending.complete(empty);
+      await switched;
+      expect(repository.photos, isEmpty);
     });
 
     test('a recording failure does not hide local photos', () async {

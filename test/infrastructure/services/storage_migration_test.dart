@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -213,12 +214,96 @@ void main() {
     );
   }
 
+  test('failure to publish the first decision is startup-critical', () async {
+    select(share);
+    final file = await put(manual, 'old.jpg');
+    await Directory(
+      '${state.path}/storage-migration-v1.tmp',
+    ).create(recursive: true);
+    await expectLater(
+      migrate(),
+      throwsA(isA<StorageMigrationDecisionException>()),
+    );
+    expect(storage.isReadOnly, isTrue);
+    expect(await file.exists(), isTrue);
+    expect(await (await storage.getWebDavRoot()).exists(), isFalse);
+  });
+
+  test(
+    'snapshot failure still binds the original account before a settings change',
+    () async {
+      select(share);
+      final firstKey = storage.sourceKey;
+      final unavailable = await put(temp, 'unavailable');
+      manual = Directory(unavailable.path);
+      storage.dispose();
+      storage = LocalStorageProvider(
+        configProvider: config,
+        manualDirectory: manual,
+      );
+      await expectLater(migrate(), throwsA(isA<FileSystemException>()));
+      expect(storage.isReadOnly, isTrue);
+      await unavailable.rename('${temp.path}/blocker');
+      final old = await put(manual, 'old.jpg');
+      storage.dispose();
+      select(login);
+      storage = LocalStorageProvider(
+        configProvider: config,
+        manualDirectory: manual,
+      );
+      await migrate();
+      expect(await old.exists(), isFalse);
+      final first = await storage.getWebDavDirectory(firstKey);
+      expect(await photo(first, 'old.jpg').readAsString(), 'old.jpg');
+      expect(
+        await (await storage.getWebDavDirectory(storage.sourceKey)).exists(),
+        isFalse,
+      );
+    },
+  );
+
+  test('missing or replaced pending files are not newly adopted', () async {
+    select(share);
+    final target = await storage.getPhotoDirectory();
+    final blocker = await put(target, 'a');
+    await put(manual, 'a/first.jpg');
+    final missing = await put(manual, 'b.jpg');
+    await put(manual, 'c.jpg');
+    await expectLater(migrate(), throwsA(isA<FileSystemException>()));
+    await blocker.rename('${target.path}/blocker');
+    await missing.rename('${manual.path}/renamed.jpg');
+    final replacement = await put(manual, 'c.jpg', 'new manual photo');
+    await migrate();
+    expect(await photo(target, 'a/first.jpg').exists(), isTrue);
+    expect(await photo(manual, 'renamed.jpg').exists(), isTrue);
+    expect(await replacement.readAsString(), 'new manual photo');
+    expect(await photo(target, 'b.jpg').exists(), isFalse);
+    expect(await photo(target, 'c.jpg').exists(), isFalse);
+  });
+
+  test('validate the full plan before moving a single photo', () async {
+    select(share);
+    final target = await storage.getPhotoDirectory();
+    final blocker = await put(target, 'a');
+    final first = await put(manual, 'a/first.jpg');
+    await put(manual, 'b.jpg');
+    await expectLater(migrate(), throwsA(isA<FileSystemException>()));
+    await blocker.rename('${target.path}/blocker');
+    final marker = state.listSync().whereType<File>().single;
+    final plan = jsonDecode(await marker.readAsString());
+    plan['photos']['b.jpg']['to'] = '../other.jpg';
+    await marker.writeAsString(jsonEncode(plan));
+    await expectLater(migrate(), throwsFormatException);
+    expect(await first.exists(), isTrue);
+  });
+
   test(
     'failure after conflict preserves files; restart resumes only the original plan',
     () async {
       select(share);
       final original = await storage.getPhotoDirectory();
-      await put(manual, 'a.jpg', 'incoming');
+      final incoming = await put(manual, 'a.jpg', 'incoming');
+      await incoming.setLastModified(DateTime.utc(2025));
       await put(manual, 'z/b.jpg');
       await put(original, 'a.jpg', 'existing');
       await put(original, 'a (migrated 1).jpg', 'another');
@@ -232,6 +317,15 @@ void main() {
       expect(await marker.readAsString(), isNot(contains('SecretShare')));
       await blocker.rename('${original.path}/old-z');
       await put(manual, 'later.jpg');
+      final replacement = await put(manual, 'a.jpg', 'new shot');
+      final moved = photo(original, 'a (migrated 2).jpg');
+      await replacement.setLastModified(await moved.lastModified());
+      // A receipt, not a search for the first available suffix, identifies
+      // the completed move even if a conflicting name has since disappeared.
+      await photo(
+        original,
+        'a (migrated 1).jpg',
+      ).rename('${original.path}/kept.jpg');
       storage.dispose();
       select(login);
       storage = LocalStorageProvider(
@@ -241,10 +335,9 @@ void main() {
       await migrate();
       await migrate();
       expect(await photo(original, 'a.jpg').readAsString(), 'existing');
-      expect(
-        await photo(original, 'a (migrated 1).jpg').readAsString(),
-        'another',
-      );
+      expect(await replacement.readAsString(), 'new shot');
+      expect(await photo(original, 'a (migrated 1).jpg').exists(), isFalse);
+      expect(await photo(original, 'kept.jpg').readAsString(), 'another');
       expect(
         await photo(original, 'a (migrated 2).jpg').readAsString(),
         'incoming',

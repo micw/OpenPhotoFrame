@@ -5,6 +5,18 @@ import 'package:path_provider/path_provider.dart';
 
 import 'local_storage_provider.dart';
 
+/// Until the first-launch decision is durable, allowing settings changes could
+/// bind the old collection to a different account on the next launch.
+class StorageMigrationDecisionException implements Exception {
+  const StorageMigrationDecisionException(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() =>
+      'Could not persist the storage migration decision: $cause';
+}
+
 /// One-time decision, independent of both the photo catalog and sync settings.
 /// Run after loading config, before starting watchers or sync. Errors propagate:
 /// the next startup must retry rather than sync against a partial collection.
@@ -27,8 +39,10 @@ class StorageMigration {
     }
   }
 
-  Future<void> _migrate() async {
-    final initialKey = _storage.hasWebDavTarget ? _storage.sourceKey : null;
+  // Bind both roots before inspecting the manual directory. Even listing it
+  // may fail, and the next startup may have a different account selected.
+  Future<File> _decision() async {
+    final key = _storage.hasWebDavTarget ? _storage.sourceKey : null;
     final state = _stateDirectory ?? await getApplicationSupportDirectory();
     if (!state.isAbsolute) {
       throw StateError('Expected absolute state directory');
@@ -37,31 +51,57 @@ class StorageMigration {
     final marker = File('${state.path}/storage-migration-v1');
     final type = await FileSystemEntity.type(marker.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) {
-      if (initialKey == null) return _write(marker, _done);
-      // Freeze the collection and account before the first move. Even a
-      // settings change or new manual photos during recovery can't retarget it.
-      final manual = await _storage.getManualDirectory();
-      final files = await _snapshot(manual);
-      if (files.isEmpty) return _write(marker, _done);
-      await _write(marker, jsonEncode({'source': initialKey, 'photos': files}));
+      final decision = key == null
+          ? _done
+          : jsonEncode({
+              'source': key,
+              'manual': (await _storage.getManualDirectory()).path,
+            });
+      await _write(marker, decision);
     } else if (type != FileSystemEntityType.file) {
       throw FileSystemException(
         'Invalid storage migration marker',
         marker.path,
       );
     }
+    return marker;
+  }
 
+  Future<void> _migrate() async {
+    final File marker;
+    try {
+      marker = await _decision();
+    } catch (error) {
+      throw StorageMigrationDecisionException(error);
+    }
     final saved = await marker.readAsString();
     if (saved == _done) return;
-    final plan = jsonDecode(saved) as Map<String, dynamic>;
-    final target = await _storage.getWebDavDirectory(
-      plan['source'] as String,
-      create: true,
-    );
+    final plan = jsonDecode(saved);
+    if (plan is! Map<String, dynamic> ||
+        plan['source'] is! String ||
+        plan['manual'] is! String ||
+        plan.length != (plan.containsKey('photos') ? 3 : 2)) {
+      throw const FormatException('Invalid storage migration plan');
+    }
+    final key = plan['source'] as String;
     final manual = await _storage.getManualDirectory();
+    if (manual.path != plan['manual']) {
+      throw StateError('Migration source directory changed');
+    }
+    if (!plan.containsKey('photos')) {
+      final target = await _storage.getWebDavDirectory(key);
+      final photos = await _snapshot(manual, target);
+      if (photos.isEmpty) return _write(marker, _done);
+      // One atomic plan, not a rewrite for every move. Each exact destination
+      // then serves as the durable receipt for its own same-volume rename.
+      plan['photos'] = photos;
+      await _write(marker, jsonEncode(plan));
+    }
+    final moves = _validateMoves(plan['photos']);
+    final target = await _storage.getWebDavDirectory(key, create: true);
     await _requireDirectory(manual);
-    for (final name in (plan['photos'] as List).cast<String>()) {
-      await _move(manual, target, name);
+    for (final move in moves) {
+      await _move(manual, target, move);
     }
     await _write(marker, _done);
   }
@@ -79,10 +119,13 @@ class StorageMigration {
     await temp.rename(marker.path);
   }
 
-  Future<List<String>> _snapshot(Directory manual) async {
+  Future<Map<String, dynamic>> _snapshot(
+    Directory manual,
+    Directory target,
+  ) async {
     if (await FileSystemEntity.type(manual.path, followLinks: false) ==
         FileSystemEntityType.notFound) {
-      return [];
+      return {};
     }
     await _requireDirectory(manual);
     final files = <String>[];
@@ -97,7 +140,81 @@ class StorageMigration {
         files.add(entry.path.substring(offset));
       }
     }
-    return files..sort();
+    // Reserve all original names up front: an alternative generated for one
+    // collision may itself be the name of a different legacy photo.
+    final reserved = files.map((name) => name.toLowerCase()).toSet();
+    final photos = <String, dynamic>{};
+    for (final relative in files..sort()) {
+      final stat = await File('${manual.path}/$relative').stat();
+      if (stat.type != FileSystemEntityType.file) {
+        throw FileSystemException('Photo changed during snapshot', relative);
+      }
+      final dot = relative.lastIndexOf('.');
+      var destination = relative;
+      var suffix = 1;
+      while (FileSystemEntity.typeSync(
+                '${target.path}/$destination',
+                followLinks: false,
+              ) !=
+              FileSystemEntityType.notFound ||
+          (destination != relative &&
+              reserved.contains(destination.toLowerCase()))) {
+        destination =
+            '${relative.substring(0, dot)} (migrated ${suffix++})${relative.substring(dot)}';
+      }
+      reserved.add(destination.toLowerCase());
+      photos[relative] = {
+        'to': destination.split(Platform.pathSeparator).last,
+        'size': stat.size,
+        'modified': stat.modified.microsecondsSinceEpoch,
+      };
+    }
+    return photos;
+  }
+
+  List<_Move> _validateMoves(Object? photos) {
+    const invalid = FormatException('Invalid storage migration moves');
+    if (photos is! Map<String, dynamic> || photos.isEmpty) throw invalid;
+    final moves = <_Move>[];
+    final destinations = <String>{};
+    for (final entry in photos.entries) {
+      final parts = entry.key.split(Platform.pathSeparator);
+      final value = entry.value;
+      if (value is! Map<String, dynamic> ||
+          value.length != 3 ||
+          value['to'] is! String ||
+          value['size'] is! int ||
+          value['modified'] is! int) {
+        throw invalid;
+      }
+      final to = value['to'] as String;
+      if (!_photo.hasMatch(entry.key) ||
+          !_photo.hasMatch(to) ||
+          to.contains(Platform.pathSeparator) ||
+          [...parts, to].any(
+            (part) =>
+                part.isEmpty ||
+                part == '.' ||
+                part == '..' ||
+                part.contains('\x00') ||
+                (Platform.isWindows &&
+                    (part.contains('/') || part.contains(':'))),
+          )) {
+        throw invalid;
+      }
+      final from = parts.removeLast();
+      if (!destinations.add([...parts, to].join(Platform.pathSeparator))) {
+        throw invalid;
+      }
+      moves.add((
+        parents: parts,
+        from: from,
+        to: to,
+        size: value['size'] as int,
+        modified: value['modified'] as int,
+      ));
+    }
+    return moves;
   }
 
   Future<void> _requireDirectory(Directory directory) async {
@@ -110,48 +227,54 @@ class StorageMigration {
     }
   }
 
-  Future<void> _move(
-    Directory manual,
-    Directory target,
-    String relative,
-  ) async {
-    final parts = relative.split(Platform.pathSeparator);
-    if (!_photo.hasMatch(relative) ||
-        parts.any(
-          (part) =>
-              part.isEmpty ||
-              part == '.' ||
-              part == '..' ||
-              (Platform.isWindows &&
-                  (part.contains('/') || part.contains(':'))),
-        )) {
-      throw const FormatException('Invalid migration path');
-    }
-    final name = parts.removeLast();
-    for (final part in parts) {
-      manual = Directory('${manual.path}/$part');
-      await _requireDirectory(manual);
+  Future<void> _move(Directory manual, Directory target, _Move move) async {
+    for (final part in move.parents) {
       target = Directory('${target.path}/$part');
       if (!await target.exists()) await target.create();
       await _requireDirectory(target);
     }
-    final file = File('${manual.path}/$name');
+    final destination = '${target.path}/${move.to}';
+    // Never re-adopt a new manual photo under a previously moved name, even
+    // if it has exactly the same bytes and file timestamps as its predecessor.
+    final receipt = await FileSystemEntity.type(
+      destination,
+      followLinks: false,
+    );
+    if (receipt == FileSystemEntityType.file) return;
+    if (receipt != FileSystemEntityType.notFound) {
+      throw FileSystemException(
+        'Unexpected migration destination',
+        destination,
+      );
+    }
+    for (final part in move.parents) {
+      manual = Directory('${manual.path}/$part');
+      await _requireDirectory(manual);
+    }
+    final file = File('${manual.path}/${move.from}');
     final type = await FileSystemEntity.type(file.path, followLinks: false);
-    if (type == FileSystemEntityType.notFound) return; // already moved
+    if (type == FileSystemEntityType.notFound) return;
     if (type != FileSystemEntityType.file) {
       throw FileSystemException('Expected a regular photo file', file.path);
     }
-
-    // Both roots are siblings. Rename once, never copy/delete or replace an
-    // existing entry (even a broken symlink or an identical-looking file).
-    final dot = name.lastIndexOf('.');
-    var path = '${target.path}/$name';
-    var suffix = 1;
-    while (FileSystemEntity.typeSync(path, followLinks: false) !=
-        FileSystemEntityType.notFound) {
-      path =
-          '${target.path}/${name.substring(0, dot)} (migrated ${suffix++})${name.substring(dot)}';
+    final stat = await file.stat();
+    // A pending path may have been replaced before its first move. Leave
+    // anything that no longer matches the original snapshot in manual storage.
+    if (stat.size != move.size ||
+        stat.modified.microsecondsSinceEpoch != move.modified) {
+      return;
     }
-    file.renameSync(path);
+    if (FileSystemEntity.typeSync(destination, followLinks: false) ==
+        FileSystemEntityType.notFound) {
+      file.renameSync(destination);
+    }
   }
 }
+
+typedef _Move = ({
+  List<String> parents,
+  String from,
+  String to,
+  int size,
+  int modified,
+});
