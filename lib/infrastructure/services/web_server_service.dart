@@ -151,7 +151,16 @@ class WebServerService {
     } else if (method == 'POST' && path == '/api/sync') {
       await _handleTriggerSync(request);
     } else if (method == 'POST' && path == '/api/update/check') {
-      await _handleUpdateCheck(request);
+      _sendUpdateResult(request, await _updateService.checkForUpdateFromWeb());
+    } else if (method == 'POST' && path == '/api/update/install') {
+      await _handleUpdateInstall(request);
+    } else if (method == 'GET' && path == '/api/update') {
+      _sendJson(request, {
+        'installed_version': await _installedVersion(),
+        'installing': _updateService.isInstalling,
+        'progress': _updateService.downloadProgress,
+        'failed': _updateService.installFailed,
+      });
     } else if (method == 'POST' && path == '/api/photos') {
       await _handleUploadPhoto(request);
     } else if (method == 'GET' && path == '/api/log') {
@@ -366,13 +375,17 @@ class WebServerService {
     _sendJson(request, {..._saveResponse(result), 'sync': _requestSync()});
   }
 
-  Future<void> _serveSettings(HttpRequest request) async {
-    var version = '';
+  Future<String> _installedVersion() async {
     try {
-      version = (await PackageInfo.fromPlatform()).version.trim();
+      return (await PackageInfo.fromPlatform()).version.trim();
     } catch (error) {
       _log.warning('Could not read the installed version', error);
+      return '';
     }
+  }
+
+  Future<void> _serveSettings(HttpRequest request) async {
+    final version = await _installedVersion();
     final suffix = version.isEmpty ? '' : ' ${const HtmlEscape().convert(version)}';
     final template = await _assets.loadString('assets/settings/index.html');
     _sendPage(
@@ -426,13 +439,29 @@ class WebServerService {
         'step="${range.step / perSecond}"';
   }
 
-  Future<void> _handleUpdateCheck(HttpRequest request) async {
-    final result = await _updateService.checkForUpdateFromWeb();
-    _sendJson(request, {
-      'status': result.status.name,
-      if (result.update case final update?) 'version': update.version,
-    });
+  /// The body names the version that the user saw. The frame looks up the
+  /// download itself, so a request cannot choose what gets installed.
+  Future<void> _handleUpdateInstall(HttpRequest request) async {
+    Object? body;
+    try {
+      body = jsonDecode(await utf8.decodeStream(request));
+    } on FormatException {
+      body = null;
+    }
+    final version = body is Map ? body['version'] : null;
+    if (version is! String || version.isEmpty) {
+      _sendError(request, 400, 'Missing version');
+      return;
+    }
+    _sendUpdateResult(request, await _updateService.installFromWeb(version));
   }
+
+  void _sendUpdateResult(HttpRequest request, UpdateCheckResult result) =>
+      _sendJson(request, {
+        'status': result.status.name,
+        if (result.update case final update?) 'version': update.version,
+        if (result.needsConfirmation) 'needs_confirmation': true,
+      });
 
   Future<void> _handleUploadPhoto(HttpRequest request) async {
     final filename = request.uri.queryParameters['filename'] ?? '';

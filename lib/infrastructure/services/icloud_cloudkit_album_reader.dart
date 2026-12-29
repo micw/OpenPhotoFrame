@@ -21,6 +21,9 @@ class ICloudCloudKitAlbumReader {
   static const _queryName =
       'CPLAssetAndMasterByAssetDateWithoutHiddenOrDeleted';
   static const _pageLimit = 100;
+
+  /// Apple makes no Medium JPEG of photos with this many pixels or fewer.
+  static const _maxPixelsWithoutMedium = 2048 * 1536;
   static const cachePrefix = 'icloud-ck-';
   static final cacheKeyPattern = RegExp('^$cachePrefix[a-f0-9]{64}\$');
   static final _partitionHost = RegExp(
@@ -128,7 +131,10 @@ class ICloudCloudKitAlbumReader {
 
       final identity = jsonEncode([partition.host, owner, zoneName, entry.key]);
       final key = '$cachePrefix${sha256.convert(utf8.encode(identity))}';
-      photos[key] = _mediumJpeg(asset) ?? _mediumJpeg(master);
+      photos[key] =
+          _jpeg(asset, 'resJPEGMed') ??
+          _jpeg(master, 'resJPEGMed') ??
+          _smallPhoto(asset, master);
     }
     return photos;
   }
@@ -227,9 +233,29 @@ class ICloudCloudKitAlbumReader {
         type == 'public.mpeg-4';
   }
 
-  static AlbumDownload? _mediumJpeg(Map fields) {
-    if (_field(fields, 'resJPEGMedFileType') != 'public.jpeg') return null;
-    final resource = _field(fields, 'resJPEGMedRes');
+  /// The full photo if it is a JPEG, or else its thumbnail. Returns null for
+  /// larger photos: their Medium JPEG should exist, and a cached copy of it is
+  /// better than a thumbnail.
+  static AlbumDownload? _smallPhoto(Map asset, Map master) {
+    // The edited version is on the asset. The master has the photo before edits.
+    final edited = _field(asset, 'adjustmentType') != null;
+    final fields = edited ? asset : master;
+    final full = edited ? 'resJPEGFull' : 'resOriginal';
+    final width = _field(fields, '${full}Width');
+    final height = _field(fields, '${full}Height');
+    if (width is! num ||
+        height is! num ||
+        width <= 0 ||
+        height <= 0 ||
+        width * height > _maxPixelsWithoutMedium) {
+      return null;
+    }
+    return _jpeg(fields, full) ?? _jpeg(fields, 'resJPEGThumb');
+  }
+
+  static AlbumDownload? _jpeg(Map fields, String name) {
+    if (_field(fields, '${name}FileType') != 'public.jpeg') return null;
+    final resource = _field(fields, '${name}Res');
     if (resource is! Map) return null;
     final checksum = resource['fileChecksum'];
     final url = resource['downloadURL'];

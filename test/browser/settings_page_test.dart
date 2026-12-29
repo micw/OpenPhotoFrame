@@ -16,6 +16,7 @@ import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
 import 'package:open_photo_frame/infrastructure/services/settings_service.dart';
 import 'package:open_photo_frame/infrastructure/services/update_service.dart';
 import 'package:open_photo_frame/infrastructure/services/web_server_service.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 final _chromePath = [
   Platform.environment['CHROME_PATH'],
@@ -40,6 +41,7 @@ void main() {
   late int syncs;
   late bool failWrites;
   late Set<SettingPermission> granted;
+  late _Updater updater;
 
   setUpAll(() async => chrome = await _Chrome.start(_chromePath!));
   tearDownAll(() => chrome.stop());
@@ -54,6 +56,8 @@ void main() {
     syncs = 0;
     failWrites = false;
     granted = {...SettingPermission.values};
+    updater = _Updater(config);
+    _setInstalledVersion('1.0.0');
     final photos = PhotoService(
       syncProviderFactory: () => _Sync(() => syncs++),
       playlistStrategy: _Unused(),
@@ -65,7 +69,7 @@ void main() {
       configProvider: config,
       photoService: photos,
       storageProvider: _Unused(),
-      updateService: UpdateService(configProvider: config, isAndroid: false),
+      updateService: updater,
       settingsService: SettingsService(
         config: config,
         store: _Store(config, () => failWrites),
@@ -275,6 +279,58 @@ void main() {
     expect(syncs, 1);
   });
 
+  Future<void> updateText(String text) => page.until(
+    "document.getElementById('update-status').textContent.includes('$text')",
+  );
+  Future<Object?> installButton() => page.run(
+    "installButton.offsetParent===null||installButton.disabled"
+    "?null:installButton.textContent",
+  );
+
+  test('installs an update and shows its progress', () async {
+    await open();
+    expect(await installButton(), isNull);
+    await page.run('checkButton.click()');
+    await updateText('Version 1.0.1 is available.');
+    expect(await installButton(), 'Install 1.0.1');
+
+    updater.progress = 0.42;
+    await page.run('installButton.click()');
+    await updateText('Downloading… 42%');
+    expect(await installButton(), isNull);
+    expect(updater.installs, ['1.0.1']);
+
+    updater
+      ..isInstalling = false
+      ..installFailed = true;
+    await updateText('Could not install version 1.0.1. Try again.');
+    expect(await installButton(), 'Install 1.0.1');
+
+    await page.run('installButton.click()');
+    await updateText('Downloading');
+    final port = server.boundPort!;
+    await server.stop();
+    await updateText('Waiting for the frame to restart');
+    _setInstalledVersion('1.0.1');
+    await server.start(address: InternetAddress.loopbackIPv4, listenPort: port);
+    await updateText('Version 1.0.1 is installed. Reload this page.');
+    expect(await installButton(), isNull);
+    expect(updater.installs, ['1.0.1', '1.0.1']);
+    expect(page.errors, isEmpty);
+  });
+
+  test('asks for confirmation on frames that need it', () async {
+    updater.needsConfirmation = true;
+    await open();
+    await page.run('checkButton.click()');
+    await updateText('is available');
+    await page.run('installButton.click()');
+    await updateText('Downloading');
+    updater.isInstalling = false;
+    await updateText('Confirm the install on the frame.');
+    expect(await installButton(), 'Install 1.0.1'); // in case they decline
+  });
+
   test('has a control for every setting that a browser may see', () async {
     await open();
     await type('web-ui-password', 'x'); // sent only when typed
@@ -298,6 +354,55 @@ class _Store implements SettingsStore {
         if (fail()) throw const FileSystemException('disk full');
         return changes;
       });
+}
+
+void _setInstalledVersion(String version) => PackageInfo.setMockInitialValues(
+  appName: 'Open Photo Frame',
+  packageName: 'test.openphotoframe',
+  version: version,
+  buildNumber: '1',
+  buildSignature: '',
+);
+
+/// Offers version 1.0.1. The test decides how its install goes.
+class _Updater extends UpdateService {
+  _Updater(JsonConfigService config) : super(configProvider: config);
+
+  static const _update = UpdateInfo(
+    version: '1.0.1',
+    tag: 'v1.0.1',
+    downloadUrl: '',
+    assetName: '',
+  );
+
+  final installs = <String>[];
+  bool needsConfirmation = false;
+  double progress = 0;
+
+  @override
+  bool isInstalling = false;
+
+  @override
+  bool installFailed = false;
+
+  @override
+  double? get downloadProgress => isInstalling ? progress : null;
+
+  @override
+  Future<UpdateCheckResult> checkForUpdateFromWeb() async =>
+      const UpdateCheckResult(UpdateCheckStatus.available, update: _update);
+
+  @override
+  Future<UpdateCheckResult> installFromWeb(String version) async {
+    installs.add(version);
+    isInstalling = true;
+    installFailed = false;
+    return UpdateCheckResult(
+      UpdateCheckStatus.installing,
+      update: _update,
+      needsConfirmation: needsConfirmation,
+    );
+  }
 }
 
 class _Sync implements SyncProvider {

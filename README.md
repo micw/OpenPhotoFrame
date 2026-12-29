@@ -52,6 +52,8 @@ When enabled, the app checks the latest GitHub release roughly every 8 hours:
 - **Default:** when a newer version is found you get a prompt to *Skip* or *Download & install*. Android then shows its install confirmation (you may need to allow "Install unknown apps" once).
 - **Silent:** if the app is the device's **Device Owner**, updates download and install silently in the background with no prompt — ideal for a wall-mounted frame you never touch.
 
+You can also update from the web settings page: press **Check for updates**, then **Install**. This works with automatic updates turned off. Frames that are Device Owner, or have root through `/system/xbin/su`, install without a prompt. On other frames, confirm the install on the frame.
+
 ### Silent updates via Device Owner
 
 Device Owner is Android's device-management mode. It is what lets the app install updates without any confirmation dialog. It can only be set on a device with **no accounts** (e.g. right after a factory reset), via ADB:

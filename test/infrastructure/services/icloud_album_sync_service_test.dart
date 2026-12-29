@@ -186,6 +186,77 @@ void main() {
     expect(await photos(), hasLength(1));
   });
 
+  test('small photos without a Medium JPEG use the original', () async {
+    Map<String, Object?> sized(
+      Map<String, Object?> record,
+      String resource,
+      int width,
+      int height, {
+      String type = 'public.jpeg',
+      bool edited = false,
+    }) {
+      final name = record['recordName'];
+      Map<String, Object?> file(String kind) => _field({
+        'downloadURL':
+            'https://cvws-h2.icloud-content.com/$name-$kind/'
+            r'${f}',
+        'fileChecksum': '$name-$kind',
+      });
+      (record['fields'] as Map<String, Object?>).addAll({
+        if (edited) 'adjustmentType': _field('com.apple.photo'),
+        '${resource}Res': file('full'),
+        '${resource}FileType': _field(type),
+        '${resource}Width': _field(width),
+        '${resource}Height': _field(height),
+        'resJPEGThumbRes': file('thumb'),
+        'resJPEGThumbFileType': _field('public.jpeg'),
+      });
+      return record;
+    }
+
+    apple.pages = {
+      'zone-a': [
+        _page([
+          sized(_master('jpeg'), 'resOriginal', 2048, 1536),
+          _asset('a', 'jpeg'),
+          sized(
+            _master('heic'),
+            'resOriginal',
+            640,
+            480,
+            type: 'public.heic',
+          ),
+          _asset('b', 'heic'),
+          sized(_master('has-medium', medium: 'medium'), 'resOriginal', 9, 9),
+          _asset('c', 'has-medium'),
+          // Large photos wait for their Medium JPEG.
+          sized(_master('large'), 'resOriginal', 2049, 1536),
+          _asset('d', 'large'),
+          sized(_master('before-edit'), 'resOriginal', 800, 600),
+          sized(
+            _asset('edited', 'before-edit'),
+            'resJPEGFull',
+            700,
+            600,
+            edited: true,
+          ),
+          sized(_master('before-edit-2'), 'resOriginal', 800, 600),
+          (_asset('no-edited-file', 'before-edit-2')
+            ..['fields'] = {
+              'masterRef': _field({'recordName': 'before-edit-2'}),
+              'adjustmentType': _field('com.apple.photo'),
+            }),
+        ]),
+      ],
+    };
+    await sync(_cloudKit);
+    expect(
+      apple.downloads.map((uri) => uri.pathSegments.first),
+      unorderedEquals(['jpeg-full', 'heic-thumb', 'medium', 'edited-full']),
+    );
+    expect(await photos(), hasLength(4));
+  });
+
   test('downloads only Medium JPEG, including Live Photo stills', () async {
     apple.pages = {
       'zone-a': [
