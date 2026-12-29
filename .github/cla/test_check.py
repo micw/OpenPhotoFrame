@@ -89,11 +89,9 @@ class EvidenceTest(unittest.TestCase):
     @patch('check.pages', return_value=[comment(9)])
     @patch('check.api')
     def test_only_unchanged_original_comment_counts(self, api, pages):
-        for change in ({'lastEditedAt': '2026-01-01'}, {'author': user(8)},
-                       {'body': 'withdrawn'}, {'url': 'https://example.org/other'}):
-            api.return_value = self.history(9)
-            api.return_value['data']['node'].update(change)
-            self.assertEqual(check.records({9})[0], {})
+        api.return_value = self.history(9)
+        api.return_value['data']['node']['lastEditedAt'] = '2026-01-01'
+        self.assertEqual(check.records({9})[0], {})
         api.return_value = {'data': {'node': None}}
         with self.assertRaises(ValueError):
             check.records({9})
@@ -125,7 +123,9 @@ class StatusTest(unittest.TestCase):
         self.prompt = mock('update_prompt')
         self.heads = mock('open_heads', return_value={25: 'abc'})
         mock('pull_request', return_value=request(9, [user(9)]))
+        self.original_records = check.records
         self.records = mock('records', return_value=({9: (comment(9), 'time')}, {}))
+        self.original_statement = check.original_statement
         self.verify = mock('original_statement', return_value='time')
         root = mock('ROOT')
         root.__truediv__.return_value.read_bytes.return_value = b'approved'
@@ -141,11 +141,57 @@ class StatusTest(unittest.TestCase):
         self.records.return_value = ({8: ('url', 'time')}, {})
         # Both the deletion event and a delayed earlier event must see it missing.
         for _ in range(2):
-            with self.assertRaisesRegex(ValueError, 'missing acceptance'):
-                check.check('abc', True)
+            check.check('abc', True)
         self.assertEqual(self.states(), ['pending', 'success', 'pending', 'failure',
                                          'pending', 'failure'])
         self.assertEqual(self.prompt.call_args.args[1], ['user9'])
+
+    def test_missing_consent_still_fails_read_only_cli(self):
+        self.records.return_value = ({}, {})
+        with self.assertRaisesRegex(ValueError, 'missing acceptance'):
+            check.check('abc', False)
+        self.publish.assert_not_called()
+        self.prompt.assert_not_called()
+
+    def test_unknown_author_is_not_just_missing_consent(self):
+        self.records.return_value = ({}, {})
+        with patch('check.pull_request', return_value=request(9, [None])):
+            with self.assertRaisesRegex(ValueError, 'unknown author'):
+                check.check('abc', True)
+        self.assertEqual(self.states(), ['pending', 'failure'])
+
+    def test_missing_consent_does_not_hide_write_failures(self):
+        self.records.return_value = ({}, {})
+        self.prompt.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            check.check('abc', True)
+        self.prompt.side_effect = None
+        self.publish.side_effect = [None, TimeoutError(), None]
+        with self.assertRaises(TimeoutError):
+            check.check('abc', True)
+        self.assertNotIn('success', self.states())
+
+    @patch('check.api')
+    @patch('check.pages', return_value=[comment(9)])
+    def test_conflicting_comment_metadata_fails_job(self, pages, api):
+        self.records.side_effect = self.original_records
+        self.verify.side_effect = self.original_statement
+        for change in ({'author': user(8)}, {'body': 'withdrawn'},
+                       {'url': 'https://example.org/other'}):
+            with self.subTest(change=change):
+                self.publish.reset_mock()
+                api.return_value = EvidenceTest.history(9)
+                api.return_value['data']['node'].update(change)
+                with self.assertRaisesRegex(ValueError, 'Inconsistent'):
+                    check.check('abc', True)
+                self.assertEqual(self.states(), ['pending', 'failure'])
+
+    def test_partial_acceptance_changed_during_reminder_fails_job(self):
+        self.verify.return_value = None
+        with patch('check.pull_request', return_value=request(9, [user(8)])):
+            with self.assertRaisesRegex(ValueError, 'Acceptance changed'):
+                check.check('abc', True)
+        self.assertEqual(self.states(), ['pending', 'failure'])
 
     def test_acceptance_removed_during_reminder_update(self):
         def delete_comment(*args):
