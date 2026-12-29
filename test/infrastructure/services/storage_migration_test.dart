@@ -236,6 +236,27 @@ void main() {
     expect(events, isEmpty);
   });
 
+  test('the scan waits for the initial progress view', () async {
+    select(share);
+    var ready = false;
+    await StorageMigration(
+      storage,
+      stateDirectory: state,
+      onProgress: (event) async {
+        if (event.phase == MigrationPhase.searching) {
+          // Only visible to the scan if the asynchronous callback was awaited.
+          await put(manual, 'during-startup.jpg');
+          ready = true;
+        } else {
+          expect(ready, isTrue);
+          expect(event.total, 1);
+        }
+      },
+    ).run();
+    final target = await storage.getPhotoDirectory();
+    expect(await photo(target, 'during-startup.jpg').exists(), isTrue);
+  });
+
   test('manual first launch does not show migration UI', () async {
     final events = <MigrationProgress>[];
     await StorageMigration(

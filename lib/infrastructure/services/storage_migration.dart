@@ -1,3 +1,4 @@
+import 'dart:async' show FutureOr;
 import 'dart:convert';
 import 'dart:io';
 
@@ -37,7 +38,7 @@ class StorageMigration {
   StorageMigration(this._storage, {Directory? stateDirectory, this.onProgress})
     : _stateDirectory = stateDirectory;
 
-  final void Function(MigrationProgress)? onProgress;
+  final FutureOr<void> Function(MigrationProgress)? onProgress;
 
   final LocalStorageProvider _storage;
   final Directory? _stateDirectory;
@@ -91,7 +92,7 @@ class StorageMigration {
     }
     final saved = await marker.readAsString();
     if (saved == _done) return;
-    onProgress?.call(const MigrationProgress(MigrationPhase.searching));
+    await onProgress?.call(const MigrationProgress(MigrationPhase.searching));
     final plan = jsonDecode(saved);
     if (plan is! Map<String, dynamic> ||
         plan['source'] is! String ||
@@ -118,18 +119,18 @@ class StorageMigration {
     final target = await _storage.getWebDavDirectory(key, create: true);
     await _requireDirectory(manual);
     var processed = 0;
-    void reportMoves() => onProgress?.call(
+    Future<void> reportMoves() async => await onProgress?.call(
       MigrationProgress(
         MigrationPhase.moving,
         completed: processed,
         total: moves.length,
       ),
     );
-    reportMoves();
+    await reportMoves();
     for (final move in moves) {
       await _move(manual, target, move, resuming: resuming);
       processed++;
-      reportMoves();
+      await reportMoves();
     }
     await _write(marker, _done);
   }
@@ -169,7 +170,7 @@ class StorageMigration {
       }
     }
     if (files.isEmpty) return {};
-    onProgress?.call(
+    await onProgress?.call(
       MigrationProgress(MigrationPhase.checking, total: files.length),
     );
     // Reserve all original names up front: an alternative generated for one
@@ -209,7 +210,7 @@ class StorageMigration {
         'modified': stat.modified.microsecondsSinceEpoch,
         'digest': await _digest(File('${manual.path}/$relative')),
       };
-      onProgress?.call(
+      await onProgress?.call(
         MigrationProgress(
           MigrationPhase.checking,
           completed: photos.length,

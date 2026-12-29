@@ -8,7 +8,6 @@ import 'package:logging/logging.dart';
 import 'package:provider/provider.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'domain/interfaces/photo_catalog.dart';
 import 'infrastructure/database/photo_dao.dart';
@@ -73,31 +72,28 @@ void main() async {
     return;
   }
   final progress = ValueNotifier<MigrationProgress?>(null);
-  Future<void>? screenOn;
-  Future<void> keepProgressVisible(bool enabled) async {
-    try {
-      await WakelockPlus.toggle(enable: enabled);
-    } catch (error) {
-      // A platform without wakelock support must still complete migration.
-      Logger('StorageMigration').fine('Cannot control screen timeout', error);
-    }
-  }
-
   try {
     await StorageMigration(
       storage,
       stateDirectory: support,
-      onProgress: (next) {
+      onProgress: (next) async {
         final first = progress.value == null;
         progress.value = next;
         // Do not mount the player or any sync providers before migration.
         // A completed marker emits nothing, so normal starts skip this UI.
         if (first) {
-          screenOn = keepProgressVisible(true);
-          runApp(ValueListenableBuilder<MigrationProgress?>(
-            valueListenable: progress,
-            builder: (_, value, _) => MigrationScreen(progress: value),
-          ));
+          runApp(
+            ValueListenableBuilder<MigrationProgress?>(
+              valueListenable: progress,
+              builder: (_, value, _) => MigrationScreen(progress: value),
+            ),
+          );
+          // Show the first frame before parsing a large resume plan or
+          // scanning. A hidden activity may not receive frames at all.
+          await WidgetsBinding.instance.waitUntilFirstFrameRasterized.timeout(
+            const Duration(seconds: 2),
+            onTimeout: () {},
+          );
         }
       },
     ).run();
@@ -112,11 +108,6 @@ void main() async {
     Logger('StorageMigration').severe(
       'Retrying migration on next start', error, stack,
     );
-  } finally {
-    if (screenOn != null) {
-      await screenOn;
-      await keepProgressVisible(false);
-    }
   }
   PhotoCatalog catalog;
   try {
