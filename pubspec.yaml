@@ -96,6 +96,11 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  licenses:
+    - docs/licenses/RougeScript-OFL.txt
+    - docs/licenses/Android-NOTICES.txt
+    - docs/licenses/Source-Access.txt
+
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/config.json
