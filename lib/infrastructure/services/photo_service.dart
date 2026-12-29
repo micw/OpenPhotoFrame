@@ -246,9 +246,12 @@ class PhotoService extends ChangeNotifier {
         // Refresh completed writes even if a later download failed. A stale
         // source must not publish its snapshot into a different collection.
         final run = _activeSync;
-        if (run != null && !run.invalidated && !_disposed &&
-            _repository is RefreshablePhotoRepository) {
-          await _repository.refresh(changedPaths: run.changedPaths);
+        if (run != null && !_disposed && _repository is RefreshablePhotoRepository &&
+            (!run.invalidated || (run.changedPaths.isNotEmpty && run.sourceKey != null))) {
+          await _repository.refresh(
+            changedPaths: run.changedPaths,
+            onlySource: run.sourceKey,
+          );
         }
       }
       if (_cancelRequested || _disposed || _activeSync?.invalidated == true) {

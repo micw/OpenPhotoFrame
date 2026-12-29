@@ -60,6 +60,8 @@ void main() {
       WebDavSourceConfig.fromMap(config.getSourceConfig('nextcloud_link')),
       storage,
       catalog: dao,
+      // Synthetic byte sequences; production decoding is tested separately.
+      validateDownload: (_) async {},
       sourceKey: storage.sourceKey,
       isCurrent: () => config.syncRevision == revision && !storage.isReadOnly,
       clientFactory:
@@ -167,6 +169,52 @@ void main() {
       await player.triggerSync();
       expect(repository.photos.single.file.parent.path, isNot(oldRoot.path));
       expect(await old.exists(), isTrue);
+    },
+  );
+
+  test('an interrupted sync still refreshes committed replacements', () async {
+    select('a');
+    await upgrade();
+    await player.triggerSync();
+    final old = repository.photos.single;
+    listing[0] = version('b');
+    bytes['/p.jpg'] = [4, 5, 6];
+    listing.add(
+      const WebDavRemoteEntry(
+        path: '/z.jpg',
+        name: 'z.jpg',
+        isDirectory: false,
+      ),
+    );
+    remote.afterWrite = () {
+      if (remote.downloadedPaths.last == '/z.jpg')
+        config.deleteOrphanedFiles = false;
+    };
+    await player.triggerSync();
+    expect(player.syncStatus!.kind, SyncStatusKind.cancelled);
+    expect(repository.photos.single, isNot(same(old)));
+    expect(repository.photos.single.file.readAsBytesSync(), [4, 5, 6]);
+  });
+
+  test(
+    'an ETag-only server repairs a truncated file after observation',
+    () async {
+      select('a');
+      await upgrade();
+      listing[0] = const WebDavRemoteEntry(
+        path: '/p.jpg',
+        name: 'p.jpg',
+        isDirectory: false,
+        etag: 'a',
+      );
+      await player.triggerSync();
+      final file = repository.photos.single.file;
+      await file.writeAsBytes([1]);
+      await repository.refresh();
+      expect(dao.find(storage.sourceKey, 'p.jpg')!.sizeBytes, 1);
+      await player.triggerSync();
+      expect(file.readAsBytesSync(), [1, 2, 3]);
+      expect(remote.downloadedPaths, hasLength(2));
     },
   );
 

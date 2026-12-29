@@ -12,6 +12,11 @@ import 'package:open_photo_frame/infrastructure/services/webdav_source_config.da
 import 'package:open_photo_frame/infrastructure/services/webdav_sync_service.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+final _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk'
+  '+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+);
+
 class FakeStorageProvider implements StorageProvider {
   FakeStorageProvider(this.directory);
 
@@ -63,9 +68,7 @@ class FakeWebDavRemoteClient implements WebDavRemoteClient {
     downloadedPaths.add(remotePath);
     final file = File(localPath);
     await file.parent.create(recursive: true);
-    await file.writeAsBytes(
-      _fileContents[remotePath] ?? utf8.encode('download:$remotePath'),
-    );
+    await file.writeAsBytes(_fileContents[remotePath] ?? _png);
     afterWrite?.call();
   }
 }
@@ -484,6 +487,7 @@ void main() {
             catalog: catalog,
             sourceKey: 'active',
             isCurrent: () => current,
+            validateDownload: (_) async {}, // Metadata tests use text payloads.
             clientFactory:
                 ({
                   required String webDavUrl,
@@ -518,6 +522,59 @@ void main() {
           directories: {'/': root},
           fileContents: contents,
         );
+      });
+
+      test('invalid replacements preserve the last decoded PNG and catalog', () async {
+        WebDavRemoteEntry png(String tag, int? size) => WebDavRemoteEntry(
+          path: '/p.png',
+          name: 'p.png',
+          isDirectory: false,
+          sizeBytes: size,
+          modifiedAt: date,
+          etag: tag,
+        );
+        WebDavSyncService sync() => WebDavSyncService.fromConfig(
+          config,
+          storageProvider,
+          catalog: catalog,
+          sourceKey: 'active',
+          clientFactory: ({
+            required String webDavUrl,
+            required String user,
+            required String password,
+            bool allowInvalidCertificate = false,
+          }) => client,
+        );
+
+        root[0] = png('good', _png.length);
+        contents['/p.png'] = _png;
+        await sync().sync();
+        final file = File('${tempDir.path}/p.png');
+        final firstSeen = catalog.firstSeenAt('active', 'p.png');
+        for (final (entry, bytes) in [
+          (png('corrupt', _png.length), List<int>.filled(_png.length, 0)),
+          (png('html', null), utf8.encode('<html>Please sign in</html>')),
+        ]) {
+          root[0] = entry;
+          contents['/p.png'] = bytes;
+          final attempt = sync();
+          await expectLater(
+            attempt.sync(deleteOrphanedFiles: true),
+            throwsA(isA<WebDavSyncException>()),
+          );
+          expect(attempt.changedPaths, isEmpty);
+          expect(await file.readAsBytes(), _png);
+          final known = catalog.find('active', 'p.png')!;
+          expect(known.etag, 'good');
+          expect(known.remoteSize, _png.length);
+          expect(known.remoteModifiedAt, date);
+          expect(catalog.firstSeenAt('active', 'p.png'), firstSeen);
+          expect(
+            tempDir.listSync().map((e) => e.path),
+            unorderedEquals([file.path, orphan.path]),
+          );
+        }
+        expect(client.downloadedPaths, hasLength(3));
       });
 
       test(

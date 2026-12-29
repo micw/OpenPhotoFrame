@@ -84,15 +84,30 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
     await watcher?.cancel();
   }
 
+  Future<void>? _latestScan;
+
   /// Absolute paths of known replacements invalidate even same-size, same-time
-  /// entries. Keep them pending if a watcher supersedes this scan.
+  /// entries. If a watcher supersedes the scan, wait for its result instead.
   @override
-  Future<void> refresh({Set<String> changedPaths = const {}}) async {
+  Future<void> refresh({
+    Set<String> changedPaths = const {},
+    String? onlySource,
+  }) async {
     if (_photosController.isClosed) return;
     final generation = _generation;
     final source = _sourceKey();
-    final scanId = ++_scanId;
+    if (onlySource != null && source != onlySource) return;
     _changedPaths.addAll(changedPaths);
+    var scan = _latestScan = _scan(generation, source);
+    while (true) {
+      await scan;
+      if (generation != _generation || identical(scan, _latestScan)) return;
+      scan = _latestScan!;
+    }
+  }
+
+  Future<void> _scan(int generation, String source) async {
+    final scanId = ++_scanId;
     bool active() => generation == _generation && source == _sourceKey();
     bool current() => scanId == _scanId && active();
 

@@ -62,6 +62,7 @@ typedef SyncProgressCallback = void Function(SyncProgress progress);
 
 /// A single sync run tied to one immutable source selection.
 abstract interface class ManagedPhotoSync implements SyncProvider {
+  String? get sourceKey;
   bool get invalidated;
   Set<String> get changedPaths;
   void cancel();

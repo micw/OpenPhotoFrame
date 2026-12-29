@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart';
 import 'package:logging/logging.dart';
@@ -103,6 +104,7 @@ class WebDavSyncService implements ManagedPhotoSync {
   final String password;
   final String remotePath;
   final PhotoCatalog? catalog;
+  @override
   final String? sourceKey;
   final bool Function()? isCurrent;
   bool _cancelled = false;
@@ -118,6 +120,7 @@ class WebDavSyncService implements ManagedPhotoSync {
 
   final StorageProvider _storageProvider;
   final WebDavRemoteClientFactory _clientFactory;
+  final Future<void> Function(File) _validateDownload;
   final WebDavSourceConfig _sourceConfig;
   final _log = Logger('WebDavSyncService');
 
@@ -130,10 +133,12 @@ class WebDavSyncService implements ManagedPhotoSync {
     this.catalog,
     this.sourceKey,
     this.isCurrent,
+    Future<void> Function(File) validateDownload = _decodeDownload,
     WebDavRemoteClientFactory clientFactory = createWebDavRemoteClientImpl,
     WebDavSourceConfig sourceConfig = const WebDavSourceConfig(),
   })  : _storageProvider = storageProvider,
         _clientFactory = clientFactory,
+        _validateDownload = validateDownload,
         _sourceConfig = sourceConfig;
 
   /// Factory for Public Share Links
@@ -144,6 +149,7 @@ class WebDavSyncService implements ManagedPhotoSync {
     PhotoCatalog? catalog,
     String? sourceKey,
     bool Function()? isCurrent,
+    Future<void> Function(File) validateDownload = _decodeDownload,
     WebDavRemoteClientFactory clientFactory = createWebDavRemoteClientImpl,
     WebDavSourceConfig? sourceConfig,
   }) {
@@ -157,6 +163,7 @@ class WebDavSyncService implements ManagedPhotoSync {
       catalog: catalog,
       sourceKey: sourceKey,
       isCurrent: isCurrent,
+      validateDownload: validateDownload,
       clientFactory: clientFactory,
       sourceConfig: (sourceConfig ?? const WebDavSourceConfig()).copyWith(
         url: link,
@@ -172,6 +179,7 @@ class WebDavSyncService implements ManagedPhotoSync {
     PhotoCatalog? catalog,
     String? sourceKey,
     bool Function()? isCurrent,
+    Future<void> Function(File) validateDownload = _decodeDownload,
     WebDavRemoteClientFactory clientFactory = createWebDavRemoteClientImpl,
   }) {
     final target = resolveTarget(config);
@@ -183,6 +191,7 @@ class WebDavSyncService implements ManagedPhotoSync {
       catalog: catalog,
       sourceKey: sourceKey,
       isCurrent: isCurrent,
+      validateDownload: validateDownload,
       clientFactory: clientFactory,
       sourceConfig: config,
     );
@@ -603,6 +612,24 @@ class WebDavSyncService implements ManagedPhotoSync {
     );
   }
 
+  // A complete HTTP response can still be an error page or a broken image.
+  // Decode a tiny first frame without copying the encoded file into Dart.
+  static Future<void> _decodeDownload(File file) async {
+    final buffer = await ui.ImmutableBuffer.fromFilePath(file.path);
+    ui.ImageDescriptor? descriptor;
+    ui.Codec? codec;
+    try {
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      codec = await descriptor.instantiateCodec(targetWidth: 1, targetHeight: 1);
+      final frame = await codec.getNextFrame();
+      frame.image.dispose();
+    } finally {
+      codec?.dispose();
+      descriptor?.dispose();
+      buffer.dispose();
+    }
+  }
+
   Future<void> _download(
     WebDavRemoteClient client,
     Directory root,
@@ -635,6 +662,7 @@ class WebDavSyncService implements ManagedPhotoSync {
           (image.sizeBytes != null && stat.size != image.sizeBytes)) {
         throw const FormatException('Incomplete WebDAV download');
       }
+      await _validateDownload(part);
 
       // No await between checking the active source, publishing and recording.
       _checkCurrent();
@@ -841,8 +869,8 @@ class _RemoteImage {
       return true;
     }
     if (known == null) return false;
-    return known.sizeBytes != local.size ||
-        known.modifiedAt.millisecondsSinceEpoch !=
+    return (known.syncedSize ?? known.sizeBytes) != local.size ||
+        (known.syncedModifiedAt ?? known.modifiedAt).millisecondsSinceEpoch !=
             local.modified.millisecondsSinceEpoch ||
         (sizeBytes != null &&
             known.remoteSize != null &&
@@ -855,6 +883,7 @@ class _RemoteImage {
 
   bool hasNewMetadata(CatalogPhoto? known) =>
       known == null ||
+      known.syncedSize == null ||
       (sizeBytes != null && known.remoteSize == null) ||
       (etag != null && known.etag == null) ||
       (modifiedAt != null && known.remoteModifiedAt == null);
