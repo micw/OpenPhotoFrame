@@ -266,11 +266,15 @@ class PhotoService extends ChangeNotifier {
 
   /// If the cursor itself was removed it now points to its predecessor.
   bool _pruneHistory(List<PhotoEntry> photos, Set<String> failedPaths) {
-    final paths = photos.map((photo) => photo.file.path).toSet();
-    paths.removeAll(failedPaths);
+    final byPath = {for (final photo in photos) photo.file.path: photo};
     var removedCurrent = false;
     for (var i = _history.length - 1; i >= 0; i--) {
-      if (paths.contains(_history[i].file.path)) continue;
+      final path = _history[i].file.path;
+      final entry = byPath[path];
+      if (entry != null && !failedPaths.contains(path)) {
+        _history[i] = entry; // The file may have been replaced at the same path.
+        continue;
+      }
       if (i == _historyIndex) removedCurrent = true;
       if (i <= _historyIndex) _historyIndex--;
       _history.removeAt(i);
@@ -314,10 +318,12 @@ class PhotoService extends ChangeNotifier {
     return _historyIndex >= 0 ? _history[_historyIndex] : null;
   }
   
-  /// Check if a photo is still in the current photo list
-  bool containsPhoto(PhotoEntry photo) {
-    return _repository.photos.any((p) => p.file.path == photo.file.path);
+  PhotoEntry? photoAtPath(String path) {
+    return _repository.photos.where((p) => p.file.path == path).firstOrNull;
   }
+
+  /// A new entry at the same path invalidates the old decoded image.
+  bool containsPhoto(PhotoEntry photo) => _repository.photos.contains(photo);
   
   @override
   void dispose() {

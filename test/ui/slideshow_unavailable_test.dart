@@ -76,9 +76,13 @@ PhotoEntry _photo(String path) =>
 
 // Control the exact frame at which FileImage resolves, including cache hits
 // for files that have since been deleted. Uncached files fail in length().
-Future<void> _cache(PhotoEntry photo, {Future<void>? pending}) async {
+Future<void> _cache(
+  PhotoEntry photo, {
+  Future<void>? pending,
+  int width = 1,
+}) async {
   final provider = PhotoSlide.createOptimizedProvider(
-    photo.file,
+    photo,
     const Size(800, 600),
   );
   final key = await provider.obtainKey(ImageConfiguration.empty);
@@ -87,7 +91,7 @@ Future<void> _cache(PhotoEntry photo, {Future<void>? pending}) async {
     final recorder = ui.PictureRecorder();
     ui.Canvas(recorder).drawColor(Colors.red, BlendMode.src);
     final picture = recorder.endRecording();
-    final image = picture.toImageSync(1, 1);
+    final image = picture.toImageSync(width, 1);
     picture.dispose();
     return ImageInfo(image: image);
   }
@@ -177,6 +181,67 @@ void main() {
           .widgetList<RawImage>(find.byType(RawImage))
           .every((w) => w.image != null),
       isTrue,
+    );
+  }
+
+  test('history resolves replacements in both directions', () {
+    expect(service.nextPhoto(), a);
+    expect(service.nextPhoto(), b);
+    final replacementA = _photo(a.file.path);
+    final replacementB = _photo(b.file.path);
+    repository.photos[0] = replacementA;
+    repository.photos[1] = replacementB;
+    expect(service.previousPhoto(), replacementA);
+    expect(service.nextPhoto(), replacementB);
+  });
+
+  testWidgets('timer clears a deleted sole slide before the watcher updates', (
+    tester,
+  ) async {
+    repository.photos.removeRange(1, 3);
+    await _cache(a);
+    await start(tester);
+    visible(tester, a);
+    (a.file as _File).present = false;
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(find.byType(PhotoSlide), findsNothing);
+    expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
+  });
+
+  for (final removeFirst in [false, true]) {
+    testWidgets(
+      'same-path replacement displays a fresh frame (remove first: $removeFirst)',
+      (tester) async {
+        repository.photos.removeRange(1, 3);
+        await _cache(a);
+        await start(tester);
+        visible(tester, a);
+        expect(
+          tester.widgetList<RawImage>(find.byType(RawImage)).first.image!.width,
+          1,
+        );
+        if (removeFirst) {
+          repository.photos.clear();
+          repository.changes.add(null);
+          await tester.pumpAndSettle();
+          expect(find.byType(PhotoSlide), findsNothing);
+        }
+        final replacement = _photo(a.file.path);
+        await _cache(replacement, width: 2);
+        repository.photos
+          ..clear()
+          ..add(replacement);
+        repository.changes.add(null);
+        await tester.pumpAndSettle();
+        visible(tester, replacement);
+        expect(
+          tester
+              .widgetList<RawImage>(find.byType(RawImage))
+              .map((w) => w.image!.width),
+          everyElement(2),
+        );
+      },
     );
   }
 

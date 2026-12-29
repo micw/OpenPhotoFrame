@@ -365,7 +365,9 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
 
     _photosSubscription = service.onPhotosChanged.listen((_) {
       if (!mounted) return;
-      if (_currentPhoto != null && service.containsPhoto(_currentPhoto!)) {
+      final current = _currentPhoto;
+      final latest = current == null ? null : service.photoAtPath(current.file.path);
+      if (current != null && identical(current, latest)) {
         // A pending photo may have disappeared even if the visible one survived.
         if (_pendingPhoto != null && !service.containsPhoto(_pendingPhoto!)) {
           _transitionId++;
@@ -374,7 +376,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
         return;
       }
       _startTimer();
-      _nextSlide();
+      _nextSlide(replacement: latest);
     });
     _startTimer();
     _nextSlide();
@@ -389,15 +391,19 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     });
   }
 
-  Future<void> _nextSlide({SlideDirection? slideDirection}) async {
+  Future<void> _nextSlide({SlideDirection? slideDirection, PhotoEntry? replacement}) async {
     final service = context.read<PhotoService>();
     final id = ++_transitionId;
     final failedPaths = <String>{};
+    var candidate = replacement;
     while (true) {
-      final photo = slideDirection == SlideDirection.left
+      candidate ??= slideDirection == SlideDirection.left
           ? service.previousPhoto(failedPaths: failedPaths)
           : service.nextPhoto(failedPaths: failedPaths, currentPath: _currentPhoto?.file.path);
-      if (photo == null || photo.file.path == _currentPhoto?.file.path) break;
+      // Even the last visible slide may have vanished before a watcher update.
+      final photo = candidate ?? _currentPhoto;
+      if (photo == null || (candidate == null && !service.containsPhoto(photo))) break;
+      candidate = null;
 
       // Each failed path is excluded for this request only, so even an
       // entirely unreadable collection terminates and can recover after sync.
@@ -408,12 +414,13 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
       if (!loaded || !service.containsPhoto(photo)) continue;
 
       _pendingPhoto = null;
-      _transitionTo(photo, slideDirection: slideDirection);
+      if (!identical(photo, _currentPhoto)) {
+        _transitionTo(photo, slideDirection: slideDirection);
+      }
       return;
     }
 
     _pendingPhoto = null;
-    if (_currentPhoto != null && service.containsPhoto(_currentPhoto!)) return;
     _timer?.cancel();
     setState(() {
       _clearSlides();
@@ -557,7 +564,9 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     try {
       // A cached FileImage can still resolve successfully after deletion.
       if (!await photo.file.exists() || !mounted) return false;
-      final provider = PhotoSlide.createOptimizedProvider(photo.file, _screenSize!);
+      // Retention does not schedule a frame to release a precache listener.
+      if (identical(photo, _currentPhoto)) return true;
+      final provider = PhotoSlide.createOptimizedProvider(photo, _screenSize!);
       var loaded = true;
       // Keep the decoded frame alive until the slide has built its Images.
       await precacheImage(provider, context, onError: (error, stack) {

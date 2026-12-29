@@ -23,7 +23,7 @@ void main() {
       sizeBytes: 0,
     );
     const size = Size(800, 600);
-    final provider = PhotoSlide.createOptimizedProvider(photo.file, size);
+    final provider = PhotoSlide.createOptimizedProvider(photo, size);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(
       () => precacheImage(provider, tester.element(find.byType(SizedBox))),
