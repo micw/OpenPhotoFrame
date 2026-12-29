@@ -1,0 +1,18 @@
+MPL source access
+
+The OpenPhotoFrame license notices list the following components under the Mozilla Public License 2.0 (MPL). A notice alone does not tell you whether the app on your device uses that component.
+
+To get the source code, open the links below in a browser with internet access.
+
+dbus 0.7.11
+
+Download and unpack this archive. The Dart source is in the lib folder. The license is in LICENSE.
+https://pub.dev/api/archives/dbus-0.7.11.tar.gz
+
+fallback_root_certificates (Flutter 3.41.6, Dart 3.11.4)
+
+Open the source folder at the Dart revision used by Flutter 3.41.6. Select certdata.txt, certdata.pem or root_certificates.cc and choose “Download raw file” to save each file. The folder also contains LICENSE and instructions in README.google.
+https://github.com/dart-lang/sdk/tree/02abc57898bebc334a997e609ce5827c8ef207d7/third_party/fallback_root_certificates
+
+You can read the MPL in the app's license notices or online at:
+https://www.mozilla.org/MPL/2.0/

@@ -69,6 +69,9 @@ jobs:
       - name: Build Release APK
         run: flutter build apk --release --split-per-abi
 
+      - name: Verify offline notices in each release APK
+        run: python3 tool/check_apk_notices.py
+
       - name: Build Debug APK (dev builds only)
         if: github.ref == 'refs/heads/master'
         run: flutter build apk --debug

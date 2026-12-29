@@ -22,6 +22,12 @@ All three `OpenPhotoFrame-1.12.1-*.apk` downloads (arm64-v8a, armeabi-v7a and x8
 - All three fonts above are present. The packaged Rouge Script file matches the repository exactly. Its font metadata identifies the OFL and links to it. The Flutter notice bundle contained neither `Typesenses` nor `SIL Open Font License`. This repository copy of the OFL does not by itself add a notice to the app.
 - The arm64 DEX references `com/bumptech/glide` but the Flutter notice bundle contains neither `Glide` nor `Sam Judd`. Check attribution across all distribution channels, including native components detailed in the [Android inventory](android.md). Absence of a search term does not establish a license violation. Track distribution work in [#39](https://github.com/micw/OpenPhotoFrame/issues/39).
 
+## Offline notices in new builds
+
+Open **Settings → About → View licenses** without a network connection. Flutter's `licenses` entries in [pubspec.yaml](../../pubspec.yaml) add [Rouge Script](RougeScript-OFL.txt), [Android libraries](Android-NOTICES.txt) and [MPL source access](Source-Access.txt) to the existing license viewer. Each file starts with the display name and a blank line. The source addresses are readable offline; downloading code requires a connection.
+
+After `flutter build apk --release --split-per-abi`, run `python3 tool/check_apk_notices.py` before renaming the APKs. CI checks the complete supplemental entries in each split, not merely the presence of the archive. Recheck the license texts, component versions, corresponding source availability and any local modifications when upgrading dependencies or Flutter. Archive the matching sources before distribution. The check cannot establish artwork rights or legal completeness.
+
 ## Repeat before release
 
 1. Recheck the [locked package digests](pub.md#recheck-without-resolving-dependencies) and [Android graph](android.md#reproduce-the-inventory) on the candidate commit, updating the example revision. Review package, platform and asset changes, not just version numbers.
