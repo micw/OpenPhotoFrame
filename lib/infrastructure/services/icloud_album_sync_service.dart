@@ -79,7 +79,7 @@ class ICloudAlbumSyncService implements SyncProvider {
               }
               if (skipped > 0) {
                 _log.warning(
-                  'CloudKit album ${index + 1}: $skipped photos without a usable Medium JPEG',
+                  'CloudKit album ${index + 1}: $skipped photos without a usable JPEG',
                 );
               }
             case ICloudAlbumBackend.sharedStreams:
