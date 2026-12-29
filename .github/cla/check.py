@@ -206,10 +206,15 @@ def check(sha, write):
             if unique_request(sha) != number:
                 raise ValueError('Pull request changed before reminder')
             update_prompt(number, missing, unknown, prompts.get(number), revision)
-        if missing or unknown:
-            raise ValueError(f'#{number}: missing acceptance: {missing}; unknown author: {unknown}')
         if unique_request(sha) != number:
             raise ValueError('Pull request changed before publication')
+        if unknown or (missing and not write):
+            raise ValueError(f'#{number}: missing acceptance: {missing}; unknown author: {unknown}')
+        if missing:
+            # The check ran correctly; only the PR must remain blocked.
+            publish(sha, 'failure', f'#{number}: waiting for CLA {VERSION} acceptance')
+            print(f'#{number}: waiting for CLA acceptance from {missing}')
+            return
         # Never publish success from an evidence snapshot taken before a bot write.
         for uid in required:
             comment, created = accepted[uid]

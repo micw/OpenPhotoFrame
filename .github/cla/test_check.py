@@ -141,11 +141,35 @@ class StatusTest(unittest.TestCase):
         self.records.return_value = ({8: ('url', 'time')}, {})
         # Both the deletion event and a delayed earlier event must see it missing.
         for _ in range(2):
-            with self.assertRaisesRegex(ValueError, 'missing acceptance'):
-                check.check('abc', True)
+            check.check('abc', True)
         self.assertEqual(self.states(), ['pending', 'success', 'pending', 'failure',
                                          'pending', 'failure'])
         self.assertEqual(self.prompt.call_args.args[1], ['user9'])
+
+    def test_missing_consent_still_fails_read_only_cli(self):
+        self.records.return_value = ({}, {})
+        with self.assertRaisesRegex(ValueError, 'missing acceptance'):
+            check.check('abc', False)
+        self.publish.assert_not_called()
+        self.prompt.assert_not_called()
+
+    def test_unknown_author_is_not_just_missing_consent(self):
+        self.records.return_value = ({}, {})
+        with patch('check.pull_request', return_value=request(9, [None])):
+            with self.assertRaisesRegex(ValueError, 'unknown author'):
+                check.check('abc', True)
+        self.assertEqual(self.states(), ['pending', 'failure'])
+
+    def test_missing_consent_does_not_hide_write_failures(self):
+        self.records.return_value = ({}, {})
+        self.prompt.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            check.check('abc', True)
+        self.prompt.side_effect = None
+        self.publish.side_effect = [None, TimeoutError(), None]
+        with self.assertRaises(TimeoutError):
+            check.check('abc', True)
+        self.assertNotIn('success', self.states())
 
     def test_acceptance_removed_during_reminder_update(self):
         def delete_comment(*args):
