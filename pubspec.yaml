@@ -52,6 +52,16 @@ dependencies:
   exif_reader: ^4.0.2
   http: ^1.2.0
   intl: ^0.20.2
+  sqlite3: ^3.5.2
+
+# Build SQLite from the reviewed source on every platform, including F-Droid.
+hooks:
+  user_defines:
+    sqlite3:
+      source: source
+      path: third_party/sqlite/sqlite3.c
+      defines:
+        - SQLITE_OMIT_LOAD_EXTENSION
 
 dev_dependencies:
   flutter_test:
