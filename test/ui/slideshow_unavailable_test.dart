@@ -209,6 +209,45 @@ void main() {
     expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
   });
 
+  testWidgets(
+    'a missed deletion evicts the frame even if the entry is reused',
+    (tester) async {
+      repository.photos.removeRange(1, 3);
+      await _cache(a);
+      await start(tester);
+      visible(tester, a);
+      (a.file as _File).present = false;
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(find.byType(PhotoSlide), findsNothing);
+
+      (a.file as _File).present = true;
+      await _cache(a, width: 2);
+      repository.changes.add(null);
+      await tester.pumpAndSettle();
+      visible(tester, a);
+      expect(
+        tester.widgetList<RawImage>(find.byType(RawImage)).first.image!.width,
+        2,
+      );
+    },
+  );
+
+  testWidgets('back from a deleted first slide tries unvisited photos', (
+    tester,
+  ) async {
+    repository.photos.remove(c);
+    await _cache(a);
+    await _cache(b);
+    await start(tester);
+    visible(tester, a);
+    (a.file as _File).present = false;
+    await tester.tapAt(const Offset(50, 300));
+    await tester.pumpAndSettle();
+    visible(tester, b);
+    expect((a.file as _File).attempts, 2);
+  });
+
   for (final removeFirst in [false, true]) {
     testWidgets(
       'same-path replacement displays a fresh frame (remove first: $removeFirst)',

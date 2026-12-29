@@ -396,18 +396,23 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     final id = ++_transitionId;
     final failedPaths = <String>{};
     var candidate = replacement;
+    var backwards = slideDirection == SlideDirection.left;
     while (true) {
-      candidate ??= slideDirection == SlideDirection.left
+      candidate ??= backwards
           ? service.previousPhoto(failedPaths: failedPaths)
           : service.nextPhoto(failedPaths: failedPaths, currentPath: _currentPhoto?.file.path);
       // Even the last visible slide may have vanished before a watcher update.
       final photo = candidate ?? _currentPhoto;
-      if (photo == null || (candidate == null && !service.containsPhoto(photo))) break;
       candidate = null;
-
-      // Each failed path is excluded for this request only, so even an
-      // entirely unreadable collection terminates and can recover after sync.
-      if (!failedPaths.add(photo.file.path)) break;
+      if (photo == null ||
+          (identical(photo, _currentPhoto) && !service.containsPhoto(photo)) ||
+          !failedPaths.add(photo.file.path)) {
+        if (!backwards) break;
+        // History and the current slide are unusable. Try unvisited photos
+        // without retrying any failed path or restarting the history search.
+        backwards = false;
+        continue;
+      }
       _pendingPhoto = photo;
       final loaded = await _preloadImage(photo);
       if (!mounted || id != _transitionId) return;
@@ -562,11 +567,16 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
 
   Future<bool> _preloadImage(PhotoEntry photo) async {
     try {
-      // A cached FileImage can still resolve successfully after deletion.
-      if (!await photo.file.exists() || !mounted) return false;
+      final provider = PhotoSlide.createOptimizedProvider(photo, _screenSize!);
+      if (!await photo.file.exists()) {
+        // A watcher can miss deletion and reuse the entry after re-download.
+        // Evict the resized frame, not just the underlying FileImage.
+        await provider.evict();
+        return false;
+      }
+      if (!mounted) return false;
       // Retention does not schedule a frame to release a precache listener.
       if (identical(photo, _currentPhoto)) return true;
-      final provider = PhotoSlide.createOptimizedProvider(photo, _screenSize!);
       var loaded = true;
       // Keep the decoded frame alive until the slide has built its Images.
       await precacheImage(provider, context, onError: (error, stack) {
