@@ -3,7 +3,7 @@ import '../../domain/interfaces/playlist_strategy.dart';
 import '../../domain/models/photo_entry.dart';
 
 class WeightedFreshnessStrategy implements PlaylistStrategy {
-  final Random _random = Random();
+  final Random _random;
   
   // Configuration
   final double factor;
@@ -15,7 +15,8 @@ class WeightedFreshnessStrategy implements PlaylistStrategy {
   WeightedFreshnessStrategy({
     this.factor = 50.0,
     this.baseWeight = 1.0,
-  });
+    Random? random, // Tests pass a seeded one to get the same picks each run
+  }) : _random = random ?? Random();
 
   @override
   String get id => 'weighted_freshness';
