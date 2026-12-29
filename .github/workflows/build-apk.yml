@@ -27,6 +27,17 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Cache Gradle downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+            !~/.gradle/caches/modules-2/*.lock
+          key: gradle-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock', '.github/workflows/build-apk.yml') }}
+          restore-keys: |
+            gradle-downloads-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -67,14 +78,14 @@ jobs:
           EOF
 
       - name: Build Release APK
-        run: flutter build apk --release --split-per-abi
+        run: python3 tool/build_apk_ci.py --release --split-per-abi
 
       - name: Verify offline notices in each release APK
         run: python3 tool/check_apk_notices.py
 
       - name: Build Debug APK (dev builds only)
         if: github.ref == 'refs/heads/master'
-        run: flutter build apk --debug
+        run: python3 tool/build_apk_ci.py --debug
 
       - name: Rename APKs
         run: |
