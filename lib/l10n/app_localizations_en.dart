@@ -21,10 +21,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get transitionDuration => 'Transition Duration';
 
   @override
-  String get blurBorders => 'Blur Borders';
+  String get softPhotoBackground => 'Soft photo background';
 
   @override
-  String get blurBordersSubtitle => 'Extend image to screen size';
+  String get softPhotoBackgroundHint =>
+      'Fill empty space with a blurred copy of the photo instead of black.';
 
   @override
   String get unitMinutes => 'min';

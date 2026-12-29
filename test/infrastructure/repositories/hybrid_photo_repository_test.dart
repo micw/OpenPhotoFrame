@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/metadata_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
+import 'package:open_photo_frame/domain/models/slide_background.dart';
 import 'package:open_photo_frame/infrastructure/repositories/hybrid_photo_repository.dart';
 
 class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
@@ -40,10 +41,7 @@ class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
   set transitionDurationMs(int value) {}
 
   @override
-  bool get blurBorders => true;
-
-  @override
-  set blurBorders(bool value) {}
+  SlideBackground slideBackground = SlideBackground.softPhoto;
 
   @override
   int get syncIntervalMinutes => 0;

@@ -21,11 +21,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get transitionDuration => 'Überblendzeit';
 
   @override
-  String get blurBorders => 'Rand unscharf';
+  String get softPhotoBackground => 'Weicher Fotohintergrund';
 
   @override
-  String get blurBordersSubtitle =>
-      'Bild mit Unschärfe bis zum Bildschirmrand zeichnen';
+  String get softPhotoBackgroundHint =>
+      'Freie Flächen mit einer unscharfen Kopie des Fotos statt mit Schwarz füllen.';
 
   @override
   String get unitMinutes => 'Min';

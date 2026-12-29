@@ -6,8 +6,8 @@
   "sectionSlideshow": "Diashow",
   "slideDuration": "Anzeigedauer",
   "transitionDuration": "Überblendzeit",
-  "blurBorders": "Rand unscharf",
-  "blurBordersSubtitle": "Bild mit Unschärfe bis zum Bildschirmrand zeichnen",
+  "softPhotoBackground": "Weicher Fotohintergrund",
+  "softPhotoBackgroundHint": "Freie Flächen mit einer unscharfen Kopie des Fotos statt mit Schwarz füllen.",
   "unitMinutes": "Min",
   "unitSeconds": "Sek",
   

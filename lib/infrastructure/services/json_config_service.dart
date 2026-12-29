@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../domain/interfaces/config_provider.dart';
+import '../../domain/models/slide_background.dart';
 
 enum ConfigLoadState {
   clean,
@@ -261,13 +262,14 @@ class JsonConfigService extends ConfigProvider {
   }
 
   @override
-  bool get blurBorders => _config['blur_borders'] ?? true;
+  SlideBackground get slideBackground => _config['blur_borders'] == false
+      ? SlideBackground.black
+      : SlideBackground.softPhoto;
 
   @override
-  set blurBorders(bool value) {
-    _config['blur_borders'] = value;
+  set slideBackground(SlideBackground value) {
+    _config['blur_borders'] = value == SlideBackground.softPhoto;
   }
-
 
   // Sync settings
   @override

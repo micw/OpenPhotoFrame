@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../models/slide_background.dart';
+
 abstract class ConfigProvider extends ChangeNotifier {
   Future<void> load();
   Future<void> save();
@@ -17,9 +19,9 @@ abstract class ConfigProvider extends ChangeNotifier {
   int get transitionDurationMs; // Fade transition duration
   set transitionDurationMs(int value);
 
-  bool get blurBorders; // Blur borders outside image
-  set blurBorders(bool value);
-  
+  SlideBackground get slideBackground;
+  set slideBackground(SlideBackground value);
+
   // Sync settings
   int get syncIntervalMinutes; // 0 = disabled, otherwise interval in minutes
   set syncIntervalMinutes(int value);

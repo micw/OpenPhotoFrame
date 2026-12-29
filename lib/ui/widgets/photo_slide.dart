@@ -2,13 +2,19 @@ import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../domain/models/photo_entry.dart';
+import '../../domain/models/slide_background.dart';
 
 class PhotoSlide extends StatelessWidget {
   final PhotoEntry photo;
   final Size screenSize;
-  final bool blurBorders;
+  final SlideBackground background;
 
-  const PhotoSlide({super.key, required this.photo, required this.screenSize, required this.blurBorders});
+  const PhotoSlide({
+    super.key,
+    required this.photo,
+    required this.screenSize,
+    this.background = SlideBackground.softPhoto,
+  });
 
   /// Creates a ResizeImage provider optimized for the screen size.
   /// This significantly speeds up decoding on slower devices.
@@ -24,6 +30,19 @@ class PhotoSlide extends StatelessWidget {
     );
   }
 
+  List<Widget> _backgroundLayers(ImageProvider imageProvider) {
+    return switch (background) {
+      SlideBackground.black => const [ColoredBox(color: Colors.black)],
+      SlideBackground.softPhoto => [
+        Image(image: imageProvider, fit: BoxFit.cover, gaplessPlayback: true),
+        BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: const ColoredBox(color: Color(0x66000000)),
+        ),
+      ],
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     // Use ResizeImage for faster decoding - loads image at screen resolution
@@ -32,23 +51,8 @@ class PhotoSlide extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (blurBorders) ...[
-          Image(
-            image: imageProvider,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-          ),
-          BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-            color: Colors.black.withOpacity(0.4),
-            ),
-          ),
-        ] else
-          Container(
-            color: Colors.black,
-          ),
-        // 2. Main Image
+        ..._backgroundLayers(imageProvider),
+
         // Positioned.fill gives the Image tight (full-screen) constraints so
         // BoxFit.contain scales the photo up as well as down. A plain Center
         // would leave the Image at its intrinsic size, so smaller-than-screen

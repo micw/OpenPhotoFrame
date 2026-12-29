@@ -8,6 +8,7 @@ import 'package:open_photo_frame/domain/interfaces/playlist_strategy.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/sync_provider.dart';
 import 'package:open_photo_frame/domain/models/photo_entry.dart';
+import 'package:open_photo_frame/domain/models/slide_background.dart';
 import 'package:open_photo_frame/infrastructure/repositories/file_system_photo_repository.dart';
 import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
 
@@ -86,10 +87,8 @@ class MockConfigProvider extends ChangeNotifier implements ConfigProvider {
   set transitionDurationMs(int value) {}
 
   @override
-  bool get blurBorders => true;
-  @override
-  set blurBorders(bool value) {}
-  
+  SlideBackground slideBackground = SlideBackground.softPhoto;
+
   @override
   int get syncIntervalMinutes => _syncIntervalMinutes;
   @override
