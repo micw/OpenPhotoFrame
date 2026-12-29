@@ -264,7 +264,23 @@ class PhotoService extends ChangeNotifier {
     }
   }
 
-  PhotoEntry? nextPhoto() {
+  /// If the cursor itself was removed it now points to its predecessor.
+  bool _pruneHistory(List<PhotoEntry> photos, Set<String> failedPaths) {
+    final paths = photos.map((photo) => photo.file.path).toSet();
+    paths.removeAll(failedPaths);
+    var removedCurrent = false;
+    for (var i = _history.length - 1; i >= 0; i--) {
+      if (paths.contains(_history[i].file.path)) continue;
+      if (i == _historyIndex) removedCurrent = true;
+      if (i <= _historyIndex) _historyIndex--;
+      _history.removeAt(i);
+    }
+    return removedCurrent;
+  }
+
+  PhotoEntry? nextPhoto({Set<String> failedPaths = const {}, String? currentPath}) {
+    final photos = _repository.photos;
+    _pruneHistory(photos, failedPaths);
     // 1. If we are in the past, move forward in history
     if (_historyIndex < _history.length - 1) {
       _historyIndex++;
@@ -272,8 +288,11 @@ class PhotoService extends ChangeNotifier {
     }
 
     // 2. Otherwise, generate new photo
-    final photos = _repository.photos;
-    final photo = _playlistStrategy.nextPhoto(photos);
+    // Retry only untried alternatives, without changing normal shuffle behavior.
+    final candidates = failedPaths.isEmpty ? photos : photos.where((photo) =>
+        photo.file.path != currentPath && !failedPaths.contains(photo.file.path)).toList();
+    if (candidates.isEmpty) return null;
+    final photo = _playlistStrategy.nextPhoto(candidates);
     
     if (photo != null) {
       photo.lastShown = DateTime.now();
@@ -289,13 +308,10 @@ class PhotoService extends ChangeNotifier {
     return photo;
   }
 
-  PhotoEntry? previousPhoto() {
-    if (_historyIndex > 0) {
-      _historyIndex--;
-      return _history[_historyIndex];
-    }
-    // If we are at the start, stay there
-    return _history.isNotEmpty ? _history[_historyIndex] : null;
+  PhotoEntry? previousPhoto({Set<String> failedPaths = const {}}) {
+    final removedCurrent = _pruneHistory(_repository.photos, failedPaths);
+    if (!removedCurrent && _historyIndex > 0) _historyIndex--;
+    return _historyIndex >= 0 ? _history[_historyIndex] : null;
   }
   
   /// Check if a photo is still in the current photo list
