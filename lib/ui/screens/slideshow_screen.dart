@@ -164,7 +164,9 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     _scheduleTimer?.cancel();
     // Native sleep can itself pause Android. Keep the wake check alive in
     // that case, but never start playback until the app really resumes.
-    if (!_inSettings && (_foreground || _nativeLocked)) {
+    // A settings route opened over a dim display still needs the morning
+    // wake (or schedule disable), but must never trigger a new sleep.
+    if ((!_inSettings || _isNight) && (_foreground || _nativeLocked)) {
       final now = widget.now();
       final schedule = DisplaySchedule.at(_config, now);
       final next = schedule.nextTransition;
@@ -174,7 +176,9 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
         // Also notice wall-clock changes, without drifting past a boundary.
         _scheduleTimer = Timer(delay < minute ? delay : minute, _refreshSchedule);
       }
-      _applyDisplay(schedule.isNight ? next : null);
+      if (!_inSettings || !schedule.isNight) {
+        _applyDisplay(schedule.isNight ? next : null);
+      }
     }
     _updateWakelock();
     final play = _foreground && !_inSettings && !_isNight && _photosSubscription != null;
@@ -272,7 +276,14 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     final current = _currentPhoto;
     final latest = current == null ? null : service.photoAtPath(current.file.path);
     if (current != null && identical(current, latest)) {
-      if (resuming) _startTimer();
+      if (resuming) {
+        _startTimer();
+        // A result received while inactive or in settings was discarded.
+        if (!current.exifLoaded ||
+            (current.hasLocation && _config.geocodingEnabled && _currentLocationName == null)) {
+          _loadMetadata(_slides.last, locationOnly: current.exifLoaded);
+        }
+      }
       // A pending photo may have disappeared even if the visible one survived.
       if (_pendingPhoto != null && !service.containsPhoto(_pendingPhoto!)) {
         _transitionId++;
@@ -394,14 +405,13 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
       slideDirection: slideDirection,
     );
 
-    // Log EXIF metadata when displaying a photo
-    _logPhotoMetadata(photo);
-
     setState(() {
       _isLoading = false;
       _currentPhoto = photo;
+      _currentLocationName = null;
       _slides.add(newItem);
     });
+    _loadMetadata(newItem);
 
     // Start animation
     controller.forward().then((_) {
@@ -417,21 +427,27 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     });
   }
 
+  void _loadMetadata(_SlideItem slide, {bool locationOnly = false}) {
+    // A quick resume may precede the original request's completion.
+    if (slide.loadingMetadata) return;
+    slide.loadingMetadata = true;
+    final pending = locationOnly ? _resolveLocation(slide) : _logPhotoMetadata(slide);
+    pending.whenComplete(() => slide.loadingMetadata = false);
+  }
+
+  bool _isActiveSlide(_SlideItem slide) =>
+      _canPlay && _slides.isNotEmpty && _slides.last == slide;
+
   /// Loads EXIF metadata lazily and logs it
-  Future<void> _logPhotoMetadata(PhotoEntry photo) async {
-    final config = context.read<ConfigProvider>();
-    
-    // Reset location name for new photo
-    if (mounted) {
-      setState(() => _currentLocationName = null);
-    }
-    
+  Future<void> _logPhotoMetadata(_SlideItem slide) async {
+    final photo = slide.photo;
+
     // Load EXIF data lazily if not already loaded
     if (!photo.exifLoaded) {
       try {
         final metadataProvider = context.read<MetadataProvider>();
         final exif = await metadataProvider.getExifMetadata(photo.file);
-        if (!_canPlay || _currentPhoto != photo) return;
+        if (!_isActiveSlide(slide)) return;
         photo.setExifMetadata(
           captureDate: exif.captureDate,
           latitude: exif.location?.latitude,
@@ -440,7 +456,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
         // Trigger rebuild to show updated EXIF data in overlay
         if (mounted) setState(() {});
       } catch (e) {
-        if (!_canPlay || _currentPhoto != photo) return;
+        if (!_isActiveSlide(slide)) return;
         _log.warning('Failed to load EXIF for ${photo.file.path}: $e');
         photo.setExifMetadata(); // Mark as loaded (with no data)
       }
@@ -457,22 +473,22 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     
     if (photo.hasLocation) {
       buffer.write(' | GPS: (${photo.latitude!.toStringAsFixed(4)}, ${photo.longitude!.toStringAsFixed(4)})');
-      
-      // Reverse geocode only if enabled in settings
-      if (config.geocodingEnabled) {
-        _geocodingService.getLocationName(photo.latitude!, photo.longitude!).then((location) {
-          if (location != null) {
-            _log.info('Location: $location');
-            // Update UI with location name
-            if (_canPlay && _currentPhoto == photo) {
-              setState(() => _currentLocationName = location);
-            }
-          }
-        });
-      }
     }
-    
     _log.info(buffer.toString());
+    if (photo.hasLocation && _config.geocodingEnabled) {
+      await _resolveLocation(slide);
+    }
+  }
+
+  Future<void> _resolveLocation(_SlideItem slide) async {
+    final photo = slide.photo;
+    final geocoder = context.read<GeocodingService?>() ?? _geocodingService;
+    final location = await geocoder.getLocationName(photo.latitude!, photo.longitude!);
+    if (!_isActiveSlide(slide)) return;
+    if (location != null && _config.geocodingEnabled) {
+      _log.info('Location: $location');
+      setState(() => _currentLocationName = location);
+    }
   }
 
   Future<bool> _preloadImage(PhotoEntry photo, int id) async {
@@ -712,6 +728,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
 
 class _SlideItem {
   final PhotoEntry photo;
+  bool loadingMetadata = false;
   final AnimationController controller;
   final SlideDirection? slideDirection; // null = fade, left/right = slide
 
