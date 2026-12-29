@@ -28,6 +28,8 @@ class ScreenControlHandler(private val context: Context) {
         private const val WAKE_LOCK_TAG = "OpenPhotoFrame:WakeUp"
     }
 
+    private val wakeSchedule = WakeSchedule.from(context)
+
     private val devicePolicyManager: DevicePolicyManager by lazy {
         context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
     }
@@ -65,15 +67,13 @@ class ScreenControlHandler(private val context: Context) {
                 "scheduleWakeUp" -> {
                     val wakeTimeMillis = call.argument<Long>("wakeTimeMillis")
                     if (wakeTimeMillis != null) {
-                        scheduleWakeUp(wakeTimeMillis)
-                        result.success(true)
+                        result.success(scheduleWakeUp(wakeTimeMillis))
                     } else {
                         result.error("INVALID_ARGUMENT", "wakeTimeMillis is required", null)
                     }
                 }
                 "cancelScheduledWakeUp" -> {
-                    cancelScheduledWakeUp()
-                    result.success(true)
+                    result.success(cancelScheduledWakeUp())
                 }
                 "wakeScreenNow" -> {
                     wakeScreenNow()
@@ -146,7 +146,8 @@ class ScreenControlHandler(private val context: Context) {
      * Requires Device Admin to be enabled.
      */
     fun turnScreenOff(): Boolean {
-        return try {
+        if (!wakeSchedule.consumeForLock()) return false
+        val locked = try {
             if (isDeviceAdminEnabled()) {
                 Log.d(TAG, "Turning screen off via lockNow()")
                 devicePolicyManager.lockNow()
@@ -159,57 +160,44 @@ class ScreenControlHandler(private val context: Context) {
             Log.e(TAG, "Failed to turn screen off: ${e.message}")
             false
         }
+        if (!locked) cancelScheduledWakeUp()
+        return locked
     }
 
-    /**
-     * Schedule a wake-up at the specified time.
-     */
-    fun scheduleWakeUp(wakeTimeMillis: Long) {
-        val intent = Intent(context, WakeReceiver::class.java).apply {
-            action = WAKE_ACTION
-        }
-        
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            0,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+    private fun wakeIntent(): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        0,
+        Intent(context, WakeReceiver::class.java).setAction(WAKE_ACTION),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
 
-        // Cancel any existing alarm
-        alarmManager.cancel(pendingIntent)
-
-        // Schedule new alarm
-        Log.d(TAG, "Scheduling wake-up at $wakeTimeMillis (in ${(wakeTimeMillis - System.currentTimeMillis()) / 1000}s)")
-        
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            // setAlarmClock is the most reliable for waking device
+    fun scheduleWakeUp(wakeTimeMillis: Long): Boolean = wakeSchedule.schedule(wakeTimeMillis) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                return@schedule false
+            }
+            // The same PendingIntent replaces the alarm without first cancelling it.
+            val pendingIntent = wakeIntent()
             alarmManager.setAlarmClock(
                 AlarmManager.AlarmClockInfo(wakeTimeMillis, pendingIntent),
                 pendingIntent
             )
-        } else {
-            alarmManager.setExact(AlarmManager.RTC_WAKEUP, wakeTimeMillis, pendingIntent)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to schedule wake-up", e)
+            false
         }
     }
 
-    /**
-     * Cancel any scheduled wake-up.
-     */
-    fun cancelScheduledWakeUp() {
-        val intent = Intent(context, WakeReceiver::class.java).apply {
-            action = WAKE_ACTION
+    fun cancelScheduledWakeUp(): Boolean {
+        wakeSchedule.clear()
+        return try {
+            alarmManager.cancel(wakeIntent())
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to cancel wake-up", e)
+            false
         }
-        
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            0,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        
-        alarmManager.cancel(pendingIntent)
-        Log.d(TAG, "Cancelled scheduled wake-up")
     }
 
     /**
