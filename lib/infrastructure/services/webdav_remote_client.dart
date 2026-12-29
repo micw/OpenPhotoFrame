@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:webdav_client/webdav_client.dart' as webdav;
+import 'package:xml/xml.dart';
 
 class NextcloudPublicShare {
   const NextcloudPublicShare({
@@ -43,6 +44,7 @@ class WebDavRemoteEntry {
     required this.isDirectory,
     this.modifiedAt,
     this.sizeBytes,
+    this.etag,
   });
 
   final String path;
@@ -50,9 +52,11 @@ class WebDavRemoteEntry {
   final bool isDirectory;
   final DateTime? modifiedAt;
   final int? sizeBytes;
+  final String? etag;
 }
 
 abstract class WebDavRemoteClient {
+  /// Return every child, or throw. A successful empty list permits cleanup.
   Future<List<WebDavRemoteEntry>> readDir(String path);
 
   Future<void> downloadFile(
@@ -113,18 +117,100 @@ class WebDavRemoteClientImpl implements WebDavRemoteClient {
   @override
   Future<List<WebDavRemoteEntry>> readDir(String path) async {
     _client.setConnectTimeout(_defaultConnectTimeout.inMilliseconds);
-    final entries = await _client.readDir(path);
-    return entries
-        .map(
-          (entry) => WebDavRemoteEntry(
-            path: entry.path ?? '',
-            name: entry.name ?? '',
-            isDirectory: entry.isDir == true,
-            modifiedAt: entry.mTime,
-            sizeBytes: entry.size,
-          ),
-        )
-        .toList(growable: false);
+    // webdav_client.readDir silently drops failed resources from a 207.
+    // Inspect each result instead: partial scans must never authorize deletion.
+    final directory = path.endsWith('/') ? path : '$path/';
+    final response = await _client.c.wdPropfind(
+      _client,
+      _encodePath(directory),
+      true,
+      '<propfind xmlns="DAV:"><prop><resourcetype/><getcontentlength/>'
+      '<getlastmodified/><getetag/></prop></propfind>',
+    );
+    final root = XmlDocument.parse(response.data as String).rootElement;
+    if (root.name.local != 'multistatus' || root.name.namespaceUri != 'DAV:') {
+      throw const FormatException('Expected WebDAV multistatus');
+    }
+
+    final parent = _pathOf(response.realUri);
+    final entries = <WebDavRemoteEntry>[];
+    var foundDirectory = false;
+    for (final result in root.childElements) {
+      if (result.name.local == 'responsedescription') continue;
+      if (result.name.local != 'response' ||
+          result.name.namespaceUri != 'DAV:') {
+        throw const FormatException('Unexpected WebDAV listing result');
+      }
+      final href = result
+          .findElements('href', namespace: 'DAV:')
+          .single
+          .innerText;
+      if (href.isEmpty) throw const FormatException('Missing WebDAV path');
+      final resource = _pathOf(Uri.parse(href));
+      final props = _properties(result);
+      final type = props['resourcetype']!;
+      final isDirectory =
+          type.getElement('collection', namespace: 'DAV:') != null;
+      if (resource == parent && isDirectory && !foundDirectory) {
+        foundDirectory = true;
+        continue;
+      }
+      final name = resource.split('/').last;
+      if (name.isEmpty || resource != '$parent/$name') {
+        throw const FormatException('Unexpected WebDAV resource path');
+      }
+      final size = props['getcontentlength']?.innerText.trim();
+      final modified = props['getlastmodified']?.innerText.trim();
+      final etag = props['getetag']?.innerText.trim();
+      entries.add(
+        WebDavRemoteEntry(
+          name: name,
+          path: '$directory$name${isDirectory ? '/' : ''}',
+          isDirectory: isDirectory,
+          sizeBytes: size == null || size.isEmpty ? null : int.parse(size),
+          modifiedAt: modified == null || modified.isEmpty
+              ? null
+              : HttpDate.parse(modified),
+          etag: etag == null || etag.isEmpty ? null : etag,
+        ),
+      );
+    }
+    if (!foundDirectory) {
+      throw const FormatException('Missing WebDAV directory response');
+    }
+    return entries;
+  }
+
+  static String _encodePath(String path) =>
+      path.split('/').map(Uri.encodeComponent).join('/');
+
+  static String _pathOf(Uri uri) =>
+      Uri.decodeComponent(uri.path).replaceFirst(RegExp(r'/$'), '');
+
+  static Map<String, XmlElement> _properties(XmlElement result) {
+    final properties = <String, XmlElement>{};
+    for (final group in result.findElements('propstat', namespace: 'DAV:')) {
+      final status = group
+          .findElements('status', namespace: 'DAV:')
+          .single
+          .innerText;
+      final code = status.trim().split(RegExp(r'\s+'))[1];
+      if (code == '404') continue; // Optional properties may be unavailable.
+      if (code != '200') {
+        throw FormatException('WebDAV property error: $status');
+      }
+      final prop = group.findElements('prop', namespace: 'DAV:').single;
+      for (final child in prop.childElements) {
+        if (child.name.namespaceUri == 'DAV:') {
+          properties[child.name.local] = child;
+        }
+      }
+    }
+    if (!properties.containsKey('resourcetype') ||
+        result.getElement('status', namespace: 'DAV:') != null) {
+      throw const FormatException('Incomplete WebDAV resource');
+    }
+    return properties;
   }
 
   @override
@@ -160,7 +246,7 @@ class WebDavRemoteClientImpl implements WebDavRemoteClient {
 
     try {
       await _client.read2File(
-        remotePath,
+        _encodePath(remotePath),
         localPath,
         cancelToken: cancelToken,
         onProgress: (count, total) {

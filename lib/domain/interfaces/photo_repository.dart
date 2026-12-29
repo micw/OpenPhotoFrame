@@ -1,5 +1,10 @@
 import '../models/photo_entry.dart';
 
+/// Receives explicit sync results even when platform file events are unavailable.
+abstract interface class RefreshablePhotoRepository implements PhotoRepository {
+  Future<void> refresh({Set<String> changedPaths = const {}});
+}
+
 abstract class PhotoRepository {
   /// The current list of available photos.
   List<PhotoEntry> get photos;

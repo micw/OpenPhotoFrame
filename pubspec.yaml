@@ -54,6 +54,7 @@ dependencies:
   http: ^1.2.0
   intl: ^0.20.2
   sqlite3: ^3.5.2
+  xml: ^6.6.1
 
 # Build SQLite from the reviewed source on every platform, including F-Droid.
 hooks:

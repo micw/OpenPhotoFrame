@@ -224,11 +224,16 @@ class JsonConfigService extends ConfigProvider {
     }
   }
 
+  // Invalidate a running sync immediately, not only after asynchronous save().
+  int _syncRevision = 0;
+  int get syncRevision => _syncRevision;
+
   @override
   String get activeSourceType => _config['active_source'] ?? '';
   
   @override
   set activeSourceType(String value) {
+    if (value != activeSourceType) _syncRevision++;
     _config['active_source'] = value;
   }
 
@@ -240,6 +245,11 @@ class JsonConfigService extends ConfigProvider {
   
   @override
   void setSourceConfig(String type, Map<String, dynamic> config) {
+    if (type == 'nextcloud_link') {
+      final before = getSourceConfig(type)..remove('cached_folders');
+      final after = Map.of(config)..remove('cached_folders');
+      if (jsonEncode(before) != jsonEncode(after)) _syncRevision++;
+    }
     _config['sources'] ??= <String, dynamic>{};
     (_config['sources'] as Map<String, dynamic>)[type] = config;
   }
@@ -285,6 +295,7 @@ class JsonConfigService extends ConfigProvider {
   
   @override
   set deleteOrphanedFiles(bool value) {
+    if (value != deleteOrphanedFiles) _syncRevision++;
     _config['delete_orphaned_files'] = value;
   }
   
@@ -465,6 +476,7 @@ class JsonConfigService extends ConfigProvider {
   
   @override
   set customPhotoPath(String? value) {
+    if (value != customPhotoPath) _syncRevision++;
     if (value == null) {
       _config.remove('custom_photo_path');
     } else {

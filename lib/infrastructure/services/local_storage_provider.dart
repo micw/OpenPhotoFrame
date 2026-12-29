@@ -34,7 +34,7 @@ class LocalStorageProvider implements StorageProvider {
   void suspendSync() => _syncSuspended = true;
 
   @override
-  bool get isReadOnly => _syncSuspended || _custom || _devicePhotos;
+  bool get isReadOnly => _syncSuspended || !isWebDav;
 
   bool get isWebDav =>
       !_custom && !_devicePhotos && _config.activeSourceType == 'nextcloud_link';

@@ -47,6 +47,8 @@ class PhotoService extends ChangeNotifier {
   // Sync state management
   bool _isSyncing = false;
   bool _cancelRequested = false;
+  ManagedPhotoSync? _activeSync;
+  bool _disposed = false;
   Completer<void>? _currentSyncCompleter;
   SyncProgress? _syncProgress;
   SyncStatus? _syncStatus;
@@ -129,7 +131,7 @@ class PhotoService extends ChangeNotifier {
       changed = true;
     }
 
-    if (changed) {
+    if (changed && !_disposed) {
       notifyListeners();
     }
   }
@@ -198,6 +200,7 @@ class PhotoService extends ChangeNotifier {
     if (_isSyncing) {
       _log.info("Cancelling current sync...");
       _cancelRequested = true;
+      _activeSync?.cancel();
       
       // Wait for the current sync to finish
       if (_currentSyncCompleter != null) {
@@ -217,7 +220,7 @@ class PhotoService extends ChangeNotifier {
       return;
     }
     
-    if (_isSyncing) return; // Double-check
+    if (_isSyncing || _disposed) return;
     
     _cancelRequested = false;
     _currentSyncCompleter = Completer<void>();
@@ -233,12 +236,25 @@ class PhotoService extends ChangeNotifier {
       // Create a fresh SyncProvider with current config settings
       final syncProvider = _syncProviderFactory();
       _log.info("Starting sync (delete orphaned: $deleteOrphaned)");
-      await syncProvider.sync(
-        deleteOrphanedFiles: deleteOrphaned,
-        onProgress: (progress) {
-          _updateSyncState(progress: progress);
-        },
-      );
+      if (syncProvider is ManagedPhotoSync) _activeSync = syncProvider;
+      try {
+        await syncProvider.sync(
+          deleteOrphanedFiles: deleteOrphaned,
+          onProgress: (progress) => _updateSyncState(progress: progress),
+        );
+      } finally {
+        // Refresh completed writes even if a later download failed. A stale
+        // source must not publish its snapshot into a different collection.
+        final run = _activeSync;
+        if (run != null && !run.invalidated && !_disposed &&
+            _repository is RefreshablePhotoRepository) {
+          await _repository.refresh(changedPaths: run.changedPaths);
+        }
+      }
+      if (_cancelRequested || _disposed || _activeSync?.invalidated == true) {
+        _updateSyncState(status: const SyncStatus.cancelled());
+        return;
+      }
       
       // Save timestamp of successful sync
       _configProvider.lastSuccessfulSync = DateTime.now();
@@ -246,9 +262,8 @@ class PhotoService extends ChangeNotifier {
       
       _log.info("Sync completed successfully");
       _updateSyncState(status: const SyncStatus.success());
-      // Repository watcher will pick up changes automatically
     } catch (e, stackTrace) {
-      if (_cancelRequested) {
+      if (_cancelRequested || _disposed || _activeSync?.invalidated == true) {
         _log.info("Sync was cancelled");
         _updateSyncState(status: const SyncStatus.cancelled());
       } else {
@@ -257,6 +272,7 @@ class PhotoService extends ChangeNotifier {
         rethrow;
       }
     } finally {
+      _activeSync = null;
       _cancelRequested = false;
       _currentSyncCompleter?.complete();
       _currentSyncCompleter = null;
@@ -327,6 +343,8 @@ class PhotoService extends ChangeNotifier {
   
   @override
   void dispose() {
+    _disposed = true;
+    _activeSync?.cancel();
     _syncLoopRunning = false;
     _directoryChangeSubscription?.cancel();
     _repository.dispose();

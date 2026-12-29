@@ -60,6 +60,13 @@ class SyncFolderProgress {
 
 typedef SyncProgressCallback = void Function(SyncProgress progress);
 
+/// A single sync run tied to one immutable source selection.
+abstract interface class ManagedPhotoSync implements SyncProvider {
+  bool get invalidated;
+  Set<String> get changedPaths;
+  void cancel();
+}
+
 abstract class SyncProvider {
   /// Starts the synchronization process.
   /// If [deleteOrphanedFiles] is true, local files not present on the server will be deleted.

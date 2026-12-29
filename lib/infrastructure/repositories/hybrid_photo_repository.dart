@@ -23,7 +23,7 @@ const PermissionRequestOption _devicePhotoPermissionRequest =
 /// 
 /// - For 'app_folder' and 'local_folder': Uses FileSystem scanning
 /// - For 'device_photos': Uses Android MediaStore API
-class HybridPhotoRepository implements PhotoRepository {
+class HybridPhotoRepository implements RefreshablePhotoRepository {
   final StorageProvider _storageProvider;
   final MetadataProvider _metadataProvider;
   final ConfigProvider _config;
@@ -33,6 +33,7 @@ class HybridPhotoRepository implements PhotoRepository {
   final String Function() _sourceKey;
   final _photosController = StreamController<void>.broadcast();
   Map<String, PhotoEntry> _photos = {};
+  final _changedPaths = <String>{};
   int _generation = 0;
   int _scanId = 0;
   StreamSubscription<FileSystemEvent>? _dirWatcher;
@@ -66,6 +67,7 @@ class HybridPhotoRepository implements PhotoRepository {
     final generation = ++_generation;
     ++_scanId;
     _photos = {};
+    _changedPaths.clear();
     // Never leave the previous source visible while the next one is empty,
     // slow or inaccessible. This also invalidates pending slide preloads.
     if (!_photosController.isClosed) _photosController.add(null);
@@ -82,11 +84,15 @@ class HybridPhotoRepository implements PhotoRepository {
     await watcher?.cancel();
   }
 
-  Future<void> refresh() async {
+  /// Absolute paths of known replacements invalidate even same-size, same-time
+  /// entries. Keep them pending if a watcher supersedes this scan.
+  @override
+  Future<void> refresh({Set<String> changedPaths = const {}}) async {
     if (_photosController.isClosed) return;
     final generation = _generation;
     final source = _sourceKey();
     final scanId = ++_scanId;
+    _changedPaths.addAll(changedPaths);
     bool active() => generation == _generation && source == _sourceKey();
     bool current() => scanId == _scanId && active();
 
@@ -120,6 +126,7 @@ class HybridPhotoRepository implements PhotoRepository {
       } catch (e) {
         _log.warning('Could not record photo observations', e);
       }
+      _changedPaths.clear();
       _photos = next;
       _photosController.add(null);
     } catch (e) {
@@ -130,7 +137,8 @@ class HybridPhotoRepository implements PhotoRepository {
   PhotoEntry? _unchanged(String key, File file, DateTime date, int size) {
     final cached = _photos[key];
     if (cached == null || cached.file.path != file.path ||
-        cached.date != date || cached.sizeBytes != size) {
+        cached.date != date || cached.sizeBytes != size ||
+        _changedPaths.contains(file.path)) {
       return null;
     }
     return cached;
