@@ -140,6 +140,9 @@ Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before
 
 ## 📄 License
 
-This project is licensed under the **GNU General Public License v3.0**.
+OpenPhotoFrame is licensed under the **GNU General Public License, version 3 only**
+(`GPL-3.0-only`). See [LICENSE](LICENSE) for the full text. Third-party components
+and assets retain their own licenses.
 
-See the [LICENSE](LICENSE) file for details.
+The [contributor agreement](CLA.md) concerns contributions to this repository.
+You do not need to sign it to use, modify or redistribute the app under the GPL.

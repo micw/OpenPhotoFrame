@@ -1,27 +1,44 @@
 # Contributing to OpenPhotoFrame
 
-We love your input! We want to make contributing to this project as easy and transparent as possible, whether it's:
+Bug reports, feature requests and discussion do not require a contributor
+agreement. Please avoid sharing photos, GPS data, credentials or public share
+tokens when reporting a problem.
 
-- Reporting a bug
-- Discussing the current state of the code
-- Submitting a fix
-- Proposing new features
+## Before submitting changes
 
-## Contributor License Agreement (CLA)
+1. Find or open a GitHub issue describing the problem and expected behavior.
+2. Work on a separate branch and keep the change independently reviewable.
+3. Add regression tests where applicable. Include the issue link, rationale,
+   test results and any relevant device checks in the pull request.
+4. Identify all contributors and disclose third-party sources, license terms
+   and relevant tool-generated material. Wait for maintainer review before merge.
 
-By contributing to OpenPhotoFrame, you agree that your contributions will be licensed under its **GNU General Public License v3.0**.
+## Individual contributor agreement
 
-However, to allow the project owner to offer commercial licenses (Dual Licensing) and ensure the long-term sustainability of the project, we require all contributors to sign a **Contributor License Agreement (CLA)**.
+The public project is [GPL-3.0-only](LICENSE). In addition, we ask each person
+contributing material for inclusion to grant the project owner rights to offer
+it under other terms, **including commercial and proprietary licenses**.
+You keep your copyright. This is not a requirement for using or forking the app.
 
-*   **What this means:** You keep the copyright to your code, but you give the project owner the right to use it, including the right to relicense it (e.g., for commercial customers).
-*   **How to sign:** When you open a Pull Request, a bot will automatically ask you to agree to the CLA if you haven't already.
+Read [the individual CLA v1.0](CLA.md) on the **target branch**, not a copy
+modified by the proposed change. If you have authority to agree, post this
+exact text as a separate public comment on **each** pull request containing
+your work, using your own GitHub account:
 
-## Pull Request Process
+```text
+I agree to the OpenPhotoFrame Individual CLA v1.0 (SHA-256: fc73cad3e4f9d32e5bca9780cd4465ebb6e39347318f6a2b655901d0c6a4c6ca) for my contributions to this pull request.
+```
 
-1.  Ensure any install or build dependencies are removed before the end of the layer when doing a build.
-2.  Update the README.md with details of changes to the interface, this includes new environment variables, exposed ports, useful file locations and container parameters.
-3.  You may merge the Pull Request in once you have the sign-off of two other developers, or if you do not have permission to do that, you may request the second reviewer to merge it for you.
+The digest identifies the exact agreement. To verify it for a PR targeting
+`master`, fetch the upstream branch and run `git show origin/master:CLA.md | sha256sum`
+with `origin` pointing at this project. If the digest differs, stop and ask.
+Your public GitHub identity, comment, timestamp and the request identify the
+acceptance. Do not post private information. A maintainer can verify the
+comment without a bot. Do not sign for anyone else, including automated tools.
+If your employer owns your work, or rights are unclear, contact the maintainer
+before submitting it. The project owner does not need to grant rights to himself.
 
-## Any questions?
-
-Feel free to open an issue to discuss!
+Maintainers: verify the actual authors, any unlinked commits and third-party
+terms, including for cherry-picks and manual imports. Do not infer consent
+from authorship, a submitted patch or a green automated check. Record the
+agreement version, commit range and comment permalinks before merging.
