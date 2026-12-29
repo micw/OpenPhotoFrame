@@ -268,18 +268,42 @@ void main() {
     final blocker = await put(target, 'a');
     await put(manual, 'a/first.jpg');
     final missing = await put(manual, 'b.jpg');
-    await put(manual, 'c.jpg');
+    final pending = await put(manual, 'c.jpg', 'first');
+    await pending.setLastModified(DateTime.utc(2020));
+    final stamp = await pending.lastModified();
     await expectLater(migrate(), throwsA(isA<FileSystemException>()));
     await blocker.rename('${target.path}/blocker');
     await missing.rename('${manual.path}/renamed.jpg');
-    final replacement = await put(manual, 'c.jpg', 'new manual photo');
+    final replacement = await put(manual, 'c.jpg', 'other');
+    await replacement.setLastModified(stamp);
     await migrate();
     expect(await photo(target, 'a/first.jpg').exists(), isTrue);
     expect(await photo(manual, 'renamed.jpg').exists(), isTrue);
-    expect(await replacement.readAsString(), 'new manual photo');
+    expect(await replacement.readAsString(), 'other');
     expect(await photo(target, 'b.jpg').exists(), isFalse);
     expect(await photo(target, 'c.jpg').exists(), isFalse);
   });
+
+  test(
+    'collision suffix cannot occupy another photo’s parent directory',
+    () async {
+      select(share);
+      final target = await storage.getPhotoDirectory();
+      await put(target, 'a.jpg', 'existing');
+      await put(manual, 'a.jpg', 'incoming');
+      await put(manual, 'a (migrated 1).jpg/b.jpg', 'nested');
+      await migrate();
+      expect(await photo(target, 'a.jpg').readAsString(), 'existing');
+      expect(
+        await photo(target, 'a (migrated 1).jpg/b.jpg').readAsString(),
+        'nested',
+      );
+      expect(
+        await photo(target, 'a (migrated 2).jpg').readAsString(),
+        'incoming',
+      );
+    },
+  );
 
   test('validate the full plan before moving a single photo', () async {
     select(share);

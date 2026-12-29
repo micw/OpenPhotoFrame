@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'local_storage_provider.dart';
@@ -88,7 +89,8 @@ class StorageMigration {
     if (manual.path != plan['manual']) {
       throw StateError('Migration source directory changed');
     }
-    if (!plan.containsKey('photos')) {
+    final resuming = plan.containsKey('photos');
+    if (!resuming) {
       final target = await _storage.getWebDavDirectory(key);
       final photos = await _snapshot(manual, target);
       if (photos.isEmpty) return _write(marker, _done);
@@ -101,7 +103,7 @@ class StorageMigration {
     final target = await _storage.getWebDavDirectory(key, create: true);
     await _requireDirectory(manual);
     for (final move in moves) {
-      await _move(manual, target, move);
+      await _move(manual, target, move, resuming: resuming);
     }
     await _write(marker, _done);
   }
@@ -142,7 +144,15 @@ class StorageMigration {
     }
     // Reserve all original names up front: an alternative generated for one
     // collision may itself be the name of a different legacy photo.
-    final reserved = files.map((name) => name.toLowerCase()).toSet();
+    final reserved = <String>{};
+    for (final name in files) {
+      var path = name.toLowerCase();
+      while (reserved.add(path)) {
+        final separator = path.lastIndexOf(Platform.pathSeparator);
+        if (separator < 0) break;
+        path = path.substring(0, separator);
+      }
+    }
     final photos = <String, dynamic>{};
     for (final relative in files..sort()) {
       final stat = await File('${manual.path}/$relative').stat();
@@ -167,10 +177,16 @@ class StorageMigration {
         'to': destination.split(Platform.pathSeparator).last,
         'size': stat.size,
         'modified': stat.modified.microsecondsSinceEpoch,
+        'digest': await _digest(File('${manual.path}/$relative')),
       };
     }
     return photos;
   }
+
+  // Stream once when planning. Only an interrupted attempt needs to reread
+  // pending files, which may have been replaced with identical size and date.
+  Future<String> _digest(File file) async =>
+      (await sha256.bind(file.openRead()).single).toString();
 
   List<_Move> _validateMoves(Object? photos) {
     const invalid = FormatException('Invalid storage migration moves');
@@ -181,7 +197,9 @@ class StorageMigration {
       final parts = entry.key.split(Platform.pathSeparator);
       final value = entry.value;
       if (value is! Map<String, dynamic> ||
-          value.length != 3 ||
+          value.length != 4 ||
+          value['digest'] is! String ||
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(value['digest'] as String) ||
           value['to'] is! String ||
           value['size'] is! int ||
           value['modified'] is! int) {
@@ -212,6 +230,7 @@ class StorageMigration {
         to: to,
         size: value['size'] as int,
         modified: value['modified'] as int,
+        digest: value['digest'] as String,
       ));
     }
     return moves;
@@ -227,7 +246,12 @@ class StorageMigration {
     }
   }
 
-  Future<void> _move(Directory manual, Directory target, _Move move) async {
+  Future<void> _move(
+    Directory manual,
+    Directory target,
+    _Move move, {
+    required bool resuming,
+  }) async {
     for (final part in move.parents) {
       target = Directory('${target.path}/$part');
       if (!await target.exists()) await target.create();
@@ -261,7 +285,8 @@ class StorageMigration {
     // A pending path may have been replaced before its first move. Leave
     // anything that no longer matches the original snapshot in manual storage.
     if (stat.size != move.size ||
-        stat.modified.microsecondsSinceEpoch != move.modified) {
+        stat.modified.microsecondsSinceEpoch != move.modified ||
+        (resuming && await _digest(file) != move.digest)) {
       return;
     }
     if (FileSystemEntity.typeSync(destination, followLinks: false) ==
@@ -277,4 +302,5 @@ typedef _Move = ({
   String to,
   int size,
   int modified,
+  String digest,
 });
