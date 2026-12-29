@@ -213,15 +213,17 @@ class PhotoService extends ChangeNotifier {
       return;
     }
     // Preserve the initial daytime fetch even when periodic sync is off.
-    unawaited(triggerSync().catchError((Object error, StackTrace stack) {
+    unawaited(_restartSync(automatic: true).catchError((Object error, StackTrace stack) {
       _log.warning('Initial sync failed', error, stack);
     }));
   }
 
   /// Triggers a manual sync. If a sync is already running, it will be cancelled first.
   /// Returns a Future that completes when the new sync is done.
-  Future<void> triggerSync() async {
-    _log.info("Manual sync triggered");
+  Future<void> triggerSync() => _restartSync(automatic: false);
+
+  Future<void> _restartSync({required bool automatic}) async {
+    if (_disposed) return;
     
     // If a sync is already running, request cancellation and wait for it
     if (_isSyncing) {
@@ -235,7 +237,14 @@ class PhotoService extends ChangeNotifier {
       }
     }
     
-    // Now execute the new sync
+    // Cancelling a download can take us past bedtime. Only an explicit
+    // button press is allowed to bypass the schedule after that wait.
+    if (_disposed) return;
+    if (automatic && DisplaySchedule.at(_configProvider, _now()).isNight) {
+      _lastAttemptFinished = null;
+      recheckAutoSync();
+      return;
+    }
     await _executeSync();
   }
   

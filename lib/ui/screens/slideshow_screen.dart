@@ -157,6 +157,8 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     super.didChangeAppLifecycleState(state);
     
     _foreground = state == AppLifecycleState.resumed;
+    // Android may suspend timers even with the settings route on top.
+    if (_foreground) context.read<PhotoService>().recheckAutoSync();
     _refreshSchedule();
   }
 

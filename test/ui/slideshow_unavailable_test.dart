@@ -79,6 +79,10 @@ class _Service extends PhotoService {
       );
 
   // Use real history and selection without starting background sync.
+  int syncRechecks = 0;
+  @override
+  void recheckAutoSync() => syncRechecks++;
+
   Completer<void>? initializing;
   @override
   Future<void> initialize() async => initializing?.future;
@@ -591,7 +595,9 @@ void main() {
     await tester.tapAt(const Offset(400, 300));
     await tester.pumpAndSettle();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    final beforeResume = service.syncRechecks;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(service.syncRechecks, beforeResume + 1);
     repository.photos.remove(a);
     repository.changes.add(null);
     await tester.pump(const Duration(minutes: 1));

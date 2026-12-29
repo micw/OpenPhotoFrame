@@ -108,6 +108,23 @@ void main() {
     service.dispose();
   });
 
+  testWidgets('a source change waiting on an old sync rechecks bedtime', (
+    tester,
+  ) async {
+    await start(tester, DateTime(2026, 12, 29, 21, 59));
+    sync.running = Completer<void>();
+    final manual = service.triggerSync();
+    service.sourceConfigured();
+    now = DateTime(2026, 12, 29, 22, 1);
+    sync.running!.complete();
+    await manual;
+    await tester.pump(Duration.zero);
+    expect(sync.count, 2);
+    await advance(tester, const Duration(hours: 9, minutes: 59));
+    expect(sync.count, 3);
+    service.dispose();
+  });
+
   testWidgets('a manual night sync resets the due time without reentrancy', (
     tester,
   ) async {
