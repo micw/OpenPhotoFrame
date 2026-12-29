@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -466,16 +467,11 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     
     // Preload the image before starting the transition
     // Use ResizeImage for faster decoding on slower devices
-    final imageProvider = PhotoSlide.createOptimizedProvider(photo.file, _screenSize!);
-    try {
-      await _preloadImage(imageProvider);
-    } catch (e) {
-      print('Failed to preload image: $e');
-      // Continue anyway - the image might still load
-    }
+    final background = await _prepareSlide(photo);
 
     // Check if this transition is still valid (not superseded by a newer one)
     if (!mounted || myTransitionId != _transitionId) {
+      background?.dispose();
       return; // A newer transition was started, abort this one
     }
 
@@ -505,6 +501,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
       photo: photo,
       controller: controller,
       slideDirection: slideDirection,
+      background: background,
     );
 
     // Log EXIF metadata when displaying a photo
@@ -522,7 +519,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
       if (mounted && _slides.contains(newItem)) {
         setState(() {
           while (_slides.first != newItem) {
-            _slides.first.controller.dispose();
+            _slides.first.dispose();
             _slides.removeAt(0);
           }
         });
@@ -586,14 +583,49 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     _log.info(buffer.toString());
   }
 
-  /// Preloads an image and waits for it to be fully decoded
-  Future<void> _preloadImage(ImageProvider provider) {
-    final completer = Completer<void>();
+  /// Decodes [photo] so that it can appear at once, and returns its blurred
+  /// background if that is switched on.
+  Future<ui.Image?> _prepareSlide(PhotoEntry photo) async {
+    final size = MediaQuery.sizeOf(context);
+    final config = context.read<ConfigProvider>();
+    ImageInfo? decoded;
+    try {
+      decoded = await _preloadImage(
+        PhotoSlide.createOptimizedProvider(photo.file, _screenSize!),
+      );
+      if (!config.blurBorders || size.isEmpty) return null;
+      return await PhotoSlide.renderBackground(decoded.image, size);
+    } catch (e) {
+      print('Failed to preload image: $e');
+      // Continue anyway - the image might still load
+      return null;
+    } finally {
+      decoded?.dispose();
+    }
+  }
+
+  /// Adds the background to the current slide after blur is switched on.
+  Future<void> _addMissingBackground() async {
+    if (_slides.isEmpty || _slides.last.background != null) return;
+    final slide = _slides.last;
+    final background = await _prepareSlide(slide.photo);
+    if (background == null) return;
+    if (!mounted || !_slides.contains(slide) || slide.background != null) {
+      background.dispose();
+      return;
+    }
+    setState(() => slide.background = background);
+  }
+
+  /// Preloads an image and waits for it to be fully decoded.
+  /// The caller disposes the result.
+  Future<ImageInfo> _preloadImage(ImageProvider provider) {
+    final completer = Completer<ImageInfo>();
     final stream = provider.resolve(ImageConfiguration.empty);
     late ImageStreamListener listener;
     listener = ImageStreamListener(
       (info, _) {
-        completer.complete();
+        completer.complete(info);
         stream.removeListener(listener);
       },
       onError: (error, stackTrace) {
@@ -625,7 +657,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     _scheduleSubscription?.cancel();
     _scheduleTimer?.cancel();
     for (var slide in _slides) {
-      slide.controller.dispose();
+      slide.dispose();
     }
     WakelockPlus.disable();
     super.dispose();
@@ -695,7 +727,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
               key: ValueKey(slide.photo.file.path),
               photo: slide.photo,
               screenSize: _screenSize!,
-              blurBorders: config.blurBorders,
+              background: config.blurBorders ? slide.background : null,
             );
             
             // Use slide animation for manual navigation, fade for auto-advance
@@ -810,6 +842,8 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     // Restart timer so any slide duration change takes effect immediately
     _startTimer();
 
+    if (config.blurBorders) unawaited(_addMissingBackground());
+
     // Start or stop keep alive service
     if (config.keepAliveEnabled) {
       KeepAliveService.startService();
@@ -823,8 +857,19 @@ class _SlideItem {
   final PhotoEntry photo;
   final AnimationController controller;
   final SlideDirection? slideDirection; // null = fade, left/right = slide
+  ui.Image? background;
 
-  _SlideItem({required this.photo, required this.controller, this.slideDirection});
+  _SlideItem({
+    required this.photo,
+    required this.controller,
+    this.slideDirection,
+    this.background,
+  });
+
+  void dispose() {
+    controller.dispose();
+    background?.dispose();
+  }
 }
 
 /// Direction for slide animation
