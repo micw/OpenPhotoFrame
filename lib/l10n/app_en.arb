@@ -202,6 +202,28 @@
   "autoUpdateSilentTitle": "Install without confirmation",
   "autoUpdateSilentSubtitle": "Device Owner detected: updates can be installed silently in the background.",
   "autoUpdatePromptNote": "When an update is available, you'll be asked before it is installed.",
+  "autoUpdateInstalled": "Installed version: {version}",
+  "@autoUpdateInstalled": {
+    "placeholders": {
+      "version": {"type": "String"}
+    }
+  },
+  "autoUpdateChannel": "Update channel",
+  "autoUpdateStable": "Stable (recommended)",
+  "autoUpdateDevelopment": "Development (master)",
+  "autoUpdateDevelopmentWarning": "Builds from master may be unstable.",
+  "autoUpdateLastCheck": "Last successful check: {time}",
+  "@autoUpdateLastCheck": {
+    "placeholders": {
+      "time": {"type": "String"}
+    }
+  },
+  "autoUpdateNoResult": "No check result available.",
+  "autoUpdateChecking": "Checking for updates…",
+  "autoUpdateSkipped": "You skipped this update.",
+  "autoUpdateIncompatible": "No compatible APK was found for this device.",
+  "autoUpdateFailed": "Could not check for updates. Try again later.",
+  "autoUpdateUnavailable": "Updates are unavailable on this device.",
   "autoUpdateCheckNow": "Check now",
   "autoUpdateUpToDate": "You're up to date.",
   "updateAvailableTitle": "Update available",
