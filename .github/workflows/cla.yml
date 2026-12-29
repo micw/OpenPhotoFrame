@@ -1,0 +1,43 @@
+name: Contributor agreement
+
+on:
+  pull_request_target:
+    branches: [master]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+  issue_comment:
+    types: [created, edited, deleted]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Open pull request number to check
+        type: number
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  statuses: write
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'micw/OpenPhotoFrame' &&
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: cla-${{ github.event.pull_request.number || github.event.issue.number || inputs.number }}
+      cancel-in-progress: false
+    steps:
+      # Never checkout the contributor's code or consume PR artifacts here.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/heads/master
+          persist-credentials: false
+      - name: Check public agreement records on the current head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.number }}
+        run: python3 -I .github/cla/check.py "$PR_NUMBER" --publish

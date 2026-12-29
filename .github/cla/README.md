@@ -1,0 +1,27 @@
+# Maintainer checklist: individual CLA
+
+## Rollout
+
+1. Merge the reviewed [agreement](../../CLA.md) and [instructions](../../CONTRIBUTING.md) first. Check that the digest in `check.py` matches `git show origin/master:CLA.md | sha256sum`. For subsequent text changes review the version, SHA-256, statement, instructions and tests together. Changing the digest deliberately invalidates existing checks on rerun; review previous agreements separately.
+2. Merge the [workflow](../workflows/cla.yml). From Actions → Contributor agreement → Run workflow, choose `master` and an open PR number. Verify the **commit status** `cla/individual` on its current head, including a fork PR. Test both a missing statement and acceptance by the actual contributor. No public comment is posted automatically. The status details link to the signing instructions.
+3. After the status has been published, require `cla/individual` from GitHub Actions in the ruleset for `master`, require a pull request, and restrict bypass. Do **not** substitute the workflow job on the base commit. Adding the workflow alone does not configure branch protection. Never require a nonexistent status.
+4. Check existing open requests after initial rollout and every policy change. From the repository with authenticated `gh`:
+
+   ```sh
+   gh pr list --base master --state open --limit 1000 --json number --jq '.[].number' |
+     while read -r n; do gh workflow run cla.yml --ref master -f number="$n"; done
+   ```
+
+## What the status means
+
+The check reads the current head of an open PR to `master`, the submitter, GitHub-linked commit authors and coauthors, and standalone conversation comments. Each identified individual except the project owner must accept for that request. Pushes and comment changes trigger reevaluation. Anonymous, unlinked or automated authors, incomplete results (over 100 commits, 20 authors per commit or 100 comments), and API failures cannot produce a new green result. Check the log; resolve identities and rights, or split oversized changes. Do not remove attribution to pass. If a valid case cannot be represented, leave it blocked pending a separately reviewed process.
+
+This is evidence of a comment from an account, **not** proof of authorship, identity, employment rights or permission to contribute. Git metadata may omit authors. Review the diff, imported patches, dependencies and tool disclosures. Record the comment URLs, account IDs, dates, terms and reviewed range before merge, outside expiring CI logs. A missing or deleted comment requires review, not a conclusion about the legal effect of an earlier agreement.
+
+Commit statuses are scoped to a SHA, not a PR. If requests share a head, recheck the exact request and its evidence manually. Verify that the latest run succeeded for the current PR number, head and policy, especially after failures or skipped events. Never treat a previous green status as clearance for a different request. Manual imports and cherry-picks need the same provenance review.
+
+The privileged workflow checks out only the trusted `master` branch. Never add a checkout of the submitted head, PR scripts, dependency installation or artifact processing. The token can read metadata and publish commit statuses; no signing or release secrets are needed.
+
+## Local verification
+
+Run `python3 -B .github/cla/test_check.py` offline and `actionlint .github/workflows/cla.yml`. With `gh` authenticated, `python3 -I .github/cla/check.py NUMBER` checks live public metadata **without publishing** using the terms in the current checkout. Production uses `--publish` only from the trusted branch.
