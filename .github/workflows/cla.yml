@@ -1,0 +1,71 @@
+name: Contributor agreement
+
+on:
+  pull_request_target:
+    branches: [master]
+    types: [opened, reopened, synchronize, ready_for_review, edited, closed]
+  issue_comment:
+    types: [created, edited, deleted]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Open pull request number to check
+        type: number
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  targets:
+    if: >-
+      github.repository == 'micw/OpenPhotoFrame' &&
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      heads: ${{ steps.select.outputs.heads }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/heads/master
+          persist-credentials: false
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          heads=$(python3 -I .github/cla/check.py --targets "$GITHUB_EVENT_PATH")
+          echo "heads=$heads" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: targets
+    if: needs.targets.outputs.heads != '[]'
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+      statuses: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ${{ fromJSON(needs.targets.outputs.heads) }}
+    # Status belongs to a SHA; the reminder belongs to a PR across pushes.
+    # One writer protects both. Queue rather than replace different pending heads.
+    concurrency:
+      group: cla-individual-writer
+      queue: max
+    steps:
+      # Read policy and code from trusted master, never from the PR head.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/heads/master
+          persist-credentials: false
+      - name: Recompute and publish from current evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ matrix.sha }}
+        run: python3 -I .github/cla/check.py --publish-head "$HEAD_SHA"
