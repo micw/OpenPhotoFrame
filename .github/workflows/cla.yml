@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
-  issues: read
+  issues: write # Create or update the single CLA reminder on the PR.
   statuses: write
 
 jobs:
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: cla-${{ github.event.pull_request.number || github.event.issue.number || inputs.number }}
+      group: cla-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.comment.id || inputs.number }}
       cancel-in-progress: false
     steps:
       # Never checkout the contributor's code or consume PR artifacts here.
@@ -40,4 +40,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.number }}
-        run: python3 -I .github/cla/check.py "$PR_NUMBER" --publish
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == issue_comment ]]; then
+            args+=(--comment-event "$GITHUB_EVENT_PATH")
+          fi
+          python3 -I .github/cla/check.py "$PR_NUMBER" --publish "${args[@]}"
