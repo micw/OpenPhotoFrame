@@ -12,17 +12,19 @@ TRANSIENT_DOWNLOAD = re.compile(
 
 
 def attempt(command):
-    download_failure = False
+    transient_sections = []
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, errors='replace') as process:
         for line in process.stdout:
             print(line, end='', flush=True)
-            # Flutter can retry internally. Only its final Gradle failure counts.
-            if 'Retrying Gradle Build:' in line or '* What went wrong:' in line:
-                download_failure = False
-            elif TRANSIENT_DOWNLOAD.search(line):
-                download_failure = True
-        return process.wait(), download_failure
+            # A single Gradle attempt can report several independent failures.
+            if 'Retrying Gradle Build:' in line:
+                transient_sections.clear()
+            elif '* What went wrong:' in line:
+                transient_sections.append(False)
+            elif transient_sections and TRANSIENT_DOWNLOAD.search(line):
+                transient_sections[-1] = True
+        return process.wait(), bool(transient_sections) and all(transient_sections)
 
 
 def build(args):

@@ -40,6 +40,13 @@ class BuildTest(unittest.TestCase):
         unavailable = RATE_LIMIT.replace('GET', 'HEAD').replace('429', '503')
         self.assertEqual(self.run_build(['--debug'], (1, unavailable), (1, unavailable)), 1)
 
+    def test_permanent_failure_in_any_gradle_section_prevents_retry(self):
+        for error in ('Compilation failed', 'Signing failed'):
+            permanent = f'* What went wrong:\n{error}\n'
+            for log in (permanent + RATE_LIMIT, RATE_LIMIT + permanent):
+                with self.subTest(log=log):
+                    self.assertEqual(self.run_build(['--release'], (1, log)), 1)
+
     def test_no_retry_for_success_or_unrelated_failure(self):
         for status, log in [(0, RATE_LIMIT), (1, RATE_LIMIT.replace('429', '403')),
                             (1, 'Compilation failed'), (1, 'Signing failed'),
