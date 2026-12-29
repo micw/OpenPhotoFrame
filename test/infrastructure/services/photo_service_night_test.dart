@@ -125,6 +125,22 @@ void main() {
     service.dispose();
   });
 
+  testWidgets(
+    'an old source finishing at 07:59 leaves the new one due at 08:00',
+    (tester) async {
+      await start(tester, DateTime(2026, 12, 30, 7, 59));
+      sync.running = Completer<void>();
+      final old = service.triggerSync();
+      service.sourceConfigured();
+      sync.running!.complete();
+      await old;
+      expect(sync.count, 1);
+      await advance(tester, const Duration(minutes: 1));
+      expect(sync.count, 2);
+      service.dispose();
+    },
+  );
+
   testWidgets('a manual night sync resets the due time without reentrancy', (
     tester,
   ) async {

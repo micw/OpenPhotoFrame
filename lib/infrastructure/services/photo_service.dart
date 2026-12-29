@@ -46,6 +46,7 @@ class PhotoService extends ChangeNotifier {
   final DateTime Function() _now;
   Timer? _autoSyncTimer;
   DateTime? _lastAttemptFinished;
+  int _sourceGeneration = 0;
   
   // Sync state management
   bool _isSyncing = false;
@@ -207,6 +208,7 @@ class PhotoService extends ChangeNotifier {
 
   /// Saving a new source is an automatic request, not the manual sync button.
   void sourceConfigured() {
+    _sourceGeneration++;
     _lastAttemptFinished = null;
     if (DisplaySchedule.at(_configProvider, _now()).isNight) {
       recheckAutoSync();
@@ -258,6 +260,7 @@ class PhotoService extends ChangeNotifier {
     
     if (_isSyncing || _disposed) return;
     
+    final generation = _sourceGeneration;
     _cancelRequested = false;
     _currentSyncCompleter = Completer<void>();
     _updateSyncState(
@@ -315,7 +318,8 @@ class PhotoService extends ChangeNotifier {
       _cancelRequested = false;
       _currentSyncCompleter?.complete();
       _currentSyncCompleter = null;
-      _lastAttemptFinished = _now();
+      // Finishing a superseded request cannot delay the new source at dawn.
+      if (generation == _sourceGeneration) _lastAttemptFinished = _now();
       _updateSyncState(isSyncing: false, clearProgress: true);
       recheckAutoSync();
     }
