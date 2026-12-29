@@ -20,13 +20,16 @@ contributing material for inclusion to grant the project owner rights to offer
 it under other terms, **including commercial and proprietary licenses**.
 You keep your copyright. This is not a requirement for using or forking the app.
 
-Read [the individual CLA v1.0](CLA.md) on the **target branch**, not a copy
-modified by the proposed change. If you have authority to agree, post this
-exact text as a separate public comment on **each** pull request containing
-your work, using your own GitHub account:
+Read [the individual CLA v1.1](CLA.md) on the **target branch**, not a copy
+modified by the proposed change. If you have authority to agree, post the
+following line as a standalone public conversation comment on a pull request
+in this repository using your own account. **Once per version is enough:**
+this covers your contributions in all open and future pull requests here.
+The owner may adapt or use part of a covered contribution even if the original
+request is never merged.
 
 ```text
-I have read and agree to the OpenPhotoFrame CLA v1.0.
+I have read and agree to the OpenPhotoFrame CLA v1.1.
 ```
 
 Your public GitHub identity, comment, timestamp and the request identify the

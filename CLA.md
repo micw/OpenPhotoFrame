@@ -1,4 +1,4 @@
-# OpenPhotoFrame Individual Contributor License Agreement — v1.0
+# OpenPhotoFrame Individual Contributor License Agreement — v1.1
 
 This agreement is between you, the individual accepting it, and Michael Wyraz
 (the project owner). You keep your copyright. **You permit the owner to offer
@@ -9,20 +9,22 @@ licenses, without paying you royalties.** You can also use your work elsewhere.
 
 A contribution is material you intentionally submit for inclusion in
 OpenPhotoFrame, such as code, tests, translations, documentation or artwork.
-This agreement covers only your contributions in the pull request where you
-accept it, including your updates to that request. It does not cover unrelated
-requests, ordinary bug reports or discussion, or work by someone else.
+Acceptance covers your contributions in all currently open and future pull
+requests to micw/OpenPhotoFrame, including updates and resubmissions. It does
+not cover previously merged contributions, ordinary bug reports, discussion
+or work by someone else.
 
-To accept, read this version and post the statement below as a standalone
-comment from your own GitHub account on that pull request:
+To accept once for this version, read it and post the following standalone
+conversation comment from your own GitHub account on a pull request in this
+repository:
 
 ```text
-I have read and agree to the OpenPhotoFrame CLA v1.0.
+I have read and agree to the OpenPhotoFrame CLA v1.1.
 ```
 
 This agreement takes effect when you post the statement. Opening a pull request
 or remaining silent is not acceptance. It does not retroactively change previous
-agreements or licenses. Past contributions outside this request require separate
+agreements or licenses. Previously merged contributions require separate
 express agreement identifying those contributions. A new version of these terms
 requires new acceptance; it cannot change rights already granted.
 
@@ -36,6 +38,12 @@ based on them, in source and binary form. The owner may sublicense these rights
 through multiple tiers under different terms, including commercial terms, and
 transfer the license with the project to a successor. You consent to such
 transfer to the extent permitted by law.
+
+For contributions already in an open request, these rights apply on acceptance;
+for later contributions, they apply on submission. The owner may review, test,
+modify and use all or part of a covered contribution in a different branch or
+pull request, whether or not the original request is ever merged. Closing the
+request does not withdraw rights already granted.
 
 These additional rights are granted to the owner, not directly to every user.
 The public distribution is under GPL-3.0-only. This agreement does not limit
