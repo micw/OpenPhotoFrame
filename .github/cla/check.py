@@ -98,7 +98,7 @@ def records(required):
         if user['type'] == 'User' and user['id'] in required and body == STATEMENT:
             created = original_statement(comment)
             if created:
-                accepted[user['id']] = (url, created)
+                accepted[user['id']] = (comment, created)
         if (user['type'] == 'Bot' and user['login'] == 'github-actions[bot]'
                 and body.startswith(MARKER)):
             number = int(url[len(prefix):].split('#')[0])
@@ -155,7 +155,7 @@ def open_heads():
 
 
 def targets(event):
-    # Queue identifiers only. Each writer reads current state inside its SHA lock.
+    # Queue identifiers only. Each writer reads current state inside the writer lock.
     if 'comment' in event:
         comment = event['comment']
         before = event.get('changes', {}).get('body', {}).get('from', '')
@@ -200,16 +200,22 @@ def check(sha, write):
         if STATEMENT not in (ROOT / 'CONTRIBUTING.md').read_text(encoding='utf-8'):
             raise ValueError('Acceptance instructions do not match the check')
         accepted, prompts = records(required)
-        for uid in required.keys() & accepted.keys():
-            print('CLA', VERSION, uid, *accepted[uid])
         missing = [login for uid, login in required.items() if uid not in accepted]
         if write:
             revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+            if unique_request(sha) != number:
+                raise ValueError('Pull request changed before reminder')
             update_prompt(number, missing, unknown, prompts.get(number), revision)
         if missing or unknown:
             raise ValueError(f'#{number}: missing acceptance: {missing}; unknown author: {unknown}')
         if unique_request(sha) != number:
             raise ValueError('Pull request changed before publication')
+        # Never publish success from an evidence snapshot taken before a bot write.
+        for uid in required:
+            comment, created = accepted[uid]
+            if original_statement(comment) != created:
+                raise ValueError('Acceptance changed during check')
+            print('CLA', VERSION, uid, comment['html_url'], created)
     except Exception:
         if write:
             publish(sha, 'failure', 'Check CLA evidence, identities and shared heads in the log')

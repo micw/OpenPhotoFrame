@@ -53,10 +53,11 @@ jobs:
       fail-fast: false
       matrix:
         sha: ${{ fromJSON(needs.targets.outputs.heads) }}
-    # All event types share the lock for the exact commit status they write.
+    # Status belongs to a SHA; the reminder belongs to a PR across pushes.
+    # One writer protects both. Queue rather than replace different pending heads.
     concurrency:
-      group: cla-individual-${{ matrix.sha }}
-      cancel-in-progress: false
+      group: cla-individual-writer
+      queue: max
     steps:
       # Read policy and code from trusted master, never from the PR head.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

@@ -125,7 +125,8 @@ class StatusTest(unittest.TestCase):
         self.prompt = mock('update_prompt')
         self.heads = mock('open_heads', return_value={25: 'abc'})
         mock('pull_request', return_value=request(9, [user(9)]))
-        self.records = mock('records', return_value=({9: ('url', 'time')}, {}))
+        self.records = mock('records', return_value=({9: (comment(9), 'time')}, {}))
+        self.verify = mock('original_statement', return_value='time')
         root = mock('ROOT')
         root.__truediv__.return_value.read_bytes.return_value = b'approved'
         root.__truediv__.return_value.read_text.return_value = check.STATEMENT
@@ -146,6 +147,23 @@ class StatusTest(unittest.TestCase):
                                          'pending', 'failure'])
         self.assertEqual(self.prompt.call_args.args[1], ['user9'])
 
+    def test_acceptance_removed_during_reminder_update(self):
+        def delete_comment(*args):
+            self.verify.return_value = None
+        self.prompt.side_effect = delete_comment
+        with self.assertRaisesRegex(ValueError, 'Acceptance changed'):
+            check.check('abc', True)
+        self.verify.assert_called_once_with(comment(9))
+        self.assertEqual(self.states(), ['pending', 'failure'])
+
+    def test_old_head_cannot_update_reminder_after_push(self):
+        self.heads.side_effect = [{25: 'abc'}, {25: 'new'}]
+        self.records.return_value = ({}, {})
+        with self.assertRaises(ValueError):
+            check.check('abc', True)
+        self.prompt.assert_not_called()
+        self.assertEqual(self.states(), ['pending', 'failure'])
+
     def test_evidence_api_failure_invalidates_first(self):
         def fail(required):
             self.assertEqual(self.states(), ['pending'])
@@ -158,7 +176,8 @@ class StatusTest(unittest.TestCase):
     def test_shared_head_or_changed_membership_blocks(self):
         for snapshots in ([{25: 'abc', 26: 'abc'}],
                           [{25: 'abc'}, {25: 'abc', 26: 'abc'}],
-                          [{25: 'abc'}, {26: 'abc'}]):
+                          [{25: 'abc'}, {26: 'abc'}],
+                          [{25: 'abc'}, {25: 'abc'}, {25: 'abc', 26: 'abc'}]):
             self.publish.reset_mock()
             self.heads.side_effect = snapshots
             with self.assertRaises(ValueError):
