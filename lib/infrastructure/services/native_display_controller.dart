@@ -130,8 +130,25 @@ class NativeDisplayController implements DisplayController {
     }
   }
   
-  /// Turn off the screen and schedule a wake-up at the specified time.
-  Future<DisplayControlResult> sleepUntil(DateTime wakeTime) async {
+  Future<DisplayControlResult>? _pendingSleep;
+  DateTime? _pendingTime;
+
+  /// Lifecycle and schedule callbacks can request sleep in the same frame.
+  /// Share one lock permission per deadline, serializing changed deadlines.
+  Future<DisplayControlResult> sleepUntil(DateTime wakeTime) {
+    final pending = _pendingSleep;
+    if (pending != null) {
+      if (_pendingTime == wakeTime) return pending;
+      return pending.then((_) => sleepUntil(wakeTime));
+    }
+    _pendingTime = wakeTime;
+    return _pendingSleep = _sleep(wakeTime).whenComplete(() {
+      _pendingSleep = null;
+      _pendingTime = null;
+    });
+  }
+
+  Future<DisplayControlResult> _sleep(DateTime wakeTime) async {
     print('📺 Sleeping until: $wakeTime');
     
     await _checkDeviceAdmin();
@@ -141,7 +158,12 @@ class NativeDisplayController implements DisplayController {
       _nativeSleep = false;
       return _setOffMode();
     }
-    if (!await _alarm.lock()) return setMode(DisplayMode.off);
+    if (!await _alarm.lock()) {
+      // Android cancels its own failed lock. A stale/duplicate request must
+      // not cancel another activity's successfully armed wake-up.
+      _nativeSleep = false;
+      return _setOffMode();
+    }
     _nativeSleep = true;
     _currentMode = DisplayMode.off;
     return const DisplayControlResult.success(actualBrightness: 0.0);
