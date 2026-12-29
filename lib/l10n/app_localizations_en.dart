@@ -106,11 +106,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get icloudAlbumSubtitle => 'Sync from Apple Photos shared album';
 
   @override
-  String get icloudAlbumUrl => 'iCloud Shared Album URL(s)';
+  String get icloudAlbumUrl => 'Album URL';
 
   @override
-  String get icloudAlbumUrlHint =>
-      'https://photos.icloud.com/shared/album/…\nhttps://www.icloud.com/sharedalbum/#…\nOne link per line';
+  String get icloudAlbumUrlHint => 'https://photos.icloud.com/shared/album/…';
+
+  @override
+  String get icloudAlbumDescription => 'Description';
+
+  @override
+  String get icloudAlbumDescriptionHint => 'Optional';
+
+  @override
+  String get icloudAlbumEnabled => 'Enabled';
+
+  @override
+  String get icloudAlbumRemove => 'Remove album';
+
+  @override
+  String get icloudAlbumAdd => 'Add album';
 
   @override
   String get icloudAlbumUrlInvalid =>
@@ -538,4 +552,82 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get screenOrientationLandscapeRight => 'Landscape (right)';
+
+  @override
+  String get sizeXSmall => 'X-Small';
+
+  @override
+  String get sizeSmall => 'Small';
+
+  @override
+  String get sizeMedium => 'Medium';
+
+  @override
+  String get sizeLarge => 'Large';
+
+  @override
+  String get positionBottomRight => 'Bottom Right';
+
+  @override
+  String get positionBottomLeft => 'Bottom Left';
+
+  @override
+  String get positionTopRight => 'Top Right';
+
+  @override
+  String get positionTopLeft => 'Top Left';
+
+  @override
+  String get syncTimeout => 'Sync timeout';
+
+  @override
+  String get syncTimeoutSubtitle =>
+      'Seconds before a slow iCloud/Nextcloud request is aborted';
+
+  @override
+  String get wifiAdb => 'WiFi ADB';
+
+  @override
+  String get wifiAdbSubtitle =>
+      'Enable ADB over WiFi on port 5555 on every boot (requires root)';
+
+  @override
+  String get webUiPassword => 'Web UI password';
+
+  @override
+  String get webUiPasswordSubtitle =>
+      'Protects the web settings page and API. The /metrics endpoint stays open for Prometheus.';
+
+  @override
+  String get webUiPasswordBlankDisables => 'Leave blank to disable.';
+
+  @override
+  String get save => 'Save';
+
+  @override
+  String get settingsSaved => 'Settings saved';
+
+  @override
+  String get settingsNotSavedTitle => 'Settings not saved';
+
+  @override
+  String get settingsKeepEditing => 'Keep editing';
+
+  @override
+  String get settingsConflictMessage =>
+      'Some of the settings you changed were also changed in the browser.';
+
+  @override
+  String get settingsConflictKeepOther => 'Use the browser changes';
+
+  @override
+  String get settingsConflictReplace => 'Use my changes';
+
+  @override
+  String get settingsDiscardChanges => 'Discard my changes';
+
+  @override
+  String settingsSaveFailed(String error) {
+    return 'The settings could not be saved: $error';
+  }
 }

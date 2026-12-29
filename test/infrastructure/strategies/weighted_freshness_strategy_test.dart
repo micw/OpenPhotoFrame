@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/models/photo_entry.dart';
 import 'package:open_photo_frame/infrastructure/strategies/weighted_freshness_strategy.dart';
@@ -11,6 +12,7 @@ void main() {
       strategy = WeightedFreshnessStrategy(
         factor: 50.0,
         baseWeight: 1.0,
+        random: Random(1),
       );
     });
 
@@ -43,9 +45,10 @@ void main() {
       final oldPhotos = createPhotos(5, dayOffset: 365);
       final allPhotos = [...newPhotos, ...oldPhotos];
 
-      // Run selection 100 times and count how often new vs old are picked
+      // Count how often new vs old are picked. The average is about 9.7:1, but
+      // 100 selections are too few to stay above 7:1 every time.
       final selections = <PhotoEntry>[];
-      for (int i = 0; i < 100; i++) {
+      for (int i = 0; i < 1000; i++) {
         final photo = strategy.nextPhoto(allPhotos);
         if (photo != null) selections.add(photo);
       }
@@ -140,8 +143,8 @@ void main() {
     });
 
     test('should use configured factor parameter', () {
-      final strategyHighFactor = WeightedFreshnessStrategy(factor: 100.0, baseWeight: 1.0);
-      final strategyLowFactor = WeightedFreshnessStrategy(factor: 10.0, baseWeight: 1.0);
+      final strategyHighFactor = WeightedFreshnessStrategy(factor: 100.0, baseWeight: 1.0, random: Random(1));
+      final strategyLowFactor = WeightedFreshnessStrategy(factor: 10.0, baseWeight: 1.0, random: Random(1));
 
       final newPhotos = createPhotos(5, dayOffset: 0);
       final oldPhotos = createPhotos(5, dayOffset: 100);
@@ -198,7 +201,7 @@ void main() {
     }
 
     test('should prevent immediate repetition with small collection (5 photos)', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = WeightedFreshnessStrategy(random: Random(1));
       final photos = List.generate(5, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
@@ -219,7 +222,7 @@ void main() {
     });
 
     test('should ensure good rotation with 5 photos over 20 selections', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = WeightedFreshnessStrategy(random: Random(1));
       final photos = List.generate(5, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
@@ -251,7 +254,7 @@ void main() {
     });
 
     test('should handle 1 photo gracefully (no alternative)', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = WeightedFreshnessStrategy(random: Random(1));
       final photos = [
         PhotoEntry(
           file: File('/fake/only.jpg'),
@@ -268,7 +271,7 @@ void main() {
     });
 
     test('should prevent early repetition with 20 photos', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = WeightedFreshnessStrategy(random: Random(1));
       final photos = List.generate(20, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
@@ -294,7 +297,7 @@ void main() {
     });
 
     test('should scale cooldown with 100 photos', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = WeightedFreshnessStrategy(random: Random(1));
       final photos = List.generate(100, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
@@ -327,7 +330,7 @@ void main() {
     });
 
     test('should apply soft cooldown penalty to recently shown photos', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = WeightedFreshnessStrategy(random: Random(1));
       final photos = List.generate(10, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
@@ -356,7 +359,7 @@ void main() {
     });
 
     test('should maintain randomness even with cooldown', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = WeightedFreshnessStrategy(random: Random(1));
       final photos = List.generate(10, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),

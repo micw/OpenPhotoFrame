@@ -14,6 +14,7 @@ import 'domain/interfaces/photo_repository.dart';
 import 'domain/interfaces/display_controller.dart';
 import 'infrastructure/services/app_initializer.dart';
 import 'infrastructure/services/json_config_service.dart';
+import 'infrastructure/services/log_redaction.dart';
 import 'infrastructure/services/exif_metadata_provider.dart';
 import 'infrastructure/services/icloud_album_source_config.dart';
 import 'infrastructure/services/icloud_album_sync_service.dart';
@@ -21,6 +22,7 @@ import 'infrastructure/services/webdav_source_config.dart';
 import 'infrastructure/services/webdav_sync_service.dart';
 import 'infrastructure/services/noop_sync_service.dart';
 import 'infrastructure/services/photo_service.dart';
+import 'infrastructure/services/settings_service.dart';
 import 'infrastructure/services/web_server_service.dart';
 import 'infrastructure/services/local_storage_provider.dart';
 import 'infrastructure/services/native_display_controller.dart';
@@ -37,9 +39,9 @@ void main() async {
   // Setup Logging
   Logger.root.level = Level.ALL;
   Logger.root.onRecord.listen((record) {
-    print('${record.level.name}: ${record.time}: ${record.message}');
+    print('${record.level.name}: ${record.time}: ${redactSecrets(record.message)}');
     if (record.error != null) {
-      print('ERROR: ${record.error}');
+      print('ERROR: ${redactSecrets(record.error.toString())}');
     }
     if (record.stackTrace != null) {
       print(record.stackTrace);
@@ -85,6 +87,12 @@ class OpenPhotoFrameApp extends StatelessWidget {
       providers: [
         // 1. Infrastructure Services (Singletons)
         ChangeNotifierProvider<ConfigProvider>.value(value: configProvider),
+        Provider<SettingsService>(
+          create: (_) => SettingsService(
+            config: configProvider,
+            store: configProvider,
+          ),
+        ),
         ProxyProvider<ConfigProvider, StorageProvider>(
           update: (_, config, previous) => 
               previous ?? LocalStorageProvider(configProvider: config),
@@ -183,6 +191,7 @@ class OpenPhotoFrameApp extends StatelessWidget {
               photoService: context.read<PhotoService>(),
               storageProvider: context.read<StorageProvider>(),
               updateService: context.read<UpdateService>(),
+              settingsService: context.read<SettingsService>(),
             );
             service.start();
             return service;

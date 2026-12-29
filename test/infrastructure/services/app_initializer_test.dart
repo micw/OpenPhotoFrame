@@ -58,6 +58,24 @@ class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
   set syncIntervalMinutes(int value) {}
 
   @override
+  int get syncTimeoutSeconds => 60;
+
+  @override
+  set syncTimeoutSeconds(int value) {}
+
+  @override
+  String get webUiPassword => '';
+
+  @override
+  set webUiPassword(String value) {}
+
+  @override
+  bool get wifiAdbEnabled => false;
+
+  @override
+  set wifiAdbEnabled(bool value) {}
+
+  @override
   bool get deleteOrphanedFiles => false;
 
   @override
@@ -218,6 +236,11 @@ class RecordingAndroidRuntimeSettingsWriter
     keepAliveEnabled = enabled;
     callOrder.add('keepAlive');
   }
+
+  @override
+  Future<void> setWifiAdbEnabled(bool enabled) async {
+    callOrder.add('wifiAdb');
+  }
 }
 
 void main() {
@@ -241,7 +264,7 @@ void main() {
     expect(configProvider.loadCalled, isTrue);
     expect(writer.autostartEnabled, isTrue);
     expect(writer.keepAliveEnabled, isTrue);
-    expect(writer.callOrder, ['autostart', 'keepAlive']);
+    expect(writer.callOrder, ['autostart', 'keepAlive', 'wifiAdb']);
     expect(dateFormattingInitialized, isTrue);
     expect(result.configLoadResult.state, ConfigLoadState.clean);
   });

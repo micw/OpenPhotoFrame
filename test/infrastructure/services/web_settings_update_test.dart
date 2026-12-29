@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
+import 'package:open_photo_frame/infrastructure/services/settings_service.dart';
 import 'package:open_photo_frame/infrastructure/services/update_service.dart';
 import 'package:open_photo_frame/infrastructure/services/web_server_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -78,6 +79,7 @@ void main() {
       photoService: _UnusedPhotoService(),
       storageProvider: _UnusedStorageProvider(),
       updateService: updater,
+      settingsService: SettingsService(config: config, store: config),
     );
     await server.start(address: InternetAddress.loopbackIPv4, listenPort: 0);
     base = Uri(scheme: 'http', host: '127.0.0.1', port: server.boundPort!);
@@ -93,19 +95,27 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
-  Future<({int code, String body})> request(
+  Future<({int code, String body, HttpHeaders headers})> request(
     String method,
     String path, {
     bool authenticate = true,
     String? origin,
+    Map<String, String> headers = const {},
+    String? body,
   }) async {
     final req = await client.openUrl(method, base.resolve(path));
     if (authenticate) {
       req.headers.set(HttpHeaders.authorizationHeader, authorization);
     }
     if (origin != null) req.headers.set('origin', origin);
+    headers.forEach(req.headers.set);
+    if (body != null) req.write(body);
     final res = await req.close();
-    return (code: res.statusCode, body: await utf8.decodeStream(res));
+    return (
+      code: res.statusCode,
+      body: await utf8.decodeStream(res),
+      headers: res.headers,
+    );
   }
 
   test(
@@ -115,10 +125,53 @@ void main() {
       expect(page.code, 200);
       expect(page.body, contains('<h1>Open Photo Frame 1.12.8</h1>'));
       expect(page.body, contains('Check for updates</button>'));
-      expect(page.body, isNot(contains('@@APP_VERSION@@')));
+      expect('class="btn-p save"'.allMatches(page.body), hasLength(2));
+      expect(page.body, isNot(contains('onclick=')));
+      expect(page.body, isNot(contains('<style>')));
+      expect(page.body, isNot(contains('@@')));
+      expect(
+        page.body,
+        contains('id="slide-dur" min="10" max="3600" step="10">'),
+      );
+      expect(page.body, contains('min="0.5" max="5.0" step="0.1"> s'));
+      expect(page.body, contains('<span>Sync timeout<small'));
+      expect(
+        page.body,
+        contains('<option value="landscapeLeft">Landscape (left)</option>'),
+      );
+      expect(page.body, contains('value=""> App Folder</label>'));
+      expect(page.body, contains('data-device-photos="Device Photos"'));
       expect(releaseRequests, 0);
     },
   );
+
+  test('serves only the page files, with their types', () async {
+    for (final (path, type) in [
+      ('/', 'text/html; charset=utf-8'),
+      ('/settings.css', 'text/css; charset=utf-8'),
+      ('/settings.js', 'text/javascript; charset=utf-8'),
+      ('/browser.js', 'text/javascript; charset=utf-8'),
+    ]) {
+      final file = await request('GET', path);
+      expect(file.code, 200, reason: path);
+      expect(file.headers.value('content-type'), type);
+      expect(file.headers.value('cache-control'), 'no-store');
+      expect(
+        file.headers.value('content-security-policy'),
+        contains("script-src 'self';"),
+      );
+      expect((await request('GET', path, authenticate: false)).code, 401);
+    }
+    for (final path in [
+      '/index.html',
+      '/album_preview.html',
+      '/config.json',
+      '/%2e%2e/config.json',
+      '/settings.js/',
+    ]) {
+      expect((await request('GET', path)).code, 404, reason: path);
+    }
+  });
 
   test(
     'requires authentication and rejects checks from a different origin',
@@ -140,6 +193,120 @@ void main() {
       expect(releaseRequests, 0);
     },
   );
+
+  for (final hasPassword in [true, false]) {
+    test('refuses other websites, password set: $hasPassword', () async {
+      config.webUiPassword = hasPassword ? password : '';
+      final revision =
+          (jsonDecode((await request('GET', '/api/config')).body)
+              as Map)['revision'];
+      final before = config.slideDurationSeconds;
+      final edit = jsonEncode({
+        'revision': revision,
+        'changes': {'slide_duration_seconds': before + 10},
+      });
+      for (final origin in [
+        'http://other.example',
+        'http://127.0.0.1:1',
+        'http://127.0.0.1',
+        'null',
+      ]) {
+        for (final (method, path) in [
+          ('POST', '/api/config'),
+          ('POST', '/api/sync'),
+          ('POST', '/api/photos?filename=a.jpg'),
+          ('POST', '/api/update/check'),
+          ('GET', '/api/config'),
+          ('GET', '/api/log'),
+          ('OPTIONS', '/api/config'),
+        ]) {
+          final res = await request(
+            method,
+            path,
+            origin: origin,
+            body: method == 'POST' ? edit : null,
+          );
+          expect(res.code, 403, reason: '$origin $method $path');
+          expect(res.headers.value('access-control-allow-origin'), isNull);
+        }
+      }
+      expect(config.slideDurationSeconds, before);
+      expect(releaseRequests, 0);
+
+      final own = await request(
+        'POST',
+        '/api/config',
+        origin: base.origin,
+        body: edit,
+      );
+      expect(own.code, 200, reason: own.body);
+      expect(config.slideDurationSeconds, before + 10);
+      final read = await request('GET', '/api/config');
+      expect(read.headers.value('access-control-allow-origin'), isNull);
+    });
+  }
+
+  test('without a password, refuses public names for the frame', () async {
+    config.webUiPassword = '';
+    Future<int> code(String host, [Map<String, String> more = const {}]) async =>
+        (await request(
+          'GET',
+          '/api/config',
+          headers: {'host': host, ...more},
+        )).code;
+
+    for (final host in [
+      'other.example:8080',
+      'other.example.:8080',
+      'local.example',
+      '192.168.0.110.other.example',
+    ]) {
+      expect(await code(host), 403, reason: host);
+      expect(
+        await code(host, {'x-forwarded-host': '192.168.0.110:8080'}),
+        403,
+        reason: host,
+      );
+    }
+    for (final host in [
+      '192.168.0.110:8080',
+      '[fe80::1]:8080',
+      'localhost:8080',
+      'photoframe:8080',
+      'photoframe.local:8080',
+      'photoframe.lan',
+    ]) {
+      expect(await code(host), 200, reason: host);
+    }
+
+    config.webUiPassword = password;
+    expect(await code('frame.example'), 200);
+  });
+
+  test('accepts the page behind an HTTPS proxy', () async {
+    for (final headers in [
+      {'host': 'frame.example'},
+      {'x-forwarded-host': 'frame.example', 'x-forwarded-proto': 'https'},
+    ]) {
+      final res = await request(
+        'POST',
+        '/api/update/check',
+        origin: 'https://frame.example',
+        headers: headers,
+      );
+      expect(res.code, 200, reason: '$headers');
+    }
+  });
+
+  test('metrics stay open to scrapers under any name', () async {
+    final res = await request(
+      'GET',
+      '/metrics',
+      authenticate: false,
+      headers: {'host': 'frame.example'},
+    );
+    expect(res.code, isNot(anyOf(401, 403)));
+  });
 
   test(
     'manual web check works with automatic updates off and prompts on the frame',

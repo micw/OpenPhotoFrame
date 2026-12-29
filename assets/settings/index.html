@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open Photo Frame@@APP_VERSION@@ — Settings</title>
+<link rel="stylesheet" href="/settings.css">
+</head>
+<body>
+<header>
+  <h1>Open Photo Frame@@APP_VERSION@@</h1>
+  <button class="btn-p save" type="button">Save</button>
+</header>
+
+<div id="status-bar">
+  <span>Photos: <b id="s-count">…</b></span>
+  <span>Last sync: <b id="s-last">…</b></span>
+  <span id="s-syncing" style="display:none;color:#fc8">● Syncing…</span>
+  <span id="s-error" role="status" style="color:#f77"></span>
+</div>
+
+<!-- Sections and settings are in the same order as on the frame. -->
+
+<!-- PHOTO SOURCE -->
+<section>
+  <h2>Photo Source</h2>
+  <div class="source-options">
+    <label class="src-opt" id="opt-none"><input type="radio" name="src" value=""> @@option:active_source/@@</label>
+    <label class="src-opt" id="opt-frame" style="display:none"><input type="radio" name="src" id="src-frame"> <span id="src-frame-name" data-device-photos="@@option:active_source/device_photos@@"></span></label>
+    <label class="src-opt" id="opt-icloud"><input type="radio" name="src" value="icloud_album"> @@option:active_source/icloud_album@@</label>
+    <label class="src-opt" id="opt-nc"><input type="radio" name="src" value="nextcloud_link"> @@option:active_source/nextcloud_link@@</label>
+  </div>
+  <div class="src-fields" id="sf-icloud">
+    <div id="album-list"></div>
+    <template id="album-template"><div class="album-row">
+      <label><span>Album URL</span><input type="url" spellcheck="false" placeholder="https://…"></label>
+      <label><span>Description</span><input type="text" placeholder="Optional"></label>
+      <label><span>Enabled</span><input type="checkbox" checked></label>
+      <button type="button" class="btn-s">Remove</button>
+    </div></template>
+    <button type="button" class="btn-s" id="add-album">Add album</button>
+  </div>
+  <div class="src-fields" id="sf-nc">
+    <label><span>Share Link URL</span>
+      <input type="url" id="nc-url" placeholder="https://cloud.example.com/s/…"></label>
+    <div id="nc-folders">
+      <label><input type="radio" name="nc-mode" value="all"> All folders</label>
+      <label><input type="radio" name="nc-mode" value="selected"> Selected folders</label>
+      <div id="nc-folder-list"></div>
+      <small id="nc-folder-note"></small>
+    </div>
+  </div>
+  <div class="src-fields" id="sf-sync">
+    <div class="row">
+      <label><span>@@label:sync_interval_minutes@@</span></label>
+      <input type="range" id="sync-int" @@range:sync_interval_minutes@@>
+      <span class="val" id="sync-lbl">—</span>
+    </div>
+    <div class="row">
+      <label><span>@@label:sync_timeout_seconds@@<small style="display:block">@@hint:sync_timeout_seconds@@</small></span></label>
+      <input type="range" id="sync-timeout" @@range:sync_timeout_seconds@@>
+      <span class="val" id="sync-timeout-lbl">—</span>
+    </div>
+    <div class="toggle">
+      <span>@@label:delete_orphaned_files@@<small>@@hint:delete_orphaned_files@@</small></span>
+      <input type="checkbox" id="del-orphans">
+    </div>
+    <div class="btn-row" style="margin-top:10px">
+      <button class="btn-s" type="button" id="sync-now">Sync Now</button>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDESHOW -->
+<section>
+  <h2>Slideshow</h2>
+  <div class="row">
+    <label><span>@@label:slide_duration_seconds@@</span></label>
+    <input type="range" id="slide-dur" @@range:slide_duration_seconds@@>
+    <input type="number" id="slide-sec" aria-label="@@label:slide_duration_seconds@@ in seconds" inputmode="numeric" @@seconds:slide_duration_seconds@@> s
+    <span class="val" id="dur-lbl">—</span>
+  </div>
+  <div class="row">
+    <label><span>@@label:transition_duration_ms@@</span></label>
+    <input type="range" id="trans-dur" @@range:transition_duration_ms@@>
+    <input type="number" id="trans-sec" aria-label="@@label:transition_duration_ms@@ in seconds" inputmode="decimal" @@seconds:transition_duration_ms@@> s
+    <span class="val"></span>
+  </div>
+  <div class="toggle">
+    <span>@@label:blur_borders@@<small>@@hint:blur_borders@@</small></span>
+    <input type="checkbox" id="blur-borders">
+  </div>
+  <label style="margin-top:10px"><span>@@label:screen_orientation@@</span>
+    <select id="orientation">@@options:screen_orientation@@</select>
+  </label>
+</section>
+
+<!-- CLOCK -->
+<section>
+  <h2>Clock</h2>
+  <div class="toggle">
+    <span>@@label:show_clock@@<small>@@hint:show_clock@@</small></span>
+    <input type="checkbox" id="show-clock">
+  </div>
+  <div id="clock-detail" style="display:none;margin-top:12px">
+    <div class="two">
+      <label><span>@@label:clock_size@@</span>
+        <select id="clock-size">@@options:clock_size@@</select>
+      </label>
+      <label><span>@@label:clock_position@@</span>
+        <select id="clock-pos">@@options:clock_position@@</select>
+      </label>
+    </div>
+  </div>
+</section>
+
+<!-- PHOTO INFO -->
+<section>
+  <h2>Photo Information</h2>
+  <div class="toggle">
+    <span>@@label:show_photo_info@@<small>@@hint:show_photo_info@@</small></span>
+    <input type="checkbox" id="show-info">
+  </div>
+  <div id="info-detail" style="display:none;margin-top:12px">
+    <div class="two" style="margin-bottom:10px">
+      <label><span>@@label:photo_info_position@@</span>
+        <select id="info-pos">@@options:photo_info_position@@</select>
+      </label>
+      <label><span>@@label:photo_info_size@@</span>
+        <select id="info-size">@@options:photo_info_size@@</select>
+      </label>
+    </div>
+    <div class="toggle">
+      <span>@@label:use_script_font@@<small>@@hint:use_script_font@@</small></span>
+      <input type="checkbox" id="script-font">
+    </div>
+    <div class="toggle">
+      <span>@@label:geocoding_enabled@@<small>@@hint:geocoding_enabled@@</small></span>
+      <input type="checkbox" id="geocoding">
+    </div>
+  </div>
+</section>
+
+<!-- DISPLAY SCHEDULE -->
+<section>
+  <h2>Display Schedule</h2>
+  <div class="toggle">
+    <span>@@label:schedule_enabled@@<small>@@hint:schedule_enabled@@</small></span>
+    <input type="checkbox" id="schedule-on">
+  </div>
+  <div id="sched-detail" style="display:none;margin-top:12px">
+    <div class="two" style="margin-bottom:10px">
+      <label><span>@@label:day_start_hour@@</span>
+        <input type="text" id="day-start" placeholder="08:00" maxlength="5">
+      </label>
+      <label><span>@@label:night_start_hour@@</span>
+        <input type="text" id="night-start" placeholder="22:00" maxlength="5">
+      </label>
+    </div>
+    <div class="toggle" style="margin-bottom:10px">
+      <span>@@toggle:fri_sat_night_start_hour@@</span>
+      <input type="checkbox" id="fri-sat-on">
+    </div>
+    <div id="fri-sat-detail" style="display:none">
+      <label><span>@@label:fri_sat_night_start_hour@@</span>
+        <input type="text" id="fri-sat-start" placeholder="23:00" maxlength="5">
+      </label>
+    </div>
+    <div class="toggle">
+      <span>@@label:use_native_screen_off@@<small>@@hint:use_native_screen_off@@</small></span>
+      <input type="checkbox" id="native-off">
+    </div>
+  </div>
+</section>
+
+<!-- ANDROID -->
+<section>
+  <h2>Android</h2>
+  <div class="toggle">
+    <span>@@label:autostart_on_boot@@<small>@@hint:autostart_on_boot@@</small></span>
+    <input type="checkbox" id="autostart">
+  </div>
+  <div class="toggle">
+    <span>@@label:keep_alive_enabled@@<small>@@hint:keep_alive_enabled@@</small></span>
+    <input type="checkbox" id="keep-alive">
+  </div>
+  <div class="toggle">
+    <span>@@label:wifi_adb_enabled@@<small>@@hint:wifi_adb_enabled@@</small></span>
+    <input type="checkbox" id="wifi-adb">
+  </div>
+  <div class="row">
+    <label for="web-ui-password">@@label:web_ui_password@@<small>@@hint:web_ui_password@@ Leave blank to keep the current setting.</small></label>
+    <input type="password" id="web-ui-password" autocomplete="new-password">
+  </div>
+  <div class="toggle" id="remove-password-row" style="display:none">
+    <span>Remove the web UI password</span>
+    <input type="checkbox" id="remove-password">
+  </div>
+  <div class="toggle">
+    <span>@@label:auto_update_enabled@@<small>@@hint:auto_update_enabled@@</small></span>
+    <input type="checkbox" id="auto-update">
+  </div>
+  <div class="btn-row" style="align-items:center;margin-bottom:10px">
+    <button class="btn-s" type="button" id="check-update">Check for updates</button>
+    <span id="update-status" role="status" style="font-size:.85rem;color:#bbb"></span>
+  </div>
+</section>
+
+<!-- SAVE -->
+<section>
+  <button class="btn-p save" type="button">Save Settings</button>
+</section>
+
+<!-- LOG -->
+<section>
+  <h2>App Log</h2>
+  <div style="display:flex;gap:8px;margin-bottom:8px">
+    <button class="btn-s" style="padding:6px 14px;font-size:.8rem" id="log-refresh" type="button">Refresh</button>
+    <button class="btn-s" style="padding:6px 14px;font-size:.8rem" id="log-copy" type="button">Copy All</button>
+    <label style="display:flex;align-items:center;gap:6px;font-size:.85rem;color:#aaa;margin:0">
+      <input type="checkbox" id="log-err-only" style="width:14px;height:14px">
+      Errors only
+    </label>
+  </div>
+  <div id="log-box" style="background:#0a0a0a;border:1px solid #333;border-radius:6px;
+    padding:10px;max-height:320px;overflow-y:auto;font-family:monospace;font-size:.75rem;
+    line-height:1.5;white-space:pre-wrap;word-break:break-all;color:#bbb"></div>
+</section>
+
+<!-- UPLOAD -->
+<section>
+  <h2>Upload Photos</h2>
+  <div id="drop-zone">
+    Drop photos here, or click to select files
+  </div>
+  <input type="file" id="fi" multiple accept="image/*" style="display:none">
+  <div id="upload-list"></div>
+</section>
+
+<div id="toast"></div>
+<script src="/browser.js"></script>
+<script src="/settings.js"></script>
+</body>
+</html>

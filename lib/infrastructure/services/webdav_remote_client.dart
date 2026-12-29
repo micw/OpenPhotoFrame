@@ -98,12 +98,32 @@ class WebDavRemoteClientImpl implements WebDavRemoteClient {
           password: password,
           debug: false,
         ) {
+    final server = Uri.parse(webDavUrl);
+    bool isServer(Uri uri) =>
+        uri.scheme == server.scheme &&
+        uri.host == server.host &&
+        uri.port == server.port;
+
+    // The library follows redirects itself and sends the password with them.
+    _client.c.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (!isServer(options.uri)) {
+            options.headers.removeWhere(
+              (name, _) => name.toLowerCase() == 'authorization',
+            );
+          }
+          handler.next(options);
+        },
+      ),
+    );
     if (allowInvalidCertificate) {
       // Opt-in: trust self-signed/invalid TLS certs for this WebDAV server.
       // Scoped to this client only; the GitHub updater stays strict.
       _client.c.httpClientAdapter = IOHttpClientAdapter(
         createHttpClient: () => HttpClient()
-          ..badCertificateCallback = (cert, host, port) => true,
+          ..badCertificateCallback = (cert, host, port) =>
+              host == server.host && port == server.port,
       );
     }
   }

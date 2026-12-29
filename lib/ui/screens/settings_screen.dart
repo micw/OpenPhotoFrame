@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,10 +16,10 @@ import '../../infrastructure/repositories/hybrid_photo_repository.dart';
 import '../../infrastructure/services/photo_service.dart';
 import '../../infrastructure/services/update_service.dart';
 import '../../infrastructure/services/icloud_album_source_config.dart';
+import '../../infrastructure/services/settings_service.dart';
 import '../../infrastructure/services/web_server_service.dart';
 import '../../infrastructure/services/webdav_source_config.dart';
 import '../../infrastructure/services/webdav_sync_service.dart';
-import '../../infrastructure/services/autostart_service.dart';
 import '../../infrastructure/services/native_screen_control_service.dart';
 import '../../infrastructure/services/keep_alive_service.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -44,6 +45,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     minute: 0,
   );
 
+  // Only values that differ from these are saved.
+  late Map<String, Object?> _savedValues;
+  late String _settingsRevision;
+
   late int _slideDurationSeconds;
   late double _transitionDurationSeconds;
   late bool _blurBorders;
@@ -53,13 +58,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   late TextEditingController _webdavUserController;
   late TextEditingController _webdavPasswordController;
   late bool _webdavAllowInvalidCertificate;
-  late TextEditingController _icloudAlbumUrlController;
+  late List<_AlbumRow> _albumRows;
   late TextEditingController _webUiPasswordController;
   late int _syncIntervalMinutes;
   late int _syncTimeoutSeconds;
   late bool _deleteOrphanedFiles;
   late bool _autostartOnBoot;
   late bool _keepAliveEnabled;
+  late bool _wifiAdbEnabled;
   late bool _autoUpdateEnabled;
   late bool _autoUpdateSilent;
   bool _canInstallSilently = false;
@@ -125,9 +131,47 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     // Allow all orientations in settings for easier configuration
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     
+    context.read<WebServerService>().refreshLanIp().then((_) {
+      if (mounted) setState(() {});
+    });
+
+    _loadFromConfig();
+
+    // If device_photos is active, auto-load albums (permission already granted)
+    if (_syncType == 'device_photos') {
+      // Use post-frame callback to avoid calling setState during build
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadDeviceAlbums();
+      });
+    }
+
+    if (_syncType == 'nextcloud_link' &&
+        _nextcloudUrlController.text.isNotEmpty &&
+        _nextcloudFolderSyncMode == WebDavFolderSyncMode.selectedFolders) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _refreshLocalFolderImageCounts();
+        _loadAvailableNextcloudFolders();
+      });
+    }
+    
+    // Load default folder path async
+    _loadDefaultFolderPath();
+    _loadAppVersion();
+  }
+  
+  /// Sets every field on this screen from the stored settings.
+  void _loadFromConfig() {
     final config = context.read<ConfigProvider>();
-    _slideDurationSeconds = config.slideDurationSeconds.clamp(10, 3600);
-    _transitionDurationSeconds = (config.transitionDurationMs / 1000.0).clamp(0.5, 5.0);
+    _settingsRevision = context.read<SettingsService>().revision;
+    _slideDurationSeconds = config.slideDurationSeconds.clamp(
+      settingField('slide_duration_seconds').range!.min,
+      settingField('slide_duration_seconds').range!.max,
+    );
+    _transitionDurationSeconds = config.transitionDurationMs.clamp(
+          settingField('transition_duration_ms').range!.min,
+          settingField('transition_duration_ms').range!.max,
+        ) /
+        1000;
     _blurBorders = config.blurBorders;
     // Default sync type: app_folder on Android, local_folder on Desktop
     final defaultSyncType = Platform.isAndroid ? 'app_folder' : 'local_folder';
@@ -140,6 +184,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         TextEditingController(text: config.webUiPassword);
     _autostartOnBoot = config.autostartOnBoot;
     _keepAliveEnabled = config.keepAliveEnabled;
+    _wifiAdbEnabled = config.wifiAdbEnabled;
     _autoUpdateEnabled = config.autoUpdateEnabled;
     _autoUpdateSilent = config.autoUpdateSilent;
     if (Platform.isAndroid) {
@@ -220,36 +265,39 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final icloudConfig = ICloudAlbumSourceConfig.fromMap(
       config.getSourceConfig('icloud_album'),
     );
-    _icloudAlbumUrlController =
-        TextEditingController(text: icloudConfig.linksText)
-      ..addListener(() => setState(() {}));
+    _albumRows = [
+      for (final album in icloudConfig.albums) _AlbumRow(album),
+      if (icloudConfig.albums.isEmpty) _AlbumRow(),
+    ];
 
     // Load saved album selection for device_photos mode
     final devicePhotosConfig = config.getSourceConfig('device_photos');
     _selectedAlbumId = devicePhotosConfig['albumId'] as String?;
     
-    // If device_photos is active, auto-load albums (permission already granted)
-    if (_syncType == 'device_photos') {
-      // Use post-frame callback to avoid calling setState during build
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _loadDeviceAlbums();
-      });
-    }
-
-    if (_syncType == 'nextcloud_link' &&
-        nextcloudConfig.url.isNotEmpty &&
-        _nextcloudFolderSyncMode == WebDavFolderSyncMode.selectedFolders) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _refreshLocalFolderImageCounts();
-        _loadAvailableNextcloudFolders();
-      });
-    }
-    
-    // Load default folder path async
-    _loadDefaultFolderPath();
-    _loadAppVersion();
+    _savedValues = currentValues();
   }
-  
+
+  /// Shows the stored settings again, replacing the values on screen.
+  void _reloadFromConfig() {
+    final oldControllers = [
+      _nextcloudUrlController,
+      _webdavUserController,
+      _webdavPasswordController,
+      _webUiPasswordController,
+    ];
+    final oldAlbumRows = _albumRows;
+    setState(_loadFromConfig);
+    // The text fields use the old controllers until the next frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final controller in oldControllers) {
+        controller.dispose();
+      }
+      for (final row in oldAlbumRows) {
+        row.dispose();
+      }
+    });
+  }
+
   Future<void> _loadDefaultFolderPath() async {
     // Get the actual default directory (not custom path)
     // We need to compute it the same way StorageProvider does
@@ -292,7 +340,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     _nextcloudUrlController.dispose();
     _webdavUserController.dispose();
     _webdavPasswordController.dispose();
-    _icloudAlbumUrlController.dispose();
+    for (final row in _albumRows) {
+      row.dispose();
+    }
     _webUiPasswordController.dispose();
     super.dispose();
   }
@@ -305,91 +355,188 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     }
   }
   
-  Future<void> _saveSettings() async {
-    final config = context.read<ConfigProvider>();
-    
-    // Detect if sync configuration changed
-    final newNextcloudUrl = _nextcloudUrlController.text.trim();
-    final newICloudAlbumLinks = _icloudAlbumUrlController.text;
-    final newICloudAlbumConfig =
-        ICloudAlbumSourceConfig.fromLinkText(newICloudAlbumLinks);
-    final newWebDavSourceConfig = _buildWebDavSourceConfig(
-      url: newNextcloudUrl,
-    );
-    config.slideDurationSeconds = _slideDurationSeconds;
-    config.transitionDurationMs = (_transitionDurationSeconds * 1000).round();
-    config.blurBorders = _blurBorders;
-    // app_folder and local_folder both use empty activeSourceType (no sync)
+  /// Every value on this screen, keyed as in [SettingsService].
+  @visibleForTesting
+  Map<String, Object?> currentValues() {
+    // app_folder and local_folder both use an empty source type (no sync)
     final isLocalMode = _syncType == 'local_folder' || _syncType == 'app_folder';
-    config.activeSourceType = isLocalMode ? '' : _syncType;
-    
-    // Set custom photo path for local folder mode (Desktop only)
-    if (_syncType == 'local_folder') {
-      config.customPhotoPath = _localFolderPath.isNotEmpty ? _localFolderPath : null;
-    } else {
-      config.customPhotoPath = null;
-    }
-    config.syncIntervalMinutes = _syncIntervalMinutes;
-    config.syncTimeoutSeconds = _syncTimeoutSeconds;
-    config.deleteOrphanedFiles = _deleteOrphanedFiles;
-    config.webUiPassword = _webUiPasswordController.text.trim();
-    config.autostartOnBoot = _autostartOnBoot;
-    config.keepAliveEnabled = _keepAliveEnabled;
-    config.autoUpdateEnabled = _autoUpdateEnabled;
-    config.autoUpdateSilent = _autoUpdateSilent;
-    config.showClock = _showClock;
-    config.clockSize = _clockSize;
-    config.clockPosition = _clockPosition;
-    
-    // Photo info settings
-    config.showPhotoInfo = _showPhotoInfo;
-    config.photoInfoPosition = _photoInfoPosition;
-    config.photoInfoSize = _photoInfoSize;
-    config.geocodingEnabled = _geocodingEnabled;
-    config.useScriptFontForMetadata = _useScriptFontForMetadata;
-    
-    // Display schedule settings
-    config.scheduleEnabled = _scheduleEnabled;
-    config.dayStartHour = _dayStartTime.hour;
-    config.dayStartMinute = _dayStartTime.minute;
-    config.nightStartHour = _nightStartTime.hour;
-    config.nightStartMinute = _nightStartTime.minute;
-    config.fridaySaturdayNightStartHour = _fridaySaturdayNightStartTime?.hour;
-    config.fridaySaturdayNightStartMinute = _fridaySaturdayNightStartTime?.minute;
-    config.useNativeScreenOff = _useNativeScreenOff;
-    
-    // Screen orientation
-    config.screenOrientation = _screenOrientation;
-    
-    // Sync autostart setting to SharedPreferences for BootReceiver
-    await AutostartService.setEnabled(_autostartOnBoot);
+    final webDav = _buildWebDavSourceConfig(
+      url: _nextcloudUrlController.text.trim(),
+    ).toMap();
+    final cachedFolders = webDav.remove('cached_folders');
+    return {
+      'active_source': isLocalMode ? '' : _syncType,
+      // Desktop only
+      'custom_photo_path':
+          _syncType == 'local_folder' && _localFolderPath.isNotEmpty
+          ? _localFolderPath
+          : null,
+      'device_photos': {'albumId': _selectedAlbumId},
+      'icloud_album': _albumValues(),
+      'nextcloud_link': webDav,
+      'nextcloud_cached_folders': cachedFolders,
+      'slide_duration_seconds': _slideDurationSeconds,
+      'transition_duration_ms': (_transitionDurationSeconds * 1000).round(),
+      'blur_borders': _blurBorders,
+      'sync_interval_minutes': _syncIntervalMinutes,
+      'sync_timeout_seconds': _syncTimeoutSeconds,
+      'delete_orphaned_files': _deleteOrphanedFiles,
+      'web_ui_password': _webUiPasswordController.text.trim(),
+      'autostart_on_boot': _autostartOnBoot,
+      'keep_alive_enabled': _keepAliveEnabled,
+      'wifi_adb_enabled': _wifiAdbEnabled,
+      'auto_update_enabled': _autoUpdateEnabled,
+      'auto_update_silent': _autoUpdateSilent,
+      'show_clock': _showClock,
+      'clock_size': _clockSize,
+      'clock_position': _clockPosition,
+      'show_photo_info': _showPhotoInfo,
+      'photo_info_position': _photoInfoPosition,
+      'photo_info_size': _photoInfoSize,
+      'geocoding_enabled': _geocodingEnabled,
+      'use_script_font': _useScriptFontForMetadata,
+      'schedule_enabled': _scheduleEnabled,
+      'day_start_hour': _dayStartTime.hour,
+      'day_start_minute': _dayStartTime.minute,
+      'night_start_hour': _nightStartTime.hour,
+      'night_start_minute': _nightStartTime.minute,
+      'fri_sat_night_start_hour': _fridaySaturdayNightStartTime?.hour,
+      'fri_sat_night_start_minute': _fridaySaturdayNightStartTime?.minute,
+      'use_native_screen_off': _useNativeScreenOff,
+      'screen_orientation': _screenOrientation,
+    };
+  }
 
-    // Sync keep alive setting to SharedPreferences for WakeReceiver
-    await KeepAliveService.setEnabled(_keepAliveEnabled);
+  /// The album rows that have a URL.
+  Map<String, Object?> _albumValues() => {
+    'albums': [
+      for (final row in _albumRows)
+        if (row.url.text.trim().isNotEmpty)
+          {
+            'url': row.url.text.trim(),
+            'description': row.description.text.trim(),
+            'enabled': row.enabled,
+          },
+    ],
+  };
 
-    
-    if (_syncType == 'nextcloud_link') {
-      config.setSourceConfig('nextcloud_link', newWebDavSourceConfig.toMap());
+  Future<void> _saveAndClose() async {
+    if (await _saveSettings(closing: true) && mounted) {
+      Navigator.of(context).pop();
     }
-    if (_syncType == 'icloud_album') {
-      config.setSourceConfig(
-        'icloud_album',
-        newICloudAlbumConfig.toMap(),
+  }
+
+  Future<void> _saveAndStay() async {
+    if (!await _saveSettings() || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context)!.settingsSaved)),
       );
-    }
+  }
 
-    await config.save();
+  /// Saves the edited settings. Returns false if the user chose to keep
+  /// editing after a conflict or an error. [closing] offers to discard edits
+  /// that cannot be saved.
+  Future<bool> _saveSettings({
+    bool syncSourceChanges = true,
+    bool closing = false,
+  }) async {
+    final settings = context.read<SettingsService>();
+    final photoService = context.read<PhotoService>();
+    final l10n = AppLocalizations.of(context)!;
+    // Show the value that is saved if a typed one was out of range.
+    FocusManager.instance.primaryFocus?.unfocus();
+    final values = currentValues();
+    final changes = {
+      for (final MapEntry(:key, :value) in values.entries)
+        if (jsonEncode(value) != jsonEncode(_savedValues[key])) key: value,
+    };
+    if (changes.isEmpty) return true;
 
-    // Trigger a sync whenever a source is configured, not just on first setup.
-    // Covers: URL changes, timeout changes, or simply tapping Save to force a retry.
-    final sourceIsConfigured =
-        (_syncType == 'nextcloud_link' && newNextcloudUrl.isNotEmpty) ||
-        (_syncType == 'icloud_album' &&
-            newICloudAlbumConfig.isValid);
-    if (sourceIsConfigured) {
-      final photoService = context.read<PhotoService>();
-      photoService.triggerSync(); // fire-and-forget
+    var revision = _settingsRevision;
+    var usedOtherValues = false;
+    while (true) {
+      try {
+        final result = await settings.apply(
+          revision: revision,
+          changes: changes,
+          local: true,
+          editor: this,
+        );
+        if (!mounted) return false;
+        _savedValues = values;
+        if (usedOtherValues && !closing) _reloadFromConfig();
+        const sourceKeys = {'active_source', 'icloud_album', 'nextcloud_link'};
+        if (syncSourceChanges &&
+            result.changedKeys.any(sourceKeys.contains) &&
+            _isRemoteSourceConfigured) {
+          photoService.triggerSync().catchError((_) {
+            // PhotoService already exposes the sync result for the UI.
+          });
+        }
+        return true;
+      } on SettingsConflictException catch (conflict) {
+        if (!mounted) return false;
+        final replace = await _askAfterFailedSave(
+          message: l10n.settingsConflictMessage,
+          discardLabel: l10n.settingsConflictKeepOther,
+          replaceLabel: l10n.settingsConflictReplace,
+        );
+        if (replace == null) return false;
+        if (replace) {
+          revision = conflict.revision;
+        } else {
+          changes.removeWhere((key, _) => conflict.keys.contains(key));
+          usedOtherValues = true;
+        }
+      } catch (error) {
+        if (!mounted) return false;
+        final discard = await _askAfterFailedSave(
+          message: l10n.settingsSaveFailed(error.toString()),
+          discardLabel: closing ? l10n.settingsDiscardChanges : null,
+        );
+        return discard != null;
+      }
     }
+  }
+
+  bool get _isRemoteSourceConfigured =>
+      (_syncType == 'nextcloud_link' &&
+          _nextcloudUrlController.text.trim().isNotEmpty) ||
+      (_syncType == 'icloud_album' &&
+          ICloudAlbumSourceConfig.fromMap(_albumValues()).isValid);
+
+  /// Returns true to replace, false to discard, or null to keep editing.
+  Future<bool?> _askAfterFailedSave({
+    required String message,
+    String? discardLabel,
+    String? replaceLabel,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.settingsNotSavedTitle),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.settingsKeepEditing),
+          ),
+          if (discardLabel != null)
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(discardLabel),
+            ),
+          if (replaceLabel != null)
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(replaceLabel),
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -398,8 +545,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        await _saveSettings();
-        if (mounted) Navigator.of(context).pop();
+        await _saveAndClose();
       },
       child: Scaffold(
       appBar: AppBar(
@@ -408,11 +554,18 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             : 'Open Photo Frame $_appVersion'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () async {
-            await _saveSettings();
-            if (mounted) Navigator.of(context).pop();
-          },
+          onPressed: _saveAndClose,
         ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton.icon(
+              onPressed: _saveAndStay,
+              icon: const Icon(Icons.save),
+              label: Text(AppLocalizations.of(context)!.save),
+            ),
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
@@ -444,153 +597,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           // === DEVICE ADMIN WARNING ===
           if (Platform.isAndroid && _deviceAdminEnabled) ..._buildDeviceAdminWarning(),
 
-          // === SLIDESHOW SETTINGS ===
-          _buildSectionHeader(AppLocalizations.of(context)!.sectionSlideshow),
-          const SizedBox(height: 8),
-          
-          // Slide Duration
-          _buildSliderSetting(
-            icon: Icons.timer,
-            title: AppLocalizations.of(context)!.slideDuration,
-            value: _slideDurationSeconds.toDouble(),
-            min: 10,
-            max: 3600,
-            divisions: 359, // 10-second steps
-            unit: '',
-            formatValue: (v) {
-              final s = v.round();
-              if (s < 60) return '${s}s';
-              final m = s ~/ 60;
-              final rem = s % 60;
-              return rem > 0 ? '${m}m ${rem}s' : '${m}m';
-            },
-            onChanged: (value) {
-              setState(() => _slideDurationSeconds = value.round());
-            },
-          ),
-          
-          const SizedBox(height: 16),
-          
-          // Transition Duration (0.5 - 5 seconds, 0.5s steps)
-          _buildSliderSetting(
-            icon: Icons.blur_on,
-            title: AppLocalizations.of(context)!.transitionDuration,
-            value: _transitionDurationSeconds,
-            min: 0.5,
-            max: 5.0,
-            divisions: 9,  // 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0
-            unit: AppLocalizations.of(context)!.unitSeconds,
-            formatValue: (v) => v.toStringAsFixed(1),
-            onChanged: (value) {
-              setState(() => _transitionDurationSeconds = value);
-            },
-          ),
-
-          const SizedBox(height: 16),
-
-          SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.blurBorders),
-            subtitle: Text(AppLocalizations.of(context)!.blurBordersSubtitle),
-            secondary: const Icon(Icons.blur_linear),
-            value: _blurBorders,
-            onChanged: (value) {
-              setState(() => _blurBorders = value);
-            },
-          ),
-          
-          const SizedBox(height: 16),
-          
-          // Screen Orientation
-          _buildScreenOrientationSelector(),
-          
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 16),
-          
-          // === CLOCK SETTINGS ===
-          _buildSectionHeader(AppLocalizations.of(context)!.sectionClock),
-          const SizedBox(height: 8),
-          
-          SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.showClock),
-            subtitle: Text(AppLocalizations.of(context)!.showClockSubtitle),
-            secondary: const Icon(Icons.access_time),
-            value: _showClock,
-            onChanged: (value) {
-              setState(() => _showClock = value);
-            },
-          ),
-          
-          if (_showClock) ...[
-            const SizedBox(height: 8),
-            _buildClockSizeSelector(),
-            const SizedBox(height: 8),
-            _buildClockPositionSelector(),
-          ],
-          
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 16),
-          
-          // === PHOTO INFO SETTINGS ===
-          _buildSectionHeader(AppLocalizations.of(context)!.sectionPhotoInfo),
-          const SizedBox(height: 8),
-          
-          SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.showPhotoInfo),
-            subtitle: Text(AppLocalizations.of(context)!.showPhotoInfoSubtitle),
-            secondary: const Icon(Icons.info_outline),
-            value: _showPhotoInfo,
-            onChanged: (value) {
-              setState(() => _showPhotoInfo = value);
-            },
-          ),
-          
-          if (_showPhotoInfo) ...[
-            const SizedBox(height: 8),
-            _buildPhotoInfoPositionSelector(),
-            const SizedBox(height: 8),
-            _buildPhotoInfoSizeSelector(),
-            const SizedBox(height: 16),
-            SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.useScriptFont),
-              subtitle: Text(AppLocalizations.of(context)!.useScriptFontSubtitle),
-              secondary: const Icon(Icons.font_download),
-              value: _useScriptFontForMetadata,
-              onChanged: (value) {
-                setState(() => _useScriptFontForMetadata = value);
-              },
-            ),
-            const SizedBox(height: 16),
-            SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.resolveLocationNames),
-              subtitle: Text(AppLocalizations.of(context)!.resolveLocationNamesSubtitle),
-              secondary: const Icon(Icons.location_on),
-              value: _geocodingEnabled,
-              onChanged: (value) {
-                setState(() => _geocodingEnabled = value);
-              },
-            ),
-            if (_geocodingEnabled)
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  AppLocalizations.of(context)!.nominatimHint,
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-              ),
-          ],
-          
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 16),
-          
           // === SYNC SETTINGS ===
           _buildSectionHeader(AppLocalizations.of(context)!.sectionPhotoSource),
           const SizedBox(height: 8),
 
-          // Web settings server banner
-          Builder(builder: (ctx) {
+          // Web settings address. Android shows it at the top of the screen.
+          if (!Platform.isAndroid) Builder(builder: (ctx) {
             final webServer = ctx.read<WebServerService>();
             final url = webServer.serverUrl;
             if (url == null) return const SizedBox.shrink();
@@ -632,19 +644,37 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             const SizedBox(height: 16),
             
             // Sync Interval Slider
-            _buildSyncIntervalSlider(),
+            _buildSliderSetting(
+              settingKey: 'sync_interval_minutes',
+              icon: Icons.schedule,
+              value: _syncIntervalMinutes,
+              formatValue: (minutes) => minutes == 0
+                  ? AppLocalizations.of(context)!.disabled
+                  : '$minutes ${AppLocalizations.of(context)!.unitMinutes}',
+              onChanged: (value) {
+                setState(() => _syncIntervalMinutes = value);
+              },
+            ),
 
             const SizedBox(height: 8),
 
             // Sync Timeout Slider
-            _buildSyncTimeoutSlider(),
+            _buildSliderSetting(
+              settingKey: 'sync_timeout_seconds',
+              icon: Icons.timer_outlined,
+              value: _syncTimeoutSeconds,
+              formatValue: (seconds) => '$seconds s',
+              onChanged: (value) {
+                setState(() => _syncTimeoutSeconds = value);
+              },
+            ),
 
             const SizedBox(height: 8),
 
             // Delete orphaned files checkbox
                 SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.deleteOrphanedFiles),
-              subtitle: Text(AppLocalizations.of(context)!.deleteOrphanedFilesSubtitle),
+              title: Text(_label('delete_orphaned_files')),
+              subtitle: Text(_hint('delete_orphaned_files')),
                   secondary: const Icon(Icons.delete_sweep),
               value: _deleteOrphanedFiles,
               onChanged: (value) {
@@ -663,13 +693,147 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           const Divider(),
           const SizedBox(height: 16),
           
+          // === SLIDESHOW SETTINGS ===
+          _buildSectionHeader(AppLocalizations.of(context)!.sectionSlideshow),
+          const SizedBox(height: 8),
+          
+          // Slide Duration
+          _buildSliderSetting(
+            settingKey: 'slide_duration_seconds',
+            icon: Icons.timer,
+            value: _slideDurationSeconds,
+            typedDecimals: 0,
+            formatValue: (s) {
+              if (s < 60) return '';
+              final m = s ~/ 60;
+              final rem = s % 60;
+              return rem > 0 ? '${m}m ${rem}s' : '${m}m';
+            },
+            onChanged: (value) {
+              setState(() => _slideDurationSeconds = value);
+            },
+          ),
+
+          const SizedBox(height: 16),
+
+          _buildSliderSetting(
+            settingKey: 'transition_duration_ms',
+            icon: Icons.blur_on,
+            value: (_transitionDurationSeconds * 1000).round(),
+            unitsPerSecond: 1000,
+            typedDecimals: 1,
+            formatValue: (_) => '',
+            onChanged: (value) {
+              setState(() => _transitionDurationSeconds = value / 1000);
+            },
+          ),
+
+          const SizedBox(height: 16),
+
+          SwitchListTile(
+            title: Text(_label('blur_borders')),
+            subtitle: Text(_hint('blur_borders')),
+            secondary: const Icon(Icons.blur_linear),
+            value: _blurBorders,
+            onChanged: (value) {
+              setState(() => _blurBorders = value);
+            },
+          ),
+          
+          const SizedBox(height: 16),
+          
+          // Screen Orientation
+          _buildScreenOrientationSelector(),
+          
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+          
+          // === CLOCK SETTINGS ===
+          _buildSectionHeader(AppLocalizations.of(context)!.sectionClock),
+          const SizedBox(height: 8),
+          
+          SwitchListTile(
+            title: Text(_label('show_clock')),
+            subtitle: Text(_hint('show_clock')),
+            secondary: const Icon(Icons.access_time),
+            value: _showClock,
+            onChanged: (value) {
+              setState(() => _showClock = value);
+            },
+          ),
+          
+          if (_showClock) ...[
+            const SizedBox(height: 8),
+            _buildClockSizeSelector(),
+            const SizedBox(height: 8),
+            _buildClockPositionSelector(),
+          ],
+          
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+          
+          // === PHOTO INFO SETTINGS ===
+          _buildSectionHeader(AppLocalizations.of(context)!.sectionPhotoInfo),
+          const SizedBox(height: 8),
+          
+          SwitchListTile(
+            title: Text(_label('show_photo_info')),
+            subtitle: Text(_hint('show_photo_info')),
+            secondary: const Icon(Icons.info_outline),
+            value: _showPhotoInfo,
+            onChanged: (value) {
+              setState(() => _showPhotoInfo = value);
+            },
+          ),
+          
+          if (_showPhotoInfo) ...[
+            const SizedBox(height: 8),
+            _buildPhotoInfoPositionSelector(),
+            const SizedBox(height: 8),
+            _buildPhotoInfoSizeSelector(),
+            const SizedBox(height: 16),
+            SwitchListTile(
+              title: Text(_label('use_script_font')),
+              subtitle: Text(_hint('use_script_font')),
+              secondary: const Icon(Icons.font_download),
+              value: _useScriptFontForMetadata,
+              onChanged: (value) {
+                setState(() => _useScriptFontForMetadata = value);
+              },
+            ),
+            const SizedBox(height: 16),
+            SwitchListTile(
+              title: Text(_label('geocoding_enabled')),
+              subtitle: Text(_hint('geocoding_enabled')),
+              secondary: const Icon(Icons.location_on),
+              value: _geocodingEnabled,
+              onChanged: (value) {
+                setState(() => _geocodingEnabled = value);
+              },
+            ),
+            if (_geocodingEnabled)
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  AppLocalizations.of(context)!.nominatimHint,
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ),
+          ],
+          
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+          
           // === DISPLAY SCHEDULE SETTINGS ===
           _buildSectionHeader(AppLocalizations.of(context)!.sectionDisplaySchedule),
           const SizedBox(height: 8),
           
           SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.dayNightSchedule),
-            subtitle: Text(AppLocalizations.of(context)!.dayNightScheduleSubtitle),
+            title: Text(_label('schedule_enabled')),
+            subtitle: Text(_hint('schedule_enabled')),
             secondary: const Icon(Icons.nightlight_round),
             value: _scheduleEnabled,
             onChanged: (value) {
@@ -740,8 +904,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             const SizedBox(height: 8),
 
             SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.startOnBoot),
-              subtitle: Text(AppLocalizations.of(context)!.startOnBootSubtitle),
+              title: Text(_label('autostart_on_boot')),
+              subtitle: Text(_hint('autostart_on_boot')),
               secondary: const Icon(Icons.power_settings_new),
               value: _autostartOnBoot,
               onChanged: (value) {
@@ -752,8 +916,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             const SizedBox(height: 8),
             
             SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.keepAppRunning),
-              subtitle: Text(AppLocalizations.of(context)!.keepAppRunningSubtitle),
+              title: Text(_label('keep_alive_enabled')),
+              subtitle: Text(_hint('keep_alive_enabled')),
               secondary: const Icon(Icons.memory),
               value: _keepAliveEnabled,
               onChanged: (value) async {
@@ -784,6 +948,16 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
             const SizedBox(height: 8),
 
+            SwitchListTile(
+              title: Text(_label('wifi_adb_enabled')),
+              subtitle: Text(_hint('wifi_adb_enabled')),
+              secondary: const Icon(Icons.adb),
+              value: _wifiAdbEnabled,
+              onChanged: (value) => setState(() => _wifiAdbEnabled = value),
+            ),
+
+            const SizedBox(height: 8),
+
             // On-device escape hatch: if the web UI password is forgotten, it can
             // always be cleared here.
             Padding(
@@ -791,14 +965,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               child: TextField(
                 controller: _webUiPasswordController,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Web UI password',
+                decoration: InputDecoration(
+                  labelText: _label('web_ui_password'),
                   helperText:
-                      'Protects the web settings page and API. Leave blank to disable. '
-                      'The /metrics endpoint stays open for Prometheus.',
+                      '${_hint('web_ui_password')} '
+                      '${AppLocalizations.of(context)!.webUiPasswordBlankDisables}',
                   helperMaxLines: 3,
-                  prefixIcon: Icon(Icons.lock_outline),
-                  border: OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ),
@@ -830,6 +1004,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               );
             },
           ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: _saveAndStay,
+            icon: const Icon(Icons.save),
+            label: Text(AppLocalizations.of(context)!.save),
+          ),
         ],
       ),
     ),   // end Scaffold (child of PopScope)
@@ -844,8 +1024,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SwitchListTile(
-          title: Text(l10n.autoUpdateTitle),
-          subtitle: Text(l10n.autoUpdateSubtitle),
+          title: Text(_label('auto_update_enabled')),
+          subtitle: Text(_hint('auto_update_enabled')),
           secondary: const Icon(Icons.system_update),
           value: _autoUpdateEnabled,
           onChanged: (value) {
@@ -865,8 +1045,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         if (_autoUpdateEnabled) ...[
           if (_canInstallSilently)
             CheckboxListTile(
-              title: Text(l10n.autoUpdateSilentTitle),
-              subtitle: Text(l10n.autoUpdateSilentSubtitle),
+              title: Text(_label('auto_update_silent')),
+              subtitle: Text(_hint('auto_update_silent')),
               value: _autoUpdateSilent,
               onChanged: (value) =>
                   setState(() => _autoUpdateSilent = value ?? false),
@@ -898,7 +1078,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final l10n = AppLocalizations.of(context)!;
     final service = context.read<UpdateService>();
     // Persist the toggles so the service sees the current configuration.
-    await _saveSettings();
+    if (!await _saveSettings()) return;
     final info = await service.checkForUpdate(manual: true);
     if (!mounted) return;
     if (info == null) {
@@ -919,19 +1099,26 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     );
   }
   
+  String _text(SettingText? text) => text!(AppLocalizations.of(context)!);
+
+  String _label(String key) => _text(settingField(key).label);
+
+  String _hint(String key) => _text(settingField(key).hint);
+
+  String _option(String key, String value) =>
+      _text(settingField(key).option(value).label);
+
   Widget _buildSliderSetting({
+    required String settingKey,
     required IconData icon,
-    required String title,
-    required double value,
-    required double min,
-    required double max,
-    required int divisions,
-    required String unit,
-    required ValueChanged<double> onChanged,
-    String Function(double)? formatValue,
+    required int value,
+    required String Function(int) formatValue,
+    required ValueChanged<int> onChanged,
+    // Set this to add a box for typing the value in seconds.
+    int? typedDecimals,
+    int unitsPerSecond = 1,
   }) {
-    final displayValue = formatValue != null ? formatValue(value) : '${value.round()}';
-    
+    final range = settingField(settingKey).range!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -939,26 +1126,38 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           children: [
             Icon(icon, size: 20),
             const SizedBox(width: 12),
-            Expanded(child: Text(title)),
+            Expanded(child: Text(_label(settingKey))),
             Text(
-              '$displayValue $unit',
+              formatValue(value),
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
             ),
+            if (typedDecimals != null) ...[
+              const SizedBox(width: 12),
+              _SecondsField(
+                key: ValueKey(settingKey),
+                label: _label(settingKey),
+                value: value,
+                unitsPerSecond: unitsPerSecond,
+                decimals: typedDecimals,
+                range: range,
+                onChanged: onChanged,
+              ),
+            ],
           ],
         ),
         Slider(
-          value: value,
-          min: min,
-          max: max,
-          divisions: divisions,
-          onChanged: onChanged,
+          value: value.clamp(range.min, range.max).toDouble(),
+          min: range.min.toDouble(),
+          max: range.max.toDouble(),
+          divisions: range.divisions,
+          onChanged: (value) => onChanged(range.snap(value)),
         ),
       ],
     );
   }
-  
+
   Widget _buildSyncTypeSelector() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -966,7 +1165,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         // On Android: "App Folder", on Desktop: "Local Folder"
         if (Platform.isAndroid) ...[
           RadioListTile<String>(
-            title: Text(AppLocalizations.of(context)!.appFolder),
+            title: Text(_option('active_source', '')),
             subtitle: Text(AppLocalizations.of(context)!.appFolderSubtitle),
             value: 'app_folder',
             groupValue: _syncType,
@@ -977,7 +1176,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           if (_syncType == 'app_folder')
             _buildAppFolderInfo(),
           RadioListTile<String>(
-            title: Text(AppLocalizations.of(context)!.devicePhotos),
+            title: Text(_option('active_source', 'device_photos')),
             subtitle: Text(AppLocalizations.of(context)!.devicePhotosSubtitle),
             value: 'device_photos',
             groupValue: _syncType,
@@ -1005,7 +1204,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             _buildLocalFolderSelector(),
         ],
         RadioListTile<String>(
-          title: Text(AppLocalizations.of(context)!.icloudAlbum),
+          title: Text(_option('active_source', 'icloud_album')),
           subtitle: Text(AppLocalizations.of(context)!.icloudAlbumSubtitle),
           value: 'icloud_album',
           groupValue: _syncType,
@@ -1014,7 +1213,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           },
         ),
         RadioListTile<String>(
-          title: Text(AppLocalizations.of(context)!.nextcloud),
+          title: Text(_option('active_source', 'nextcloud_link')),
           subtitle: Text(AppLocalizations.of(context)!.nextcloudSubtitle),
           value: 'nextcloud_link',
           groupValue: _syncType,
@@ -1026,51 +1225,104 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     );
   }
 
-  Widget _buildICloudAlbumSettings() {
-    final l10n = AppLocalizations.of(context)!;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(l10n.icloudAlbumUrl,
-              style: Theme.of(context).textTheme.labelLarge),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _icloudAlbumUrlController,
-            maxLines: null,
-            decoration: InputDecoration(
-              hintText: l10n.icloudAlbumUrlHint,
-              border: const OutlineInputBorder(),
-            ),
-            keyboardType: TextInputType.url,
+  Widget _buildICloudAlbumSettings() => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final row in _albumRows)
+          Padding(
+            key: ObjectKey(row),
+            padding: const EdgeInsets.only(top: 8, bottom: 8),
+            child: _buildAlbumRow(row),
           ),
-          const SizedBox(height: 4),
-          Builder(builder: (ctx) {
-            final invalidLinks = ICloudAlbumSourceConfig
-                .fromLinkText(_icloudAlbumUrlController.text)
-                .invalidLinks;
-            if (invalidLinks.isEmpty) return const SizedBox.shrink();
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l10n.icloudAlbumUrlInvalid,
-                    style: TextStyle(
-                        color: Theme.of(ctx).colorScheme.error,
-                        fontSize: 12)),
-                for (final link in invalidLinks)
-                  Text(link,
-                      style: TextStyle(
-                          color: Theme.of(ctx).colorScheme.error,
-                          fontSize: 11)),
-              ],
-            );
-          }),
-        ],
+        OutlinedButton.icon(
+          onPressed: () {
+            final row = _AlbumRow();
+            setState(() => _albumRows.add(row));
+            row.urlFocus.requestFocus();
+          },
+          icon: const Icon(Icons.add, size: 18),
+          label: Text(AppLocalizations.of(context)!.icloudAlbumAdd),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildAlbumRow(_AlbumRow row) {
+    final l10n = AppLocalizations.of(context)!;
+    final link = row.url.text.trim();
+    final url = TextField(
+      controller: row.url,
+      focusNode: row.urlFocus,
+      autocorrect: false,
+      keyboardType: TextInputType.url,
+      onChanged: (_) => setState(() {}), // checks the URL again
+      decoration: InputDecoration(
+        labelText: l10n.icloudAlbumUrl,
+        hintText: l10n.icloudAlbumUrlHint,
+        errorText:
+            row.enabled && link.isNotEmpty && !IcloudAlbumLink(link).isValid
+            ? l10n.icloudAlbumUrlInvalid
+            : null,
+        errorMaxLines: 2,
+        border: const OutlineInputBorder(),
       ),
     );
+    final description = TextField(
+      controller: row.description,
+      decoration: InputDecoration(
+        labelText: l10n.icloudAlbumDescription,
+        hintText: l10n.icloudAlbumDescriptionHint,
+        border: const OutlineInputBorder(),
+      ),
+    );
+    final enabled = Tooltip(
+      message: l10n.icloudAlbumEnabled,
+      child: Switch(
+        value: row.enabled,
+        onChanged: (value) => setState(() => row.enabled = value),
+      ),
+    );
+    final remove = IconButton(
+      tooltip: l10n.icloudAlbumRemove,
+      icon: const Icon(Icons.delete_outline),
+      onPressed: () {
+        setState(() => _albumRows.remove(row));
+        // The text fields use the controllers until the next frame.
+        WidgetsBinding.instance.addPostFrameCallback((_) => row.dispose());
+      },
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth >= 600
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 3, child: url),
+                const SizedBox(width: 8),
+                Expanded(flex: 2, child: description),
+                const SizedBox(width: 8),
+                enabled,
+                remove,
+              ],
+            )
+          : Column(
+              children: [
+                url,
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(child: description),
+                    const SizedBox(width: 8),
+                    enabled,
+                    remove,
+                  ],
+                ),
+              ],
+            ),
+    );
   }
-  
+
   /// Android only: Show app folder path with warning
   Widget _buildAppFolderInfo() {
     return Padding(
@@ -1634,6 +1886,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         _selectedNextcloudFolders = _selectedNextcloudFolders
             .where(availablePaths.contains)
             .toSet();
+        // The user did not remove these folders, so do not save the removal.
+        final savedSource = _savedValues['nextcloud_link'] as Map<String, dynamic>;
+        savedSource['selected_folders'] = (savedSource['selected_folders'] as List)
+            .where(availablePaths.contains)
+            .toList();
       });
     } catch (e) {
       if (!mounted) {
@@ -1757,73 +2014,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   }
 
   
-  Widget _buildSyncIntervalSlider() {
-    // Values: 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60
-    final displayValue = _syncIntervalMinutes == 0 
-        ? AppLocalizations.of(context)!.disabled 
-        : '$_syncIntervalMinutes ${AppLocalizations.of(context)!.unitMinutes}';
-    
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.schedule, size: 20),
-            const SizedBox(width: 12),
-            Expanded(child: Text(AppLocalizations.of(context)!.autoSyncInterval)),
-            Text(
-              displayValue,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        Slider(
-          value: _syncIntervalMinutes.toDouble(),
-          min: 0,
-          max: 60,
-          divisions: 12, // 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60
-          onChanged: (value) {
-            // Snap to 5-minute steps
-            final snapped = (value / 5).round() * 5;
-            setState(() => _syncIntervalMinutes = snapped);
-          },
-        ),
-      ],
-    );
-  }
-  
-  Widget _buildSyncTimeoutSlider() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.timer_outlined, size: 20),
-            const SizedBox(width: 12),
-            const Expanded(child: Text('Sync timeout')),
-            Text(
-              '$_syncTimeoutSeconds s',
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        Slider(
-          value: _syncTimeoutSeconds.toDouble(),
-          min: 15,
-          max: 120,
-          divisions: 7, // 15, 30, 45, 60, 75, 90, 105, 120
-          onChanged: (value) {
-            setState(() => _syncTimeoutSeconds = (value / 15).round() * 15);
-          },
-        ),
-      ],
-    );
-  }
-
   Widget _buildSyncNowButton() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -2029,92 +2219,40 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   }
   
   Widget _buildScreenOrientationSelector() {
-    String getOrientationLabel(String value) {
-      switch (value) {
-        case 'auto':
-          return AppLocalizations.of(context)!.screenOrientationAuto;
-        case 'portraitUp':
-          return AppLocalizations.of(context)!.screenOrientationPortraitUp;
-        case 'portraitDown':
-          return AppLocalizations.of(context)!.screenOrientationPortraitDown;
-        case 'landscapeLeft':
-          return AppLocalizations.of(context)!.screenOrientationLandscapeLeft;
-        case 'landscapeRight':
-          return AppLocalizations.of(context)!.screenOrientationLandscapeRight;
-        default:
-          return AppLocalizations.of(context)!.screenOrientationAuto;
-      }
-    }
-    
+    final icons = <String, Widget>{
+      'auto': const Icon(Icons.screen_rotation, size: 20),
+      'portraitUp': const Icon(Icons.stay_current_portrait, size: 20),
+      'portraitDown': Transform.rotate(
+        angle: 3.14159, // 180 degrees
+        child: const Icon(Icons.stay_current_portrait, size: 20),
+      ),
+      'landscapeLeft': const Icon(Icons.stay_current_landscape, size: 20),
+      'landscapeRight': Transform.flip(
+        flipX: true,
+        child: const Icon(Icons.stay_current_landscape, size: 20),
+      ),
+    };
+
     return ListTile(
       leading: const Icon(Icons.screen_rotation),
-      title: Text(AppLocalizations.of(context)!.screenOrientation),
-      subtitle: Text(getOrientationLabel(_screenOrientation)),
+      title: Text(_label('screen_orientation')),
+      subtitle: Text(_option('screen_orientation', _screenOrientation)),
       trailing: DropdownButton<String>(
         value: _screenOrientation,
         underline: const SizedBox(),
         items: [
-          DropdownMenuItem(
-            value: 'auto',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.screen_rotation, size: 20),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationAuto),
-              ],
+          for (final option in settingField('screen_orientation').options)
+            DropdownMenuItem(
+              value: option.value,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ?icons[option.value],
+                  const SizedBox(width: 8),
+                  Text(_text(option.label)),
+                ],
+              ),
             ),
-          ),
-          DropdownMenuItem(
-            value: 'portraitUp',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.stay_current_portrait, size: 20),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationPortraitUp),
-              ],
-            ),
-          ),
-          DropdownMenuItem(
-            value: 'portraitDown',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Transform.rotate(
-                  angle: 3.14159, // 180 degrees
-                  child: const Icon(Icons.stay_current_portrait, size: 20),
-                ),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationPortraitDown),
-              ],
-            ),
-          ),
-          DropdownMenuItem(
-            value: 'landscapeLeft',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.stay_current_landscape, size: 20),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationLandscapeLeft),
-              ],
-            ),
-          ),
-          DropdownMenuItem(
-            value: 'landscapeRight',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Transform.flip(
-                  flipX: true,
-                  child: const Icon(Icons.stay_current_landscape, size: 20),
-                ),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationLandscapeRight),
-              ],
-            ),
-          ),
         ],
         onChanged: (value) {
           if (value != null) {
@@ -2132,13 +2270,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         children: [
           const Icon(Icons.format_size, size: 20),
           const SizedBox(width: 12),
-          Text(AppLocalizations.of(context)!.size),
+          Text(_label('clock_size')),
           const Spacer(),
           SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'small', label: Text('S')),
-              ButtonSegment(value: 'medium', label: Text('M')),
-              ButtonSegment(value: 'large', label: Text('L')),
+            segments: [
+              for (final option in settingField('clock_size').options)
+                ButtonSegment(
+                  value: option.value,
+                  label: Text(option.shortLabel!),
+                ),
             ],
             selected: {_clockSize},
             onSelectionChanged: (value) {
@@ -2160,7 +2300,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             children: [
               const Icon(Icons.grid_view, size: 20),
               const SizedBox(width: 12),
-              Text(AppLocalizations.of(context)!.position),
+              Text(_label('clock_position')),
             ],
           ),
           const SizedBox(height: 8),
@@ -2236,7 +2376,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   
   Future<void> _triggerSync() async {
     // First save the current settings
-    await _saveSettings();
+    if (!await _saveSettings(syncSourceChanges: false) || !mounted) return;
     
     try {
       final photoService = context.read<PhotoService>();
@@ -2264,6 +2404,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         // If Device Admin is not enabled but setting is on, turn it off
         if (!enabled && _useNativeScreenOff) {
           _useNativeScreenOff = false;
+          // The user did not make this change, so do not save it.
+          _savedValues['use_native_screen_off'] = false;
         }
       });
     }
@@ -2336,7 +2478,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       // Day start time
       ListTile(
         leading: const Icon(Icons.wb_sunny),
-        title: Text(AppLocalizations.of(context)!.dayStartsAt),
+        title: Text(_label('day_start_hour')),
         trailing: TextButton(
           onPressed: () => _selectTime(isDay: true),
           child: Text(
@@ -2349,7 +2491,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       // Night start time
       ListTile(
         leading: const Icon(Icons.nights_stay),
-        title: Text(AppLocalizations.of(context)!.nightStartsAt),
+        title: Text(_label('night_start_hour')),
         trailing: TextButton(
           onPressed: () => _selectTime(isDay: false),
           child: Text(
@@ -2361,7 +2503,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
       SwitchListTile(
         title: Text(
-          AppLocalizations.of(context)!.differentNightTimeOnFridaysAndSaturdays,
+          _text(settingField('fri_sat_night_start_hour').toggleLabel),
         ),
         secondary: const Icon(Icons.schedule),
         value: _fridaySaturdayNightStartTime != null,
@@ -2372,7 +2514,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         ListTile(
           contentPadding: const EdgeInsets.only(left: 56, right: 16),
           title: Text(
-            AppLocalizations.of(context)!.differentNightTimeFridaysAndSaturdays,
+            _label('fri_sat_night_start_hour'),
           ),
           trailing: TextButton(
             onPressed: _selectFridaySaturdayNightTime,
@@ -2391,10 +2533,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         const SizedBox(height: 8),
         
         SwitchListTile(
-          title: Text(AppLocalizations.of(context)!.nativeScreenOff),
+          title: Text(_label('use_native_screen_off')),
           subtitle: Text(
             _deviceAdminEnabled
-                ? AppLocalizations.of(context)!.nativeScreenOffEnabledSubtitle
+                ? _hint('use_native_screen_off')
                 : AppLocalizations.of(context)!.nativeScreenOffDisabledSubtitle,
           ),
           secondary: const Icon(Icons.screen_lock_portrait),
@@ -2534,14 +2676,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         children: [
           const Icon(Icons.format_size, size: 20),
           const SizedBox(width: 12),
-          Text(AppLocalizations.of(context)!.size),
+          Text(_label('photo_info_size')),
           const Spacer(),
           SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'xsmall', label: Text('XS')),
-              ButtonSegment(value: 'small', label: Text('S')),
-              ButtonSegment(value: 'medium', label: Text('M')),
-              ButtonSegment(value: 'large', label: Text('L')),
+            segments: [
+              for (final option in settingField('photo_info_size').options)
+                ButtonSegment(
+                  value: option.value,
+                  label: Text(option.shortLabel!),
+                ),
             ],
             selected: {_photoInfoSize},
             onSelectionChanged: (value) {
@@ -2563,7 +2706,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             children: [
               const Icon(Icons.grid_view, size: 20),
               const SizedBox(width: 12),
-              Text(AppLocalizations.of(context)!.position),
+              Text(_label('photo_info_position')),
             ],
           ),
           const SizedBox(height: 8),
@@ -2694,6 +2837,116 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               color: isSelected ? Colors.white : Colors.grey,
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One iCloud album in the editor.
+class _AlbumRow {
+  _AlbumRow([IcloudAlbumLink album = const IcloudAlbumLink('')])
+    : enabled = album.enabled {
+    final values = album.toRow();
+    url.text = values['url'] as String;
+    description.text = values['description'] as String;
+  }
+
+  final url = TextEditingController();
+  final description = TextEditingController();
+  final urlFocus = FocusNode();
+  bool enabled;
+
+  void dispose() {
+    url.dispose();
+    description.dispose();
+    urlFocus.dispose();
+  }
+}
+
+/// A box for typing a duration in seconds.
+///
+/// It reports the closest allowed value while the user types, and shows that
+/// value when the user leaves the box.
+class _SecondsField extends StatefulWidget {
+  const _SecondsField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.unitsPerSecond,
+    required this.decimals,
+    required this.range,
+    required this.onChanged,
+  });
+
+  final String label;
+  final int value;
+  final int unitsPerSecond;
+  final int decimals;
+  final SettingRange range;
+  final ValueChanged<int> onChanged;
+
+  @override
+  State<_SecondsField> createState() => _SecondsFieldState();
+}
+
+class _SecondsFieldState extends State<_SecondsField> {
+  late final _controller = TextEditingController(text: _text);
+  late final _focus = FocusNode()..addListener(_showValue);
+
+  String get _text =>
+      (widget.value / widget.unitsPerSecond).toStringAsFixed(widget.decimals);
+
+  void _showValue() {
+    if (!_focus.hasFocus && _controller.text != _text) _controller.text = _text;
+  }
+
+  @override
+  void didUpdateWidget(_SecondsField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Follow the slider, but leave the text alone while the user types.
+    _showValue();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _read(String text) {
+    final seconds = double.tryParse(text.replaceAll(',', '.'));
+    if (seconds == null) return;
+    widget.onChanged(widget.range.closest(seconds * widget.unitsPerSecond));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final unit = AppLocalizations.of(context)!.unitSeconds;
+    return SizedBox(
+      width: 120,
+      child: Semantics(
+        label: '${widget.label} ($unit)',
+        child: TextField(
+          controller: _controller,
+          focusNode: _focus,
+          keyboardType: TextInputType.numberWithOptions(
+            decimal: widget.decimals > 0,
+          ),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(
+              RegExp(widget.decimals > 0 ? '[0-9.,]' : '[0-9]'),
+            ),
+          ],
+          textAlign: TextAlign.end,
+          decoration: InputDecoration(
+            suffixText: unit,
+            isDense: true,
+            border: const OutlineInputBorder(),
+          ),
+          onChanged: _read,
+          onTapOutside: (_) => _focus.unfocus(),
         ),
       ),
     );

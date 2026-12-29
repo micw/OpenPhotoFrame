@@ -362,6 +362,7 @@ class HybridPhotoRepository implements PhotoRepository {
     _selectedAlbumId = albumId;
     // Store in config for persistence (including null for "all photos")
     _config.setSourceConfig('device_photos', {'albumId': albumId});
+    unawaited(_config.save());
     // Trigger rescan with new album selection
     _scanMediaStore();
   }

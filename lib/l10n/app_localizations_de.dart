@@ -108,11 +108,25 @@ class AppLocalizationsDe extends AppLocalizations {
       'Von Apple Photos geteiltem Album synchronisieren';
 
   @override
-  String get icloudAlbumUrl => 'iCloud geteilte Album-URLs';
+  String get icloudAlbumUrl => 'Album-URL';
 
   @override
-  String get icloudAlbumUrlHint =>
-      'https://photos.icloud.com/shared/album/…\nhttps://www.icloud.com/sharedalbum/#…\nEin Link pro Zeile';
+  String get icloudAlbumUrlHint => 'https://photos.icloud.com/shared/album/…';
+
+  @override
+  String get icloudAlbumDescription => 'Beschreibung';
+
+  @override
+  String get icloudAlbumDescriptionHint => 'Optional';
+
+  @override
+  String get icloudAlbumEnabled => 'Aktiviert';
+
+  @override
+  String get icloudAlbumRemove => 'Album entfernen';
+
+  @override
+  String get icloudAlbumAdd => 'Album hinzufügen';
 
   @override
   String get icloudAlbumUrlInvalid =>
@@ -544,4 +558,83 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get screenOrientationLandscapeRight => 'Querformat (rechts)';
+
+  @override
+  String get sizeXSmall => 'Sehr klein';
+
+  @override
+  String get sizeSmall => 'Klein';
+
+  @override
+  String get sizeMedium => 'Mittel';
+
+  @override
+  String get sizeLarge => 'Groß';
+
+  @override
+  String get positionBottomRight => 'Unten rechts';
+
+  @override
+  String get positionBottomLeft => 'Unten links';
+
+  @override
+  String get positionTopRight => 'Oben rechts';
+
+  @override
+  String get positionTopLeft => 'Oben links';
+
+  @override
+  String get syncTimeout => 'Sync-Timeout';
+
+  @override
+  String get syncTimeoutSubtitle =>
+      'Sekunden, bis eine langsame iCloud-/Nextcloud-Anfrage abgebrochen wird';
+
+  @override
+  String get wifiAdb => 'WLAN-ADB';
+
+  @override
+  String get wifiAdbSubtitle =>
+      'ADB über WLAN auf Port 5555 bei jedem Start aktivieren (erfordert Root)';
+
+  @override
+  String get webUiPassword => 'Passwort für Web-Einstellungen';
+
+  @override
+  String get webUiPasswordSubtitle =>
+      'Schützt die Web-Einstellungen und die API. Der Endpunkt /metrics bleibt für Prometheus offen.';
+
+  @override
+  String get webUiPasswordBlankDisables =>
+      'Leer lassen, um den Schutz auszuschalten.';
+
+  @override
+  String get save => 'Speichern';
+
+  @override
+  String get settingsSaved => 'Einstellungen gespeichert';
+
+  @override
+  String get settingsNotSavedTitle => 'Einstellungen nicht gespeichert';
+
+  @override
+  String get settingsKeepEditing => 'Weiter bearbeiten';
+
+  @override
+  String get settingsConflictMessage =>
+      'Einige der geänderten Einstellungen wurden auch im Browser geändert.';
+
+  @override
+  String get settingsConflictKeepOther => 'Browser-Änderungen übernehmen';
+
+  @override
+  String get settingsConflictReplace => 'Meine Änderungen übernehmen';
+
+  @override
+  String get settingsDiscardChanges => 'Meine Änderungen verwerfen';
+
+  @override
+  String settingsSaveFailed(String error) {
+    return 'Die Einstellungen konnten nicht gespeichert werden: $error';
+  }
 }

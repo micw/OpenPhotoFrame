@@ -287,14 +287,44 @@ abstract class AppLocalizations {
   /// No description provided for @icloudAlbumUrl.
   ///
   /// In en, this message translates to:
-  /// **'iCloud Shared Album URL(s)'**
+  /// **'Album URL'**
   String get icloudAlbumUrl;
 
   /// No description provided for @icloudAlbumUrlHint.
   ///
   /// In en, this message translates to:
-  /// **'https://photos.icloud.com/shared/album/…\nhttps://www.icloud.com/sharedalbum/#…\nOne link per line'**
+  /// **'https://photos.icloud.com/shared/album/…'**
   String get icloudAlbumUrlHint;
+
+  /// No description provided for @icloudAlbumDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Description'**
+  String get icloudAlbumDescription;
+
+  /// No description provided for @icloudAlbumDescriptionHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional'**
+  String get icloudAlbumDescriptionHint;
+
+  /// No description provided for @icloudAlbumEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get icloudAlbumEnabled;
+
+  /// No description provided for @icloudAlbumRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove album'**
+  String get icloudAlbumRemove;
+
+  /// No description provided for @icloudAlbumAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add album'**
+  String get icloudAlbumAdd;
 
   /// No description provided for @icloudAlbumUrlInvalid.
   ///
@@ -1021,6 +1051,150 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Landscape (right)'**
   String get screenOrientationLandscapeRight;
+
+  /// No description provided for @sizeXSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'X-Small'**
+  String get sizeXSmall;
+
+  /// No description provided for @sizeSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Small'**
+  String get sizeSmall;
+
+  /// No description provided for @sizeMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get sizeMedium;
+
+  /// No description provided for @sizeLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Large'**
+  String get sizeLarge;
+
+  /// No description provided for @positionBottomRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom Right'**
+  String get positionBottomRight;
+
+  /// No description provided for @positionBottomLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom Left'**
+  String get positionBottomLeft;
+
+  /// No description provided for @positionTopRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Top Right'**
+  String get positionTopRight;
+
+  /// No description provided for @positionTopLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Top Left'**
+  String get positionTopLeft;
+
+  /// No description provided for @syncTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync timeout'**
+  String get syncTimeout;
+
+  /// No description provided for @syncTimeoutSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Seconds before a slow iCloud/Nextcloud request is aborted'**
+  String get syncTimeoutSubtitle;
+
+  /// No description provided for @wifiAdb.
+  ///
+  /// In en, this message translates to:
+  /// **'WiFi ADB'**
+  String get wifiAdb;
+
+  /// No description provided for @wifiAdbSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable ADB over WiFi on port 5555 on every boot (requires root)'**
+  String get wifiAdbSubtitle;
+
+  /// No description provided for @webUiPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Web UI password'**
+  String get webUiPassword;
+
+  /// No description provided for @webUiPasswordSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Protects the web settings page and API. The /metrics endpoint stays open for Prometheus.'**
+  String get webUiPasswordSubtitle;
+
+  /// No description provided for @webUiPasswordBlankDisables.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave blank to disable.'**
+  String get webUiPasswordBlankDisables;
+
+  /// No description provided for @save.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get save;
+
+  /// No description provided for @settingsSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings saved'**
+  String get settingsSaved;
+
+  /// No description provided for @settingsNotSavedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings not saved'**
+  String get settingsNotSavedTitle;
+
+  /// No description provided for @settingsKeepEditing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep editing'**
+  String get settingsKeepEditing;
+
+  /// No description provided for @settingsConflictMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Some of the settings you changed were also changed in the browser.'**
+  String get settingsConflictMessage;
+
+  /// No description provided for @settingsConflictKeepOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the browser changes'**
+  String get settingsConflictKeepOther;
+
+  /// No description provided for @settingsConflictReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Use my changes'**
+  String get settingsConflictReplace;
+
+  /// No description provided for @settingsDiscardChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard my changes'**
+  String get settingsDiscardChanges;
+
+  /// No description provided for @settingsSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The settings could not be saved: {error}'**
+  String settingsSaveFailed(String error);
 }
 
 class _AppLocalizationsDelegate

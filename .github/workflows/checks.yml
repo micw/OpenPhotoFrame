@@ -1,0 +1,35 @@
+name: Checks
+
+on:
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.6' # Keep the same as build-apk.yml
+          channel: 'stable'
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze (fails on errors only)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      # The browser tests use the Chrome that is installed on the runner.
+      - name: Test
+        run: flutter test
