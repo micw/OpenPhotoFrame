@@ -20,6 +20,9 @@ const adapter={
   sync:edits=>post('/api/sync',edits),
   status:()=>request('/api/status'),
   checkForUpdate:()=>request('/api/update/check',{method:'POST'}),
+  installUpdate:version=>post('/api/update/install',{version}),
+  // The frame does not answer while Android replaces the app.
+  updateStatus:()=>request('/api/update',{signal:AbortSignal.timeout(5000)}),
 };
 
 /* ---- upload ---- */

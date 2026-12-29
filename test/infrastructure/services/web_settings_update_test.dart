@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
@@ -32,6 +33,9 @@ void main() {
   late Future<Map<String, Object?>> Function() latest;
   late List<UpdateInfo> prompts;
   late int releaseRequests;
+  late List<String> installs;
+  late Future<ResponseBody> Function() download;
+  late Future<bool> Function() install;
 
   const password = 'test-password';
   final authorization =
@@ -49,11 +53,35 @@ void main() {
     config.autoUpdateSilent = true;
     prompts = [];
     releaseRequests = 0;
+    installs = [];
+    download = () async => ResponseBody.fromString('apk', 200);
+    install = () async => true;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => tempDir.path,
+        );
     latest = () async => _release('1.12.9');
     dio = Dio()
       ..interceptors.add(
         InterceptorsWrapper(
           onRequest: (request, handler) async {
+            if (request.uri == Uri.parse('https://example.org/frame.apk')) {
+              try {
+                handler.resolve(
+                  Response(
+                    requestOptions: request,
+                    statusCode: 200,
+                    data: await download(),
+                  ),
+                );
+              } catch (error) {
+                handler.reject(
+                  DioException(requestOptions: request, error: error),
+                );
+              }
+              return;
+            }
             expect(request.uri.host, 'api.github.com');
             expect(
               request.uri.path,
@@ -72,8 +100,15 @@ void main() {
           },
         ),
       );
-    updater = UpdateService(configProvider: config, dio: dio, isAndroid: true)
-      ..onUpdateAvailable = prompts.add;
+    updater = UpdateService(
+      configProvider: config,
+      dio: dio,
+      isAndroid: true,
+      installApk: (path) {
+        installs.add(File(path).readAsStringSync());
+        return install();
+      },
+    )..onUpdateAvailable = prompts.add;
     server = WebServerService(
       configProvider: config,
       photoService: _UnusedPhotoService(),
@@ -216,6 +251,8 @@ void main() {
           ('POST', '/api/sync'),
           ('POST', '/api/photos?filename=a.jpg'),
           ('POST', '/api/update/check'),
+          ('POST', '/api/update/install'),
+          ('GET', '/api/update'),
           ('GET', '/api/config'),
           ('GET', '/api/log'),
           ('OPTIONS', '/api/config'),
@@ -309,7 +346,7 @@ void main() {
   });
 
   test(
-    'manual web check works with automatic updates off and prompts on the frame',
+    'manual web check works with automatic updates off and only reports',
     () async {
       final available = await request(
         'POST',
@@ -321,7 +358,8 @@ void main() {
         'status': 'available',
         'version': '1.12.9',
       });
-      expect(prompts.single.version, '1.12.9');
+      expect(prompts, isEmpty);
+      expect(installs, isEmpty);
       expect(config.autoUpdateEnabled, isFalse);
       expect(releaseRequests, 1);
     },
@@ -340,6 +378,102 @@ void main() {
     final failed = await request('POST', '/api/update/check');
     expect(jsonDecode(failed.body), {'status': 'failed'});
     expect(prompts, isEmpty);
+  });
+
+  Future<Map<String, Object?>> installVersion(Object? version) async {
+    final res = await request(
+      'POST',
+      '/api/update/install',
+      origin: base.origin,
+      body: jsonEncode({'version': version}),
+    );
+    return {'code': res.code, ...jsonDecode(res.body) as Map};
+  }
+
+  Future<Map<String, Object?>> updateStatus() async =>
+      jsonDecode((await request('GET', '/api/update')).body)
+          as Map<String, Object?>;
+
+  Future<void> installEnds() async {
+    while (updater.isInstalling) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  test('installs the chosen version and reports progress', () async {
+    final downloading = Completer<ResponseBody>();
+    download = () => downloading.future;
+    expect(await updateStatus(), {
+      'installed_version': '1.12.8',
+      'installing': false,
+      'progress': null,
+      'failed': false,
+    });
+    expect(await installVersion('1.12.9'), {
+      'code': 200,
+      'status': 'installing',
+      'version': '1.12.9',
+      'needs_confirmation': true, // no root or Device Owner in tests
+    });
+    expect(await updateStatus(), containsPair('installing', true));
+    expect(await installVersion('1.12.9'), containsPair('status', 'busy'));
+    expect(installs, isEmpty);
+
+    downloading.complete(ResponseBody.fromString('apk', 200));
+    await installEnds();
+    expect(installs, ['apk']);
+    expect(prompts, isEmpty);
+    final status = await updateStatus();
+    expect(status, containsPair('installing', false));
+    expect(status, containsPair('failed', false));
+  });
+
+  test('installs only the release that the user saw', () async {
+    latest = () async => _release('1.12.10');
+    expect(await installVersion('1.12.9'), {
+      'code': 200,
+      'status': 'available',
+      'version': '1.12.10',
+    });
+    latest = () async => _release('1.12.8');
+    expect(await installVersion('1.12.8'), containsPair('status', 'current'));
+    for (final version in [null, '', 7]) {
+      expect(await installVersion(version), containsPair('code', 400));
+    }
+    final noJson = await request('POST', '/api/update/install', body: 'x');
+    expect(noJson.code, 400);
+    expect(installs, isEmpty);
+  });
+
+  test('reports a failed download or install, and can retry', () async {
+    download = () async => throw const SocketException('Test failure');
+    await installVersion('1.12.9');
+    await installEnds();
+    expect(await updateStatus(), containsPair('failed', true));
+    expect(installs, isEmpty);
+
+    download = () async => ResponseBody.fromString('apk', 200);
+    install = () async => false;
+    await installVersion('1.12.9');
+    await installEnds();
+    expect(await updateStatus(), containsPair('failed', true));
+
+    install = () async => true;
+    await installVersion('1.12.9');
+    await installEnds();
+    expect(await updateStatus(), containsPair('failed', false));
+    expect(installs, hasLength(2));
+  });
+
+  test('installing needs the password', () async {
+    for (final (method, path) in [
+      ('POST', '/api/update/install'),
+      ('GET', '/api/update'),
+    ]) {
+      expect((await request(method, path, authenticate: false)).code, 401);
+    }
+    expect((await request('GET', '/api/update/install')).code, 404);
+    expect(releaseRequests, 0);
   });
 
   test('a concurrent browser check reports busy', () async {

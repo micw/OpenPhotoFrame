@@ -322,28 +322,89 @@ async function syncNow(){
   setTimeout(loadStatus,2000);
 }
 
+/* ---- updates ---- */
+const checkButton=document.getElementById('check-update');
+const installButton=document.getElementById('install-update');
+let updateVersion=null;   // the version that Install installs
+let updateRun=0;          // a newer check or install stops the older one's messages
+
+function showUpdate(text,version=null,busy=false){
+  document.getElementById('update-status').textContent=text;
+  updateVersion=version;
+  installButton.textContent='Install '+version;
+  installButton.style.display=version?'':'none';
+  checkButton.disabled=installButton.disabled=busy;
+}
+
+function showUpdateResult(result){
+  const messages={
+    available:`Version ${result.version} is available.`,
+    current:"You're up to date.",
+    busy:'An update check or install is already in progress.',
+    unsupported:'Updates are only available on Android.',
+    unavailable:'No installable update was found.',
+    failed:'Could not check for updates. Try again.',
+  };
+  showUpdate(messages[result.status]||messages.failed,result.version);
+}
+
 async function checkForUpdates(){
-  const button=document.getElementById('check-update');
-  const status=document.getElementById('update-status');
-  button.disabled=true;
-  status.textContent='Checking for updates…';
+  updateRun++;
+  showUpdate('Checking for updates…',null,true);
   try{
-    const result=await adapter.checkForUpdate();
-    const messages={
-      available:`Version ${result.version} is available. Confirm the update on the frame.`,
-      current:"You're up to date.",
-      busy:'An update check or install is already in progress.',
-      unsupported:'Update checks are only available on Android.',
-      unavailable:'No installable update was found.',
-      failed:'Could not check for updates. Try again.',
-    };
-    status.textContent=messages[result.status]||messages.failed;
+    showUpdateResult(await adapter.checkForUpdate());
   }catch(e){
-    status.textContent='Could not check for updates. Try again.';
-  }finally{
-    button.disabled=false;
+    showUpdateResult({status:'failed'});
   }
 }
+
+async function installUpdate(){
+  const run=++updateRun;
+  const version=updateVersion;
+  showUpdate('Starting the update…',null,true);
+  let result;
+  try{
+    result=await adapter.installUpdate(version);
+  }catch(e){
+    showUpdate('Could not start the update: '+e.message,version);
+    return;
+  }
+  if(result.status!=='installing'){showUpdateResult(result);return;}
+
+  let quietSince=null;   // when the download and install stopped being reported
+  while(run===updateRun){
+    let status=null;
+    try{status=await adapter.updateStatus();}catch(e){}
+    if(run!==updateRun) return;
+    if(!status){
+      quietSince??=Date.now();
+      showUpdate('Waiting for the frame to restart…',null,true);
+    }else if(status.installed_version===version){
+      showUpdate(`Version ${version} is installed. Reload this page.`);
+      return;
+    }else if(status.failed){
+      showUpdate(`Could not install version ${version}. Try again.`,version);
+      return;
+    }else if(status.installing){
+      quietSince=null;
+      showUpdate(status.progress==null?'Installing…':
+        `Downloading… ${Math.round(status.progress*100)}%`,null,true);
+    }else if(result.needs_confirmation){
+      // Someone may decline on the frame, so Install stays available.
+      showUpdate('Confirm the install on the frame.',version);
+    }else{
+      quietSince??=Date.now();
+      showUpdate('Installing…',null,true);
+    }
+    if(!result.needs_confirmation&&quietSince&&Date.now()-quietSince>UPDATE_TIMEOUT){
+      showUpdate(`Version ${version} did not install in time. Check the frame, then try again.`,version);
+      return;
+    }
+    await new Promise(resolve=>setTimeout(resolve,UPDATE_POLL));
+  }
+}
+const UPDATE_POLL=2000;
+const UPDATE_TIMEOUT=5*60*1000;
 
 /* ---- helpers ---- */
 function set(id,v){document.getElementById(id).value=v;}
@@ -369,7 +430,8 @@ async function loadStatus(){
 
 document.querySelectorAll('button.save').forEach(b=>b.addEventListener('click',saveSettings));
 document.getElementById('sync-now').addEventListener('click',syncNow);
-document.getElementById('check-update').addEventListener('click',checkForUpdates);
+checkButton.addEventListener('click',checkForUpdates);
+installButton.addEventListener('click',installUpdate);
 document.getElementById('add-album').addEventListener('click',()=>addAlbum().focus());
 
 load();loadStatus();

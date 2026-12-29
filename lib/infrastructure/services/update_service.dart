@@ -34,16 +34,24 @@ enum UpdateCheckStatus {
   available,
   current,
   busy,
+  installing,
   unsupported,
   unavailable,
   failed,
 }
 
 class UpdateCheckResult {
-  const UpdateCheckResult(this.status, {this.update});
+  const UpdateCheckResult(
+    this.status, {
+    this.update,
+    this.needsConfirmation = false,
+  });
 
   final UpdateCheckStatus status;
   final UpdateInfo? update;
+
+  /// Whether Android will ask on the frame before it installs.
+  final bool needsConfirmation;
 }
 
 /// Opt-in self-update against GitHub releases.
@@ -56,7 +64,9 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
     required ConfigProvider configProvider,
     Dio? dio,
     bool? isAndroid,
-  }) : _config = configProvider,
+    Future<bool> Function(String apkPath)? installApk,
+  }) : _installApk = installApk ?? _installNatively,
+       _config = configProvider,
        _isAndroid = isAndroid ?? Platform.isAndroid,
        _dio =
            dio ?? Dio(BaseOptions(connectTimeout: const Duration(seconds: 15)));
@@ -74,6 +84,7 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   final ConfigProvider _config;
   final bool _isAndroid;
   final Dio _dio;
+  final Future<bool> Function(String apkPath) _installApk;
   final _log = Logger('UpdateService');
 
   Timer? _timer;
@@ -87,6 +98,11 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
 
   bool _installing = false;
   bool get isInstalling => _installing;
+
+  bool _installFailed = false;
+
+  /// Whether the last download or install failed.
+  bool get installFailed => _installFailed;
 
   void start() {
     if (!_isAndroid) return;
@@ -130,13 +146,35 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   Future<UpdateInfo?> checkForUpdate({bool manual = false}) async =>
       (await _checkForUpdate(manual: manual, allowSilentInstall: true)).update;
 
-  /// A browser can request a check, but the frame must confirm installation.
-  Future<UpdateCheckResult> checkForUpdateFromWeb() =>
-      _checkForUpdate(manual: true, allowSilentInstall: false);
+  /// The browser shows the result, so the frame does not prompt.
+  Future<UpdateCheckResult> checkForUpdateFromWeb() => _checkForUpdate(
+    manual: true,
+    allowSilentInstall: false,
+    prompt: false,
+  );
+
+  /// Starts installing [version], which the user chose in the browser, and
+  /// returns without waiting for it. If GitHub now has a different release,
+  /// returns that one without installing it.
+  Future<UpdateCheckResult> installFromWeb(String version) async {
+    final result = await checkForUpdateFromWeb();
+    final update = result.update;
+    if (update == null || update.version != version) return result;
+    final needsConfirmation = !await canInstallSilently();
+    if (_installing) return const UpdateCheckResult(UpdateCheckStatus.busy);
+    _log.info('Installing ${update.version}, requested in the browser');
+    unawaited(downloadAndInstall(update));
+    return UpdateCheckResult(
+      UpdateCheckStatus.installing,
+      update: update,
+      needsConfirmation: needsConfirmation,
+    );
+  }
 
   Future<UpdateCheckResult> _checkForUpdate({
     required bool manual,
     required bool allowSilentInstall,
+    bool prompt = true,
   }) async {
     if (!_isAndroid) {
       return const UpdateCheckResult(UpdateCheckStatus.unsupported);
@@ -173,7 +211,7 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
           await canInstallSilently()) {
         _log.info('Silently updating to ${info.version}');
         await downloadAndInstall(info);
-      } else {
+      } else if (prompt) {
         onUpdateAvailable?.call(info);
       }
       return UpdateCheckResult(UpdateCheckStatus.available, update: info);
@@ -280,14 +318,18 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> downloadAndInstall(UpdateInfo info) async {
     if (_installing) return false;
     _installing = true;
+    _installFailed = false;
     _downloadProgress = 0;
     notifyListeners();
+    var installed = false;
     try {
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/${info.assetName}');
       await _dio.download(
         info.downloadUrl,
         file.path,
+        // Without this, a stalled download blocks every later update.
+        options: Options(receiveTimeout: const Duration(seconds: 60)),
         onReceiveProgress: (received, total) {
           if (total > 0) {
             _downloadProgress = received / total;
@@ -297,17 +339,20 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
       );
       _downloadProgress = null;
       notifyListeners();
-      if (await NativeUpdaterService.canInstallAsRoot()) {
-        return await NativeUpdaterService.installApkAsRoot(file.path);
-      }
-      return await NativeUpdaterService.installApk(file.path);
+      return installed = await _installApk(file.path);
     } catch (e, st) {
       _log.warning('Download/install failed', e, st);
       return false;
     } finally {
       _installing = false;
+      _installFailed = !installed;
       _downloadProgress = null;
       notifyListeners();
     }
   }
+
+  static Future<bool> _installNatively(String apkPath) async =>
+      await NativeUpdaterService.canInstallAsRoot()
+      ? await NativeUpdaterService.installApkAsRoot(apkPath)
+      : await NativeUpdaterService.installApk(apkPath);
 }
