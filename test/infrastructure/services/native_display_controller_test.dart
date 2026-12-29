@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/display_controller.dart';
 import 'package:open_photo_frame/infrastructure/services/native_display_controller.dart';
@@ -6,6 +8,7 @@ class _Alarm implements ScreenAlarm {
   final calls = <String>[];
   bool admin = true;
   bool allowed = true;
+  Completer<bool>? scheduling;
   bool canLock = true;
 
   @override
@@ -13,7 +16,7 @@ class _Alarm implements ScreenAlarm {
   @override
   Future<bool> schedule(DateTime time) async {
     calls.add('schedule');
-    return allowed;
+    return scheduling?.future ?? allowed;
   }
 
   @override
@@ -67,10 +70,22 @@ void main() {
     expect(display.hasScheduledWake, isFalse);
   });
 
-  test('failed lock cancels the alarm and falls back', () async {
+  test('overlapping requests share the same scheduled wake and lock', () async {
+    final pending = alarm.scheduling = Completer<bool>();
+    final first = display.sleepUntil(morning);
+    await Future<void>.delayed(Duration.zero);
+    expect(alarm.calls, ['schedule']);
+    final second = display.sleepUntil(morning);
+    pending.complete(true);
+    await Future.wait([first, second]);
+    expect(alarm.calls, ['schedule', 'lock']);
+    expect(display.hasScheduledWake, isTrue);
+  });
+
+  test('failed lock falls back without cancelling a different alarm', () async {
     alarm.canLock = false;
     await display.sleepUntil(morning);
-    expect(alarm.calls, ['schedule', 'lock', 'cancel']);
+    expect(alarm.calls, ['schedule', 'lock']);
     expect(display.hasScheduledWake, isFalse);
   });
 
