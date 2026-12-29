@@ -1,3 +1,5 @@
+import 'dart:io' show Directory;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -6,6 +8,7 @@ import 'package:logging/logging.dart';
 import 'package:provider/provider.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'domain/interfaces/photo_catalog.dart';
 import 'infrastructure/database/photo_dao.dart';
@@ -32,6 +35,7 @@ import 'infrastructure/repositories/hybrid_photo_repository.dart';
 import 'infrastructure/strategies/weighted_freshness_strategy.dart';
 import 'ui/dialogs/update_dialog.dart';
 import 'ui/screens/slideshow_screen.dart';
+import 'ui/screens/migration_screen.dart';
 
 /// Used by the auto-updater to show the update prompt over the running app.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -59,19 +63,60 @@ void main() async {
   final initializationResult = await appInitializer.initialize();
 
   final storage = LocalStorageProvider(configProvider: configService);
-  final support = await getApplicationSupportDirectory();
-  await support.create(recursive: true);
+  final Directory support;
   try {
-    await StorageMigration(storage, stateDirectory: support).run();
-  } on StorageMigrationDecisionException {
-    // Without a durable upgrade decision even changing settings is unsafe.
+    support = await getApplicationSupportDirectory();
+  } catch (error, stack) {
+    Logger('StorageMigration').severe('Storage unavailable', error, stack);
     storage.dispose();
-    rethrow;
+    runApp(const MigrationScreen(progress: null));
+    return;
+  }
+  final progress = ValueNotifier<MigrationProgress?>(null);
+  Future<void>? screenOn;
+  Future<void> keepProgressVisible(bool enabled) async {
+    try {
+      await WakelockPlus.toggle(enable: enabled);
+    } catch (error) {
+      // A platform without wakelock support must still complete migration.
+      Logger('StorageMigration').fine('Cannot control screen timeout', error);
+    }
+  }
+
+  try {
+    await StorageMigration(
+      storage,
+      stateDirectory: support,
+      onProgress: (next) {
+        final first = progress.value == null;
+        progress.value = next;
+        // Do not mount the player or any sync providers before migration.
+        // A completed marker emits nothing, so normal starts skip this UI.
+        if (first) {
+          screenOn = keepProgressVisible(true);
+          runApp(ValueListenableBuilder<MigrationProgress?>(
+            valueListenable: progress,
+            builder: (_, value, _) => MigrationScreen(progress: value),
+          ));
+        }
+      },
+    ).run();
+  } on StorageMigrationDecisionException catch (error, stack) {
+    // Without a durable upgrade decision even changing settings is unsafe.
+    Logger('StorageMigration').severe('Cannot prepare storage', error, stack);
+    storage.dispose();
+    runApp(const MigrationScreen(progress: null));
+    return;
   } catch (error, stack) {
     // Keep playback available, but never clean up a partially moved library.
     Logger('StorageMigration').severe(
       'Retrying migration on next start', error, stack,
     );
+  } finally {
+    if (screenOn != null) {
+      await screenOn;
+      await keepProgressVisible(false);
+    }
   }
   PhotoCatalog catalog;
   try {

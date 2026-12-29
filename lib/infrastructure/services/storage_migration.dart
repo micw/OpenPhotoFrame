@@ -18,12 +18,26 @@ class StorageMigrationDecisionException implements Exception {
       'Could not persist the storage migration decision: $cause';
 }
 
+enum MigrationPhase { searching, checking, moving }
+
+/// Counts processed entries, including already completed moves on restart.
+/// No filenames or account details leave the migration through this callback.
+class MigrationProgress {
+  const MigrationProgress(this.phase, {this.completed = 0, this.total});
+
+  final MigrationPhase phase;
+  final int completed;
+  final int? total;
+}
+
 /// One-time decision, independent of both the photo catalog and sync settings.
 /// Run after loading config, before starting watchers or sync. Errors propagate:
 /// the next startup must retry rather than sync against a partial collection.
 class StorageMigration {
-  StorageMigration(this._storage, {Directory? stateDirectory})
+  StorageMigration(this._storage, {Directory? stateDirectory, this.onProgress})
     : _stateDirectory = stateDirectory;
+
+  final void Function(MigrationProgress)? onProgress;
 
   final LocalStorageProvider _storage;
   final Directory? _stateDirectory;
@@ -77,6 +91,7 @@ class StorageMigration {
     }
     final saved = await marker.readAsString();
     if (saved == _done) return;
+    onProgress?.call(const MigrationProgress(MigrationPhase.searching));
     final plan = jsonDecode(saved);
     if (plan is! Map<String, dynamic> ||
         plan['source'] is! String ||
@@ -102,8 +117,19 @@ class StorageMigration {
     final moves = _validateMoves(plan['photos']);
     final target = await _storage.getWebDavDirectory(key, create: true);
     await _requireDirectory(manual);
+    var processed = 0;
+    void reportMoves() => onProgress?.call(
+      MigrationProgress(
+        MigrationPhase.moving,
+        completed: processed,
+        total: moves.length,
+      ),
+    );
+    reportMoves();
     for (final move in moves) {
       await _move(manual, target, move, resuming: resuming);
+      processed++;
+      reportMoves();
     }
     await _write(marker, _done);
   }
@@ -142,6 +168,10 @@ class StorageMigration {
         files.add(entry.path.substring(offset));
       }
     }
+    if (files.isEmpty) return {};
+    onProgress?.call(
+      MigrationProgress(MigrationPhase.checking, total: files.length),
+    );
     // Reserve all original names up front: an alternative generated for one
     // collision may itself be the name of a different legacy photo.
     final reserved = <String>{};
@@ -179,6 +209,13 @@ class StorageMigration {
         'modified': stat.modified.microsecondsSinceEpoch,
         'digest': await _digest(File('${manual.path}/$relative')),
       };
+      onProgress?.call(
+        MigrationProgress(
+          MigrationPhase.checking,
+          completed: photos.length,
+          total: files.length,
+        ),
+      );
     }
     return photos;
   }

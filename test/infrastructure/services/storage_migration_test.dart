@@ -214,6 +214,62 @@ void main() {
     );
   }
 
+  test('reports discovery and both photo counts only on the upgrade', () async {
+    select(share);
+    await put(manual, 'a.jpg');
+    await put(manual, 'sub/b.png');
+    await put(manual, 'ignored.txt');
+    final events = <MigrationProgress>[];
+    final migration = StorageMigration(
+      storage,
+      stateDirectory: state,
+      onProgress: events.add,
+    );
+    await migration.run();
+    expect(events.map((e) => (e.phase, e.completed, e.total)), [
+      (MigrationPhase.searching, 0, null),
+      for (final phase in [MigrationPhase.checking, MigrationPhase.moving])
+        for (var n = 0; n <= 2; n++) (phase, n, 2),
+    ]);
+    events.clear();
+    await migration.run();
+    expect(events, isEmpty);
+  });
+
+  test('manual first launch does not show migration UI', () async {
+    final events = <MigrationProgress>[];
+    await StorageMigration(
+      storage,
+      stateDirectory: state,
+      onProgress: events.add,
+    ).run();
+    expect(events, isEmpty);
+  });
+
+  test('restart counts existing receipts and resumes pending moves', () async {
+    select(share);
+    await put(manual, 'a.jpg');
+    await put(manual, 'z/b.jpg');
+    final target = await storage.getPhotoDirectory();
+    final blocker = await put(target, 'z');
+    final events = <MigrationProgress>[];
+    final migration = StorageMigration(
+      storage,
+      stateDirectory: state,
+      onProgress: events.add,
+    );
+    await expectLater(migration.run(), throwsA(isA<FileSystemException>()));
+    expect(events.last.phase, MigrationPhase.moving);
+    expect(events.last.completed, 1);
+    events.clear();
+    await blocker.rename('${target.path}/blocker');
+    await migration.run();
+    expect(events.map((e) => (e.phase, e.completed, e.total)), [
+      (MigrationPhase.searching, 0, null),
+      for (var n = 0; n <= 2; n++) (MigrationPhase.moving, n, 2),
+    ]);
+  });
+
   test('failure to publish the first decision is startup-critical', () async {
     select(share);
     final file = await put(manual, 'old.jpg');

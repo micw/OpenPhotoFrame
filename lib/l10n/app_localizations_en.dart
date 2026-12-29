@@ -9,6 +9,41 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get migrationTitle => 'Preparing photos';
+
+  @override
+  String get migrationExplanation =>
+      'This one-time update to your photo library may take a few minutes.';
+
+  @override
+  String get migrationSearching => 'Looking for photos…';
+
+  @override
+  String get migrationChecking => 'Checking photos…';
+
+  @override
+  String get migrationMoving => 'Organizing photos…';
+
+  @override
+  String migrationProgress(int completed, int total, int percent) {
+    final intl.NumberFormat completedNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String completedString = completedNumberFormat.format(completed);
+    final intl.NumberFormat totalNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return '$completedString of $totalString processed · $percent%';
+  }
+
+  @override
+  String get startupErrorTitle => 'OpenPhotoFrame couldn’t start';
+
+  @override
+  String get startupErrorAdvice =>
+      'Check that your device has enough free storage, then restart the app.';
+
+  @override
   String get settings => 'Settings';
 
   @override
