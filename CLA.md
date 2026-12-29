@@ -14,11 +14,10 @@ accept it, including your updates to that request. It does not cover unrelated
 requests, ordinary bug reports or discussion, or work by someone else.
 
 To accept, read this version and post the statement below as a standalone
-comment from your own GitHub account on that pull request. Replace `DIGEST`
-with the SHA-256 of this version of `CLA.md` listed in [CONTRIBUTING.md](CONTRIBUTING.md).
+comment from your own GitHub account on that pull request:
 
 ```text
-I agree to the OpenPhotoFrame Individual CLA v1.0 (SHA-256: DIGEST) for my contributions to this pull request.
+I have read and agree to the OpenPhotoFrame CLA v1.0.
 ```
 
 This agreement takes effect when you post the statement. Opening a pull request

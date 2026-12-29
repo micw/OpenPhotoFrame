@@ -26,12 +26,9 @@ exact text as a separate public comment on **each** pull request containing
 your work, using your own GitHub account:
 
 ```text
-I agree to the OpenPhotoFrame Individual CLA v1.0 (SHA-256: fc73cad3e4f9d32e5bca9780cd4465ebb6e39347318f6a2b655901d0c6a4c6ca) for my contributions to this pull request.
+I have read and agree to the OpenPhotoFrame CLA v1.0.
 ```
 
-The digest identifies the exact agreement. To verify it for a PR targeting
-`master`, fetch the upstream branch and run `git show origin/master:CLA.md | sha256sum`
-with `origin` pointing at this project. If the digest differs, stop and ask.
 Your public GitHub identity, comment, timestamp and the request identify the
 acceptance. Do not post private information. A maintainer can verify the
 comment without a bot. Do not sign for anyone else, including automated tools.
