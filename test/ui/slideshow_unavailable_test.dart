@@ -7,15 +7,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/display_controller.dart';
+import 'package:open_photo_frame/domain/interfaces/metadata_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/photo_repository.dart';
 import 'package:open_photo_frame/domain/interfaces/playlist_strategy.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/models/photo_entry.dart';
+import 'package:open_photo_frame/infrastructure/services/geocoding_service.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 import 'package:open_photo_frame/infrastructure/services/native_display_controller.dart';
 import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
 import 'package:open_photo_frame/l10n/app_localizations.dart';
 import 'package:open_photo_frame/ui/screens/slideshow_screen.dart';
+import 'package:open_photo_frame/ui/widgets/photo_info_overlay.dart';
 import 'package:open_photo_frame/ui/widgets/photo_slide.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
@@ -43,6 +46,23 @@ class _Display extends Fake implements NativeDisplayController {
     expect(mode, DisplayMode.off);
     dims++;
     return const DisplayControlResult.success();
+  }
+}
+
+class _Metadata extends Fake implements MetadataProvider, GeocodingService {
+  final exif = <Completer<ExifMetadata>>[];
+  final locations = <Completer<String?>>[];
+
+  @override
+  Future<ExifMetadata> getExifMetadata(File file) {
+    exif.add(Completer<ExifMetadata>());
+    return exif.last.future;
+  }
+
+  @override
+  Future<String?> getLocationName(double latitude, double longitude) {
+    locations.add(Completer<String?>());
+    return locations.last.future;
   }
 }
 
@@ -194,7 +214,7 @@ void main() {
     },
   );
 
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester, {_Metadata? metadata}) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(800, 600);
     addTearDown(tester.view.reset);
@@ -210,6 +230,10 @@ void main() {
       MultiProvider(
         providers: [
           Provider<DisplayController>.value(value: display),
+          if (metadata != null) ...[
+            Provider<MetadataProvider>.value(value: metadata),
+            Provider<GeocodingService>.value(value: metadata),
+          ],
           ChangeNotifierProvider<ConfigProvider>.value(value: config),
           ChangeNotifierProvider<PhotoService>.value(value: service),
         ],
@@ -575,9 +599,7 @@ void main() {
     visible(tester, c);
   });
 
-  testWidgets('settings and background block timer and watcher restart', (
-    tester,
-  ) async {
+  Future<void> openSettings(WidgetTester tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
       (_) async => '/documents',
@@ -589,11 +611,106 @@ void main() {
       buildNumber: '1',
       buildSignature: '',
     );
+    await tester.tapAt(const Offset(400, 300));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+  }
+
+  for (final disable in [false, true]) {
+    testWidgets(
+      'settings restores dim display on ${disable ? 'disable' : 'morning'} without playing',
+      (tester) async {
+        now = DateTime(2026, 1, 1, 23);
+        config.scheduleEnabled = true;
+        await start(tester);
+        expect(display.dims, 1);
+        await openSettings(tester);
+        expect(display.wakes, 0);
+        if (disable) {
+          config
+            ..scheduleEnabled = false
+            ..changed();
+        } else {
+          now = DateTime(2026, 1, 2, 8);
+        }
+        await tester.pump(const Duration(minutes: 1));
+        expect(display.wakes, 1);
+        expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+        now = DateTime(2026, 1, 2, 23);
+        config
+          ..scheduleEnabled = true
+          ..useNativeScreenOff = true
+          ..changed();
+        await tester.pump(const Duration(minutes: 1));
+        expect(display.sleeps, isEmpty);
+        expect(display.dims, 1);
+        expect(a.lastShown, isNull);
+      },
+    );
+  }
+
+  testWidgets('same slide recovers discarded EXIF and location only once', (
+    tester,
+  ) async {
+    config
+      ..showPhotoInfo = true
+      ..geocodingEnabled = true;
+    final photo = PhotoEntry(
+      file: _File('exif.jpg'),
+      date: DateTime(2026),
+      sizeBytes: 1,
+    );
+    repository.photos
+      ..clear()
+      ..add(photo);
+    final metadata = _Metadata();
+    await _cache(photo);
+    await start(tester, metadata: metadata);
+    const exif = ExifMetadata(location: GpsCoordinates(10, 20));
+    void lifecycle(AppLifecycleState state) =>
+        tester.binding.handleAppLifecycleStateChanged(state);
+    lifecycle(AppLifecycleState.inactive);
+    metadata.exif.single.complete(exif);
+    await tester.pump();
+    expect(photo.exifLoaded, isFalse);
+    expect(metadata.locations, isEmpty);
+    lifecycle(AppLifecycleState.resumed);
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    expect(metadata.exif, hasLength(2));
+    metadata.exif.last.complete(exif);
+    await tester.pumpAndSettle();
+    expect(photo.hasLocation, isTrue);
+    await openSettings(tester);
+    metadata.locations.single.complete('Dropped');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(metadata.locations, hasLength(2));
+    metadata.locations.last.complete('Berlin');
+    await tester.pumpAndSettle();
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    visible(tester, photo);
+    expect(
+      tester
+          .widget<PhotoInfoOverlay>(find.byType(PhotoInfoOverlay))
+          .locationName,
+      'Berlin',
+    );
+    expect(metadata.exif, hasLength(2));
+    expect(metadata.locations, hasLength(2));
+    expect((photo.file as _File).attempts, 1);
+  });
+
+  testWidgets('settings and background block timer and watcher restart', (
+    tester,
+  ) async {
     await _cache(a);
     await _cache(b);
     await start(tester);
-    await tester.tapAt(const Offset(400, 300));
-    await tester.pumpAndSettle();
+    await openSettings(tester);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     final beforeResume = service.syncRechecks;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
