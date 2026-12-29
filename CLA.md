@@ -1,33 +1,70 @@
-# Individual Contributor License Agreement (CLA)
+# OpenPhotoFrame Individual Contributor License Agreement — v1.1
 
-Thank you for your interest in contributing to OpenPhotoFrame ("We" or "Us").
+This agreement is between you, the individual accepting it, and Michael Wyraz
+(the project owner). You keep your copyright. **You permit the owner to offer
+your contribution under other licenses, including proprietary and commercial
+licenses, without paying you royalties.** You can also use your work elsewhere.
 
-This Contributor License Agreement ("Agreement") is agreed to by the party signing below ("You"), and conveys certain license rights to Michael Wyraz ("Project Owner") for Your contributions to OpenPhotoFrame. This Agreement is effective as of the date of Your signature and is applicable to all Your past and future Contributions.
+## 1. Scope and acceptance
 
-## 1. Definitions
+A contribution is material you intentionally submit for inclusion in
+OpenPhotoFrame, such as code, tests, translations, documentation or artwork.
+Acceptance covers your contributions in all currently open and future pull
+requests to micw/OpenPhotoFrame, including updates and resubmissions. It does
+not cover previously merged contributions, ordinary bug reports, discussion
+or work by someone else.
 
-"Contribution" shall mean any work of authorship, including any modifications or additions to an existing work, that is or was submitted by You to the Project Owner for inclusion in, or documentation of, any of the products owned or managed by the Project Owner (the "Work").
+To accept once for this version, read it and post the following standalone
+conversation comment from your own GitHub account on a pull request in this
+repository:
 
-## 2. Grant of Copyright License
+```text
+I have read and agree to the OpenPhotoFrame CLA v1.1.
+```
 
-Subject to the terms and conditions of this Agreement, You hereby grant to the Project Owner and to recipients of software distributed by the Project Owner a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute Your Contributions and such derivative works.
+This agreement takes effect when you post the statement. Opening a pull request
+or remaining silent is not acceptance. It does not retroactively change previous
+agreements or licenses. Previously merged contributions require separate
+express agreement identifying those contributions. A new version of these terms
+requires new acceptance; it cannot change rights already granted.
 
-**Note:** This grant allows the Project Owner to relicense your contributions under different terms, including commercial licenses, while You retain ownership of the copyright in Your Contributions.
+## 2. Copyright license
 
-## 3. Grant of Patent License
+You grant the owner a worldwide, non-exclusive, royalty-free, fully paid-up
+license for the duration of the relevant rights, irrevocable to the extent
+permitted by law, to use, reproduce, modify, translate, combine, publicly
+display, perform, make available and distribute your contributions and works
+based on them, in source and binary form. The owner may sublicense these rights
+through multiple tiers under different terms, including commercial terms, and
+transfer the license with the project to a successor. You consent to such
+transfer to the extent permitted by law.
 
-Subject to the terms and conditions of this Agreement, You hereby grant to the Project Owner and to recipients of software distributed by the Project Owner a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Work.
+For contributions already in an open request, these rights apply on acceptance;
+for later contributions, they apply on submission. The owner may review, test,
+modify and use all or part of a covered contribution in a different branch or
+pull request, whether or not the original request is ever merged. Closing the
+request does not withdraw rights already granted.
 
-## 4. You Represent That:
+These additional rights are granted to the owner, not directly to every user.
+The public distribution is under GPL-3.0-only. This agreement does not limit
+rights already granted to recipients or waive rights that cannot be waived.
 
-1.  You are legally entitled to grant the above licenses.
-2.  Your Contribution is Your original creation.
-3.  Your Contribution includes complete details of any third-party license or other restriction (including, but not limited to, related patents and trademarks) of which you are personally aware and which are associated with any part of Your Contribution.
+## 3. Patents
 
-## 5. No Other Rights
+You grant the owner a worldwide, non-exclusive, royalty-free, perpetual,
+irrevocable patent license, transferable with the project and sublicensable,
+to make, have made, use, offer for sale, sell, import and otherwise transfer
+your contribution as part of OpenPhotoFrame. This applies only to claims you
+can license that are necessarily infringed by your contribution alone or by
+its combination with the project as submitted.
 
-You agree to notify the Project Owner of any facts or circumstances of which you become aware that would make these representations inaccurate in any respect.
+## 4. Authority and other material
 
----
-
-**By submitting a Pull Request to this repository, you accept and agree to the terms of this CLA.**
+You confirm that you have the right to make these grants, including any
+necessary employer or client permission. Identify third-party material, its
+source, applicable terms and any restrictions in the request. Identify any
+material generated with tools where rights or provenance may be uncertain.
+You grant only rights you control. Disclosing a dependency does not relicense
+it. Notify the owner promptly if you learn that any of this is inaccurate.
+If you cannot make these grants, do not accept; discuss the situation with
+the maintainer before submitting material for inclusion.

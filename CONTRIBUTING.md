@@ -9,12 +9,35 @@ We love your input! We want to make contributing to this project as easy and tra
 
 ## Contributor License Agreement (CLA)
 
-By contributing to OpenPhotoFrame, you agree that your contributions will be licensed under its **GNU General Public License v3.0**.
+The public project is [GPL-3.0-only](LICENSE). In addition, we ask each person
+contributing material for inclusion to grant the project owner rights to offer
+it under other terms, **including commercial and proprietary licenses**.
+You keep your copyright. No agreement is needed to use or fork the app,
+report bugs, suggest features or participate in discussions.
 
-However, to allow the project owner to offer commercial licenses (Dual Licensing) and ensure the long-term sustainability of the project, we require all contributors to sign a **Contributor License Agreement (CLA)**.
+Read [the individual CLA v1.1](CLA.md) on the **target branch**, not a copy
+modified by the proposed change. If you have authority to agree, post the
+following line as a standalone public conversation comment on a pull request
+in this repository using your own account. **Once per version is enough:**
+this covers your contributions in all open and future pull requests here.
+The owner may adapt or use part of a covered contribution even if the original
+request is never merged.
 
-*   **What this means:** You keep the copyright to your code, but you give the project owner the right to use it, including the right to relicense it (e.g., for commercial customers).
-*   **How to sign:** When you open a Pull Request, a bot will automatically ask you to agree to the CLA if you haven't already.
+```text
+I have read and agree to the OpenPhotoFrame CLA v1.1.
+```
+
+Your public GitHub identity, comment, timestamp and the request identify the
+acceptance. A maintainer can verify the comment without a bot. Do not sign
+for anyone else, including automated tools. Identify all contributors and
+disclose third-party sources, license terms and relevant tool-generated material.
+If your employer owns your work, or rights are unclear, contact the maintainer
+before submitting it. The project owner does not need to grant rights to himself.
+
+Maintainers: verify the actual authors, any unlinked commits and third-party
+terms, including for cherry-picks and manual imports. Do not infer consent
+from authorship, a submitted patch or a green automated check. Record the
+agreement version, commit range and comment permalinks before merging.
 
 ## Pull Request Process
 
