@@ -38,6 +38,9 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
   int _scanId = 0;
   StreamSubscription<FileSystemEvent>? _dirWatcher;
   void Function(dynamic)? _mediaStoreListener;
+  Timer? _mediaStoreRefresh;
+  // PhotoManager's native observer and method channel are process-wide.
+  static Future<void> _notifyUpdate = Future.value();
 
   HybridPhotoRepository({
     required StorageProvider storageProvider,
@@ -80,7 +83,12 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
     _dirWatcher = null;
     final listener = _mediaStoreListener;
     _mediaStoreListener = null;
-    if (listener != null) PhotoManager.removeChangeCallback(listener);
+    _mediaStoreRefresh?.cancel();
+    _mediaStoreRefresh = null;
+    if (listener != null) {
+      PhotoManager.removeChangeCallback(listener);
+      await _setMediaStoreNotifications(false);
+    }
     await watcher?.cancel();
   }
 
@@ -118,12 +126,22 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
       final bool accessible;
       final unavailable = <String>{};
       if (_useMediaStore) {
-        if (_mediaStoreListener == null) {
+        if (supportsMediaStoreNotifications && _mediaStoreListener == null) {
           void onChange(dynamic call) {
-            if (active()) unawaited(refresh());
+            if (!active()) return;
+            // Don't publish an outdated scan while waiting to refresh.
+            ++_scanId;
+            // Android can report several changes for one edit. Bound the wait
+            // even if new events continue to arrive during a bulk import.
+            _mediaStoreRefresh ??= Timer(const Duration(milliseconds: 150), () {
+              _mediaStoreRefresh = null;
+              if (active()) unawaited(refresh());
+            });
           }
           PhotoManager.addChangeCallback(onChange);
           _mediaStoreListener = onChange;
+          await _setMediaStoreNotifications(true);
+          if (!current()) return;
         }
         final assets = await _scanMediaStore(scanId, unavailable);
         accessible = assets != null;
@@ -171,6 +189,12 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
       _photos = next;
       _photosController.add(null);
     } catch (e) {
+      // MediaStore can throw if access is revoked during an asset lookup.
+      // A stale failure must not clear a newer selection.
+      if (current() && _useMediaStore) {
+        _photos = {};
+        _photosController.add(null);
+      }
       _log.severe('Error scanning photos', e);
     }
   }
@@ -260,9 +284,27 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
   // ============================================================
 
   @protected
-  Future<List<AssetEntity>?> loadMediaStoreAssets() async {
-    // Request permission
-    final permission = await PhotoManager.requestPermissionExtend(
+  bool get supportsMediaStoreNotifications => Platform.isAndroid;
+
+  // A late stop must not disable the next album's listener (or vice versa).
+  Future<void> _setMediaStoreNotifications(bool enabled) {
+    return _notifyUpdate = _notifyUpdate.then((_) async {
+      try {
+        if (enabled) {
+          await PhotoManager.startChangeNotify();
+        } else {
+          await PhotoManager.stopChangeNotify();
+        }
+      } catch (e) {
+        _log.warning('Could not update MediaStore notifications', e);
+      }
+    });
+  }
+
+  @protected
+  Future<List<AssetPathEntity>?> loadMediaStoreAlbums() async {
+    // Only the settings picker should prompt, never a background/resume scan.
+    final permission = await PhotoManager.getPermissionState(
       requestOption: _devicePhotoPermissionRequest,
     );
     if (!permission.hasAccess) {
@@ -271,66 +313,31 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
       return null;
     }
 
-    // Load selected album from config (persistence across restarts)
-    final sourceConfig = _config.getSourceConfig('device_photos');
-    final selectedAlbumId = sourceConfig['albumId'] as String?;
-    _log.fine("Loaded album selection from config: $selectedAlbumId");
-
-    // Get the selected album or use all photos
-    List<AssetEntity> assets;
-
-    // Common filter options for all album queries
-    final filterOption = FilterOptionGroup(
-      imageOption: const FilterOption(
-        sizeConstraint: SizeConstraint(ignoreSize: true),
+    return PhotoManager.getAssetPathList(
+      type: RequestType.image,
+      filterOption: FilterOptionGroup(
+        imageOption: const FilterOption(
+          sizeConstraint: SizeConstraint(ignoreSize: true),
+        ),
+        orders: [const OrderOption(type: OrderOptionType.createDate, asc: false)],
       ),
-      orders: [const OrderOption(type: OrderOptionType.createDate, asc: false)],
     );
-
-    if (selectedAlbumId != null) {
-      // Get specific album - must use same filterOption for proper SQL generation
-      final albums = await PhotoManager.getAssetPathList(
-        type: RequestType.image,
-        filterOption: filterOption,
-      );
-      _log.fine("Available albums: ${albums.map((a) => '${a.name}(${a.id})').join(', ')}");
-
-      // Find the selected album, or null if not found
-      AssetPathEntity? album;
-      try {
-        album = albums.firstWhere((a) => a.id == selectedAlbumId);
-        _log.fine("Found matching album: ${album.name}");
-      } catch (e) {
-        _log.warning("Selected album not found: $selectedAlbumId, falling back to all photos");
-        album = null;
-      }
-
-      if (album != null) {
-        final count = await album.assetCountAsync;
-        _log.fine("Album '${album.name}' has $count photos");
-        if (count > 0) {
-          assets = await album.getAssetListRange(start: 0, end: count);
-        } else {
-          // Album is empty
-          _log.info("Selected album is empty");
-          return [];
-        }
-      } else {
-        // Album not found - fall through to get all photos
-        assets = await _getAllPhotos();
-      }
-    } else {
-      assets = await _getAllPhotos();
-    }
-
-    _log.fine("Found ${assets.length} assets in MediaStore");
-
-    return assets;
   }
 
   Future<Map<String, PhotoEntry>?> _scanMediaStore(int scanId, Set<String> unavailable) async {
-    final assets = await loadMediaStoreAssets();
-    if (assets == null) return null;
+    final selectedId = _config.getSourceConfig('device_photos')['albumId'];
+    final albums = await loadMediaStoreAlbums();
+    if (albums == null || scanId != _scanId) return null;
+
+    // Only a null selection permits the library-wide Recent album. A missing
+    // selection is inaccessible, not an observed empty collection.
+    final album = selectedId == null
+        ? albums.firstOrNull
+        : albums.where((album) => album.id == selectedId).firstOrNull;
+    if (album == null) return selectedId == null ? {} : null;
+    final count = await album.assetCountAsync;
+    if (count == 0) return {};
+    final assets = await album.getAssetListRange(start: 0, end: count);
     // Convert AssetEntity to PhotoEntry
     final newPhotos = <String, PhotoEntry>{};
     for (final asset in assets) {
@@ -372,29 +379,6 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
     return newPhotos;
   }
 
-  /// Helper to get all photos from MediaStore
-  Future<List<AssetEntity>> _getAllPhotos() async {
-    final albums = await PhotoManager.getAssetPathList(
-      type: RequestType.image,
-      filterOption: FilterOptionGroup(
-        imageOption: const FilterOption(
-          sizeConstraint: SizeConstraint(ignoreSize: true),
-        ),
-        orders: [const OrderOption(type: OrderOptionType.createDate, asc: false)],
-      ),
-    );
-    
-    if (albums.isEmpty) {
-      _log.info("No photo albums found");
-      return [];
-    }
-    
-    // Use "Recent" or first album (contains all photos)
-    final allPhotosAlbum = albums.first;
-    final count = await allPhotosAlbum.assetCountAsync;
-    return allPhotosAlbum.getAssetListRange(start: 0, end: count);
-  }
-  
   /// Set the album to scan (for Device Photos mode)
   void setSelectedAlbum(String? albumId) {
     // Store in config for persistence (including null for "all photos")

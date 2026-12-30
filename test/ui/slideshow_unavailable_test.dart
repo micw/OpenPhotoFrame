@@ -68,6 +68,13 @@ class _Metadata extends Fake implements MetadataProvider, GeocodingService {
 
 class _Repository extends Fake implements PhotoRepository {
   final changes = StreamController<void>.broadcast();
+  int reloads = 0;
+  @override
+  Future<void> reinitialize() async {
+    reloads++;
+    photos.clear();
+    changes.add(null);
+  }
   @override
   final photos = <PhotoEntry>[];
   @override
@@ -266,6 +273,21 @@ void main() {
     repository.photos[1] = replacementB;
     expect(service.previousPhoto(), replacementA);
     expect(service.nextPhoto(), replacementB);
+  });
+
+  testWidgets('resume discards a cached device album before selecting again', (tester) async {
+    config.activeSourceType = 'device_photos';
+    await _cache(a);
+    await start(tester);
+    visible(tester, a);
+    expect(repository.reloads, 0);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(repository.reloads, 1);
+    expect(find.byType(PhotoSlide), findsNothing);
+    expect(service.previousPhoto(), isNull);
+    expect((a.file as _File).attempts, 1);
   });
 
   testWidgets('timer clears a deleted sole slide before the watcher updates', (
@@ -506,6 +528,22 @@ void main() {
       expect((a.file as _File).attempts, 1);
     },
   );
+
+  testWidgets('a cold night start revalidates the device album before playback', (tester) async {
+    now = DateTime(2026, 1, 1, 23);
+    config
+      ..activeSourceType = 'device_photos'
+      ..scheduleEnabled = true;
+    await _cache(a);
+    await start(tester);
+    expect(repository.reloads, 0);
+    now = DateTime(2026, 1, 2, 8);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    expect(repository.reloads, 1);
+    expect(find.byType(PhotoSlide), findsNothing);
+    expect((a.file as _File).attempts, 0);
+  });
 
   testWidgets(
     'cold native night wakes once but waits for foreground playback',

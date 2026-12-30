@@ -67,6 +67,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   bool _foreground = false;
   bool _inSettings = false;
   bool _playing = false;
+  bool _recheckDeviceAlbum = false;
   
   // Custom Stack for Transitions
   final List<_SlideItem> _slides = [];
@@ -184,13 +185,30 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     }
     _updateWakelock();
     final play = _foreground && !_inSettings && !_isNight && _photosSubscription != null;
+    // A cold start may finish scanning while playback is still suspended.
+    if (!play && (_isNight || !_foreground || _inSettings) &&
+        _config.activeSourceType == 'device_photos') {
+      _recheckDeviceAlbum = true;
+    }
     if (play == _playing) return;
     _playing = play;
     if (!play) {
       _timer?.cancel();
       _transitionId++;
       _pendingPhoto = null;
+      if (_recheckDeviceAlbum) {
+        setState(() {
+          _clearSlides();
+          _currentPhoto = null;
+        });
+      }
       return;
+    }
+    if (_recheckDeviceAlbum) {
+      _recheckDeviceAlbum = false;
+      // Access or album membership may have changed while we were away.
+      // Clear cached entries synchronously before selecting another slide.
+      context.read<PhotoService>().recheckDeviceAlbum();
     }
     // Android may have suspended the Dart timer during native sleep.
     context.read<PhotoService>().recheckAutoSync();

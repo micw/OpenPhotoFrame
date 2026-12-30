@@ -51,6 +51,7 @@
   "load": "Laden",
   "photoAlbum": "Fotoalbum",
   "allPhotos": "Alle Fotos",
+  "albumUnavailable": "Gewähltes Album nicht verfügbar",
   "refreshAlbums": "Alben aktualisieren",
   "change": "Ändern",
   "reset": "Zurücksetzen",
