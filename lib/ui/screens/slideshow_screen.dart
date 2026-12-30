@@ -378,6 +378,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
 
       _pendingPhoto = null;
       if (!identical(photo, _currentPhoto)) {
+        service.confirmDisplay(photo);
         _transitionTo(photo, slideDirection: slideDirection);
       }
       return;

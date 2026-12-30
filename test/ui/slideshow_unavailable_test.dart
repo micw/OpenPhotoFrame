@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,8 @@ import 'package:open_photo_frame/domain/interfaces/photo_repository.dart';
 import 'package:open_photo_frame/domain/interfaces/playlist_strategy.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/models/photo_entry.dart';
+import 'package:open_photo_frame/domain/models/playback_mode.dart';
+import 'package:open_photo_frame/domain/models/shuffle_deck.dart';
 import 'package:open_photo_frame/infrastructure/services/geocoding_service.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 import 'package:open_photo_frame/infrastructure/services/native_display_controller.dart';
@@ -97,6 +100,11 @@ class _Playlist extends Fake implements PlaylistStrategy {
         );
 }
 
+class _First extends Fake implements Random {
+  @override
+  int nextInt(int max) => 0;
+}
+
 class _Storage extends Fake implements StorageProvider {}
 
 class _Service extends PhotoService {
@@ -106,6 +114,7 @@ class _Service extends PhotoService {
         repository: repository,
         configProvider: config,
         playlistStrategy: _Playlist(),
+        shuffleDeck: ShuffleDeck(random: _First()),
         storageProvider: _Storage(),
         syncProviderFactory: () => throw UnimplementedError(),
       );
@@ -201,6 +210,52 @@ void main() {
     config.dispose();
   });
 
+  test('switching to Shuffle drops forward history and avoids the current photo', () {
+    expect(service.nextPhoto(), a);
+    expect(service.nextPhoto(), b);
+    expect(service.previousPhoto(), a);
+    config.playbackMode = PlaybackMode.shuffle;
+    repository.photos
+      ..remove(c)
+      ..insert(0, c);
+    final next = service.nextPhoto(currentPath: a.file.path)!;
+    expect(next, c);
+    service.confirmDisplay(next);
+    expect(service.previousPhoto(), a);
+    expect(service.nextPhoto(), c);
+    expect(service.nextPhoto(currentPath: c.file.path), a);
+  });
+
+  test('rechecking the same album preserves the unfinished round', () async {
+    config
+      ..activeSourceType = 'device_photos'
+      ..playbackMode = PlaybackMode.shuffle;
+    final first = service.nextPhoto()!;
+    service.confirmDisplay(first);
+    final second = service.nextPhoto()!;
+    service.confirmDisplay(second);
+    service.recheckDeviceAlbum();
+    expect(service.nextPhoto(), isNull);
+    repository.photos.addAll([_photo('a.jpg'), _photo('b.jpg'), c]);
+    expect(service.nextPhoto(), c);
+  });
+
+  test('an album recheck after going back avoids repeating the visible photo', () {
+    config
+      ..activeSourceType = 'device_photos'
+      ..playbackMode = PlaybackMode.shuffle;
+    repository.photos.remove(c);
+    service.confirmDisplay(service.nextPhoto()!);
+    service.confirmDisplay(service.nextPhoto()!);
+    final previous = service.previousPhoto()!;
+    expect(previous, a);
+    service.confirmDisplay(previous);
+    service.recheckDeviceAlbum();
+    final replacement = _photo('b.jpg');
+    repository.photos.addAll([_photo('a.jpg'), replacement]);
+    expect(service.nextPhoto(), replacement);
+  });
+
   test('PhotoService prunes deleted history in both directions', () {
     expect(service.nextPhoto(), a);
     expect(service.nextPhoto(), b);
@@ -282,6 +337,68 @@ void main() {
   Iterable<PhotoEntry> liveSlides(WidgetTester tester) => tester
       .widgetList<PhotoSlide>(find.byType(PhotoSlide))
       .map((slide) => slide.photo);
+
+  testWidgets('shuffle keeps round progress through history and collection changes', (tester) async {
+    config.playbackMode = PlaybackMode.shuffle;
+    for (final photo in repository.photos) {
+      await _cache(photo);
+    }
+    await start(tester);
+    visible(tester, a);
+    Future<void> go(double x, PhotoEntry expected) async {
+      await tester.tapAt(Offset(x, 300));
+      await tester.pumpAndSettle();
+      visible(tester, expected);
+    }
+    await go(750, b);
+    await go(50, a);
+    await go(750, b);
+    final added = _photo('new.jpg');
+    await _cache(added);
+    repository.photos..remove(c)..add(added);
+    repository.changes.add(null);
+    await tester.pumpAndSettle();
+    visible(tester, b);
+    await go(750, added);
+    await go(750, a);
+    await go(750, b);
+    await go(750, added);
+  });
+
+  testWidgets('an interrupted preload does not consume a shuffle slot', (tester) async {
+    config.playbackMode = PlaybackMode.shuffle;
+    final pending = Completer<void>();
+    await _cache(a);
+    await _cache(b, pending: pending.future);
+    await _cache(c);
+    await start(tester);
+    await tester.tapAt(const Offset(750, 300));
+    await tester.pump();
+    expect((b.file as _File).attempts, 1);
+    await tester.tapAt(const Offset(750, 300));
+    await tester.pump();
+    pending.complete();
+    await tester.pumpAndSettle();
+    visible(tester, b);
+    await tester.tapAt(const Offset(750, 300));
+    await tester.pumpAndSettle();
+    visible(tester, c);
+  });
+
+  testWidgets('shuffle skips unreadable files without dropping the remaining round', (tester) async {
+    config.playbackMode = PlaybackMode.shuffle;
+    await _cache(a);
+    await _cache(c);
+    await start(tester);
+    visible(tester, a);
+    await tester.tapAt(const Offset(750, 300));
+    await tester.pumpAndSettle();
+    visible(tester, c);
+    expect((b.file as _File).attempts, 1);
+    await tester.tapAt(const Offset(50, 300));
+    await tester.pumpAndSettle();
+    visible(tester, a);
+  });
 
   testWidgets('rapid navigation keeps only the latest pair of slides', (tester) async {
     for (final photo in repository.photos) {

@@ -8,6 +8,7 @@ import 'package:open_photo_frame/domain/interfaces/playlist_strategy.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/sync_provider.dart';
 import 'package:open_photo_frame/domain/models/photo_entry.dart';
+import 'package:open_photo_frame/domain/models/playback_mode.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
 import 'package:open_photo_frame/domain/models/smart_shuffle.dart';
 import 'package:open_photo_frame/domain/models/update_channel.dart';
@@ -93,6 +94,9 @@ class MockConfigProvider extends ChangeNotifier implements ConfigProvider {
 
   @override
   SlideBackground slideBackground = SlideBackground.softPhoto;
+
+  @override
+  PlaybackMode playbackMode = PlaybackMode.smartShuffle;
 
   @override
   SmartShuffle smartShuffle = const SmartShuffle();

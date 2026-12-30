@@ -188,6 +188,24 @@ abstract class AppLocalizations {
   /// **'Fill empty space with a blurred copy of the photo instead of black.'**
   String get softPhotoBackgroundHint;
 
+  /// No description provided for @playbackMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback mode'**
+  String get playbackMode;
+
+  /// No description provided for @shuffle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shuffle'**
+  String get shuffle;
+
+  /// No description provided for @shuffleExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'All photos have equal weight. Each photo appears once per round in random order. The order is reshuffled after each round.'**
+  String get shuffleExplanation;
+
   /// No description provided for @smartShuffle.
   ///
   /// In en, this message translates to:

@@ -66,6 +66,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Fill empty space with a blurred copy of the photo instead of black.';
 
   @override
+  String get playbackMode => 'Playback mode';
+
+  @override
+  String get shuffle => 'Shuffle';
+
+  @override
+  String get shuffleExplanation =>
+      'All photos have equal weight. Each photo appears once per round in random order. The order is reshuffled after each round.';
+
+  @override
   String get smartShuffle => 'Smart Shuffle';
 
   @override

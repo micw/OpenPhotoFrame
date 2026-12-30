@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../domain/interfaces/config_provider.dart';
+import '../../domain/models/playback_mode.dart';
 import '../../domain/models/slide_background.dart';
 import '../../domain/models/smart_shuffle.dart';
 import '../../domain/models/update_channel.dart';
@@ -308,6 +309,19 @@ class JsonConfigService extends ConfigProvider {
   @override
   set slideBackground(SlideBackground value) {
     _config['blur_borders'] = value == SlideBackground.softPhoto;
+  }
+
+  @override
+  PlaybackMode get playbackMode => _config['playback_mode'] == 'shuffle'
+      ? PlaybackMode.shuffle
+      : PlaybackMode.smartShuffle;
+
+  @override
+  set playbackMode(PlaybackMode value) {
+    _config['playback_mode'] = switch (value) {
+      PlaybackMode.smartShuffle => 'smart_shuffle',
+      PlaybackMode.shuffle => 'shuffle',
+    };
   }
 
   @override

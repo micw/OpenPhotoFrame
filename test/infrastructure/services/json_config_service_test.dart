@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_photo_frame/domain/models/playback_mode.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
 import 'package:open_photo_frame/domain/models/smart_shuffle.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
@@ -68,11 +69,41 @@ void main() {
     final service = createService();
     await service.load();
 
+    expect(service.playbackMode, PlaybackMode.smartShuffle);
     expect(service.smartShuffle.timeBasis, ShuffleTimeBasis.firstSeen);
     expect(service.smartShuffle.strength, 20);
     expect(service.smartShuffle.durationDays, 30);
     expect(service.slideDurationSeconds, 42);
     expect(await configFile().readAsString(), legacy);
+  });
+
+  test('invalid playback modes fall back to smart shuffle', () async {
+    await configDirectory().create(recursive: true);
+    for (final stored in [null, false, 'unknown']) {
+      await configFile().writeAsString(jsonEncode({'playback_mode': stored}));
+      final service = createService();
+      await service.load();
+      expect(service.lastLoadResult.state, ConfigLoadState.clean);
+      expect(service.playbackMode, PlaybackMode.smartShuffle);
+    }
+  });
+
+  test('playback mode round trips without resetting smart shuffle', () async {
+    final service = createService();
+    await service.load();
+    service.smartShuffle = const SmartShuffle(strength: 5);
+    for (final (mode, stored) in [
+      (PlaybackMode.shuffle, 'shuffle'),
+      (PlaybackMode.smartShuffle, 'smart_shuffle'),
+    ]) {
+      service.playbackMode = mode;
+      await service.save();
+      final saved = jsonDecode(await configFile().readAsString());
+      expect(saved['playback_mode'], stored);
+      await service.load();
+      expect(service.playbackMode, mode);
+      expect(service.smartShuffle.strength, 5);
+    }
   });
 
   test('invalid smart shuffle values fall back independently', () async {
