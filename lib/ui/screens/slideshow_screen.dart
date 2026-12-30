@@ -157,6 +157,8 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     super.didChangeAppLifecycleState(state);
     
     _foreground = state == AppLifecycleState.resumed;
+    // Android may suspend timers even with the settings route on top.
+    if (_foreground) context.read<PhotoService>().recheckAutoSync();
     _refreshSchedule();
   }
 
@@ -190,6 +192,8 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
       _pendingPhoto = null;
       return;
     }
+    // Android may have suspended the Dart timer during native sleep.
+    context.read<PhotoService>().recheckAutoSync();
     // Changes while suspended were ignored. Resolve the visible photo
     // against the current repository once, even if it is now empty.
     _photosChanged(resuming: true);

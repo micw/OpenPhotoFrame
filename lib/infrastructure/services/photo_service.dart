@@ -7,6 +7,7 @@ import '../../domain/interfaces/playlist_strategy.dart';
 import '../../domain/interfaces/sync_provider.dart';
 import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/photo_repository.dart';
+import '../../domain/models/display_schedule.dart';
 import '../../domain/models/photo_entry.dart';
 
 /// Factory function type that creates a SyncProvider from current config
@@ -42,7 +43,10 @@ class PhotoService extends ChangeNotifier {
   final _log = Logger('PhotoService');
 
   bool _isInitialized = false;
-  bool _syncLoopRunning = false;
+  final DateTime Function() _now;
+  Timer? _autoSyncTimer;
+  DateTime? _lastAttemptFinished;
+  int _sourceGeneration = 0;
   
   // Sync state management
   bool _isSyncing = false;
@@ -66,7 +70,9 @@ class PhotoService extends ChangeNotifier {
     required PhotoRepository repository,
     required ConfigProvider configProvider,
     required StorageProvider storageProvider,
-  })  : _syncProviderFactory = syncProviderFactory,
+    DateTime Function()? now,
+  })  : _now = now ?? DateTime.now,
+        _syncProviderFactory = syncProviderFactory,
         _playlistStrategy = playlistStrategy,
         _repository = repository,
         _configProvider = configProvider,
@@ -80,11 +86,12 @@ class PhotoService extends ChangeNotifier {
   SyncStatus? get syncStatus => _syncStatus;
 
   Future<void> initialize() async {
-    if (_isInitialized) return;
+    if (_isInitialized || _disposed) return;
     _log.info("Initializing PhotoService...");
     
     // 1. Initialize Repository (Load local photos)
     await _repository.initialize();
+    if (_disposed || _isInitialized) return;
     
     // 2. Listen for directory changes
     _directoryChangeSubscription = _storageProvider.onDirectoryChanged.listen((_) {
@@ -92,9 +99,9 @@ class PhotoService extends ChangeNotifier {
     });
     
     // 3. Start Sync in Background
-    _startBackgroundSync();
-    
     _isInitialized = true;
+    _configProvider.addListener(recheckAutoSync);
+    recheckAutoSync();
   }
 
   void _updateSyncState({
@@ -156,45 +163,69 @@ class PhotoService extends ChangeNotifier {
     _log.info("Slideshow state reset");
   }
 
-  void _startBackgroundSync() {
-    if (_syncLoopRunning) return;
-    _syncLoopRunning = true;
+  /// Use wall time after resume: a timer alone can be delayed by deep sleep.
+  /// One outstanding timer, never a queue of missed intervals.
+  void recheckAutoSync() {
+    _autoSyncTimer?.cancel();
+    if (!_isInitialized || _disposed || _isSyncing) return;
+    final minutes = _configProvider.syncIntervalMinutes;
+    if (minutes <= 0 || _storageProvider.isReadOnly) return;
 
-    unawaited(() async {
-      while (_syncLoopRunning) {
-      // Read current config values (they might change via settings)
-        final intervalMinutes = _configProvider.syncIntervalMinutes;
-
-        // If interval is 0, sync is disabled
-        if (intervalMinutes <= 0) {
-          _log.info("Auto-sync is disabled. Checking again in 1 minute...");
-          await Future.delayed(const Duration(minutes: 1));
-          continue;
-        }
-
-        // Skip if a sync is already running (e.g., manual sync from settings)
-        if (_isSyncing) {
-          _log.info("Sync already in progress, skipping scheduled sync");
-          await Future.delayed(Duration(minutes: intervalMinutes));
-          continue;
-        }
-
-        try {
-          await _executeSync();
-        } catch (e, stackTrace) {
-          _log.warning("Scheduled sync failed, will retry on next interval", e, stackTrace);
-        }
-
-        // Wait for configured interval before next sync
-        await Future.delayed(Duration(minutes: intervalMinutes));
+    final now = _now();
+    final schedule = DisplaySchedule.at(_configProvider, now);
+    if (schedule.isNight) {
+      final morning = schedule.nextTransition;
+      if (morning != null && morning.isAfter(now)) {
+        _autoSyncTimer = Timer(morning.difference(now), recheckAutoSync);
       }
-    }());
+      return;
+    }
+    final last = _lastAttemptFinished;
+    final due = last == null || last.isAfter(now)
+        ? now
+        : last.add(Duration(minutes: minutes));
+    if (due.isAfter(now)) {
+      _autoSyncTimer = Timer(due.difference(now), recheckAutoSync);
+    } else {
+      // Do not notify listeners synchronously during settings saves or builds.
+      _autoSyncTimer = Timer(Duration.zero, _runAutoSync);
+    }
   }
-  
+
+  Future<void> _runAutoSync() async {
+    if (_disposed || _isSyncing) return;
+    if (_configProvider.syncIntervalMinutes <= 0 || _storageProvider.isReadOnly ||
+        DisplaySchedule.at(_configProvider, _now()).isNight) {
+      recheckAutoSync();
+      return;
+    }
+    try {
+      await _executeSync();
+    } catch (e, stackTrace) {
+      _log.warning('Scheduled sync failed, will retry on next interval', e, stackTrace);
+    }
+  }
+
+  /// Saving a new source is an automatic request, not the manual sync button.
+  void sourceConfigured() {
+    _sourceGeneration++;
+    _lastAttemptFinished = null;
+    if (DisplaySchedule.at(_configProvider, _now()).isNight) {
+      recheckAutoSync();
+      return;
+    }
+    // Preserve the initial daytime fetch even when periodic sync is off.
+    unawaited(_restartSync(automatic: true).catchError((Object error, StackTrace stack) {
+      _log.warning('Initial sync failed', error, stack);
+    }));
+  }
+
   /// Triggers a manual sync. If a sync is already running, it will be cancelled first.
   /// Returns a Future that completes when the new sync is done.
-  Future<void> triggerSync() async {
-    _log.info("Manual sync triggered");
+  Future<void> triggerSync() => _restartSync(automatic: false);
+
+  Future<void> _restartSync({required bool automatic}) async {
+    if (_disposed) return;
     
     // If a sync is already running, request cancellation and wait for it
     if (_isSyncing) {
@@ -208,7 +239,14 @@ class PhotoService extends ChangeNotifier {
       }
     }
     
-    // Now execute the new sync
+    // Cancelling a download can take us past bedtime. Only an explicit
+    // button press is allowed to bypass the schedule after that wait.
+    if (_disposed) return;
+    if (automatic && DisplaySchedule.at(_configProvider, _now()).isNight) {
+      _lastAttemptFinished = null;
+      recheckAutoSync();
+      return;
+    }
     await _executeSync();
   }
   
@@ -222,6 +260,7 @@ class PhotoService extends ChangeNotifier {
     
     if (_isSyncing || _disposed) return;
     
+    final generation = _sourceGeneration;
     _cancelRequested = false;
     _currentSyncCompleter = Completer<void>();
     _updateSyncState(
@@ -260,7 +299,7 @@ class PhotoService extends ChangeNotifier {
       }
       
       // Save timestamp of successful sync
-      _configProvider.lastSuccessfulSync = DateTime.now();
+      _configProvider.lastSuccessfulSync = _now();
       await _configProvider.save();
       
       _log.info("Sync completed successfully");
@@ -279,7 +318,10 @@ class PhotoService extends ChangeNotifier {
       _cancelRequested = false;
       _currentSyncCompleter?.complete();
       _currentSyncCompleter = null;
+      // Finishing a superseded request cannot delay the new source at dawn.
+      if (generation == _sourceGeneration) _lastAttemptFinished = _now();
       _updateSyncState(isSyncing: false, clearProgress: true);
+      recheckAutoSync();
     }
   }
 
@@ -348,7 +390,8 @@ class PhotoService extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _activeSync?.cancel();
-    _syncLoopRunning = false;
+    _autoSyncTimer?.cancel();
+    _configProvider.removeListener(recheckAutoSync);
     _directoryChangeSubscription?.cancel();
     _repository.dispose();
     super.dispose();

@@ -372,12 +372,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     
     await config.save();
     
-    // If a new sync source was configured, trigger an immediate sync
-    // This runs in the background (fire-and-forget) so the user can continue
+    // A configured source can fetch immediately during the day.
     if (newSyncSourceConfigured) {
       final photoService = context.read<PhotoService>();
-      // Don't await - let it run in the background
-      photoService.triggerSync();
+      photoService.sourceConfigured();
     }
   }
 
