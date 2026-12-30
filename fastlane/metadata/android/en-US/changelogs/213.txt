@@ -1,0 +1,4 @@
+• Choose a slide duration from 5 seconds to 30 minutes. Crossfade timing stays separate.
+• A missing album no longer exposes other photos. You can retry if photo access is denied.
+• Android Back now saves settings. If saving fails, you can retry.
+• Upgrading from before 1.13.0 with WebDAV active? Back up local-only photos first. They move into the WebDAV collection and can be deleted during sync.
