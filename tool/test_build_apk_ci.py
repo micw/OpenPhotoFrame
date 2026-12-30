@@ -9,6 +9,32 @@ import build_apk_ci
 RATE_LIMIT = "* What went wrong:\n> Could not GET 'https://repo.maven.apache.org/maven2/example.pom'. Received status code 429 from server: Too Many Requests\n"
 
 
+class VersionTest(unittest.TestCase):
+    @patch('build_apk_ci.Path.read_text', return_value='version: 1.12.1+17\n')
+    @patch('build_apk_ci.subprocess.check_output')
+    def test_build_identity(self, git, _read):
+        self.assertEqual(build_apk_ci.apk_version('refs/tags/v1.12.1'), '1.12.1')
+        git.assert_not_called()
+        git.return_value = '115\n'
+        self.assertEqual(build_apk_ci.apk_version('refs/heads/master'), '1.12.1-dev-0115')
+        git.assert_called_once_with(['git', 'rev-list', '--count', 'HEAD'], text=True)
+        self.assertEqual(build_apk_ci.apk_version('refs/tags/manual'), '1.12.1-dev-0115')
+        git.return_value = '10001\n'
+        self.assertEqual(build_apk_ci.apk_version('refs/heads/master'), '1.12.1-dev-10001')
+
+    @patch('build_apk_ci.attempt', return_value=(0, False))
+    def test_only_master_overrides_flutter_build_name(self, attempt):
+        for args in (['--release', '--split-per-abi'], ['--debug']):
+            with patch.dict('os.environ', GITHUB_REF='refs/heads/master', APK_VERSION='1.12.1-dev-0115'):
+                build_apk_ci.build(args)
+                attempt.assert_called_with(['flutter', 'build', 'apk', *args, '--build-name=1.12.1-dev-0115'])
+        for ref in ('refs/tags/v1.12.1', 'refs/tags/manual', 'refs/heads/topic'):
+            with patch.dict('os.environ', GITHUB_REF=ref):
+                build_apk_ci.build(['--release', '--split-per-abi'])
+                attempt.assert_called_with(['flutter', 'build', 'apk', '--release', '--split-per-abi'])
+
+
+@patch.dict('os.environ', GITHUB_REF='')
 class BuildTest(unittest.TestCase):
     def run_build(self, args, *responses):
         with patch('build_apk_ci.subprocess.Popen') as popen, patch('build_apk_ci.time.sleep') as sleep:

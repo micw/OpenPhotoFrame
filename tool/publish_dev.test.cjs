@@ -76,52 +76,57 @@ function remote() {
   return {state, repos, refs, run};
 }
 
+const prefixA = 'OpenPhotoFrame-1.12.1-dev-0114';
+const prefixB = 'OpenPhotoFrame-1.12.1-dev-0115';
+const prefixC = 'OpenPhotoFrame-1.12.1-dev-0116';
+
 function expectBuild(state, sha, prefix) {
   assert.equal(state.tag, sha);
   assert.equal(state.release.draft, false);
   assert.ok(state.release.body.includes(`Commit: ${sha}`));
+  assert.deepEqual(state.release.body.match(/^Version:.*$/gm), [`Version: ${prefix.slice('OpenPhotoFrame-'.length)}`]);
   assert.equal(state.assets.length, 4);
   assert.ok(state.assets.every(asset => asset.name.startsWith(`${prefix}-`)));
 }
 
 test('B can publish despite C existing; a late B never replaces published C', async () => {
   const {state, run} = remote();
-  await run(b, 'B');
-  expectBuild(state, b, 'B');
-  await run(c, 'C');
-  await run(b, 'B');
-  expectBuild(state, c, 'C');
+  await run(b, prefixB);
+  expectBuild(state, b, prefixB);
+  await run(c, prefixC);
+  await run(b, prefixB);
+  expectBuild(state, c, prefixC);
   assert.throws(() => plan(d, true, c, []), /Divergent/);
 });
 
 test('a stale tag does not permit rollback; retry repairs tag and old leftovers', async () => {
   const {state, run} = remote();
-  await run(c, 'C');
+  await run(c, prefixC);
   state.tag = a;
-  state.assets.push({id: 55, name: 'B-debug.apk'});
-  await run(b, 'B');
+  state.assets.push({id: 55, name: `${prefixB}-debug.apk`});
+  await run(b, prefixB);
   assert.equal(state.tag, a);
-  await run(c, 'C');
-  expectBuild(state, c, 'C');
+  await run(c, prefixC);
+  expectBuild(state, c, prefixC);
 });
 
 test('published stable retires older dev and prevents resurrection, but keeps newer dev', async () => {
   const {state, run} = remote();
-  await run(a, 'A');
+  await run(a, prefixA);
   state.stable.push({tag_name: 'v1', draft: false, prerelease: false});
   await run(b, 'stable', false);
-  await run(a, 'A');
-  await run(b, 'B');
+  await run(a, prefixA);
+  await run(b, prefixB);
   assert.equal(state.release, null);
   assert.equal(state.tag, null);
-  await run(c, 'C');
+  await run(c, prefixC);
   await run(b, 'stable', false);
-  expectBuild(state, c, 'C');
+  expectBuild(state, c, prefixC);
 });
 
 test('retry stable cleanup after interrupted tag deletion without removing a newer tag', async () => {
   const {state, refs, run} = remote();
-  await run(a, 'A');
+  await run(a, prefixA);
   const remove = refs.deleteRef;
   refs.deleteRef = () => { throw new Error('interrupted'); };
   await assert.rejects(run(b, 'stable', false), /interrupted/);
@@ -139,25 +144,56 @@ test('a manually published non-v stable tag also prevents resurrection', async (
   const {state, run} = remote();
   git('tag', 'manual', b);
   state.stable.push({tag_name: 'manual', draft: false, prerelease: false});
-  await run(a, 'A');
+  await run(a, prefixA);
   assert.equal(state.release, null);
 });
 
 test('failure during upload or metadata update preserves the last good release', async () => {
   for (const method of ['uploadReleaseAsset', 'updateRelease']) {
     const {state, repos, run} = remote();
-    await run(b, 'B');
+    await run(b, prefixB);
     const previous = repos[method];
     repos[method] = params => {
       if (params.name?.endsWith('arm64-v8a.apk')) return previous(params);
       throw new Error('network error');
     };
-    await assert.rejects(run(c, 'C'), /network error/);
-    expectBuild(state, b, 'B');
+    await assert.rejects(run(c, prefixC), /network error/);
+    expectBuild(state, b, prefixB);
     repos[method] = previous;
-    await run(c, 'C');
-    expectBuild(state, c, 'C');
+    await run(c, prefixC);
+    expectBuild(state, c, prefixC);
   }
+});
+
+test('publish and repair the version line only after every APK is staged', async () => {
+  const {state, repos, run} = remote();
+  const update = repos.updateRelease;
+  repos.updateRelease = params => {
+    assert.equal(state.assets.length, 4);
+    assert.match(params.body, /^Version: 1\.12\.1-dev-0115$/m);
+    update(params);
+  };
+  await run(b, prefixB);
+  const original = state.release.body;
+  for (const replacement of ['', 'Version: stale\n']) {
+    state.release.body = original.replace(/^Version: .*\n/m, replacement);
+    state.assets.pop();
+    await run(b, prefixB);
+    assert.equal(state.release.body, original);
+    expectBuild(state, b, prefixB);
+  }
+});
+
+test('lost metadata reply does not roll back an already published version', async () => {
+  const {state, repos, run} = remote();
+  await run(b, prefixB);
+  const update = repos.updateRelease;
+  repos.updateRelease = params => {
+    update(params);
+    throw new Error('lost reply');
+  };
+  await run(c, prefixC);
+  expectBuild(state, c, prefixC);
 });
 
 test('reject missing, empty and mixed APK sets before publication', () => {

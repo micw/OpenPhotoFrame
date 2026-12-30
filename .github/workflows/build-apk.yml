@@ -80,6 +80,11 @@ jobs:
           storeFile=/tmp/keystore.p12
           EOF
 
+      - name: Determine APK version for builds and filenames
+        run: |
+          version=$(python3 tool/build_apk_ci.py --print-version)
+          echo "APK_VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Build Release APK
         run: python3 tool/build_apk_ci.py --release --split-per-abi
 
@@ -94,14 +99,8 @@ jobs:
         id: package
         if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')
         run: |
-          version=$(awk '/^version:/ {split($2, v, "[+]"); print v[1]}' pubspec.yaml)
-          test -n "$version"
-          prefix="OpenPhotoFrame-$version"
+          prefix="OpenPhotoFrame-${APK_VERSION:?}"
           mkdir release-apks
-          # Preserve the existing filename convention for manually dispatched tags.
-          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            prefix+="-dev-$(printf '%04d' "$(git rev-list --count HEAD)")"
-          fi
           if [[ "$GITHUB_REF" == refs/heads/master ]]; then
             cp build/app/outputs/flutter-apk/app-debug.apk "release-apks/$prefix-debug.apk"
           fi

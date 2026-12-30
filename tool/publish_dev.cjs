@@ -91,6 +91,9 @@ async function publish(github, context, prefix = process.env.PREFIX, dir = direc
     return;
   }
 
+  const version = /^OpenPhotoFrame-(\d+\.\d+\.\d+-dev-\d{4,})$/.exec(prefix)?.[1];
+  if (!version) throw new Error(`Invalid development APK prefix: ${prefix}`);
+  const versionLine = `Version: ${version}`;
   const release = current || (await repos.createRelease({...repo, tag_name: tag,
     target_commitish: candidate, name: 'Development Build (Latest)', draft: true, prerelease: true})).data;
   const target = {...repo, release_id: release.id};
@@ -112,7 +115,12 @@ async function publish(github, context, prefix = process.env.PREFIX, dir = direc
     await setTag(git, repo, oldTag, candidate);
     if (action === 'publish') {
       await repos.updateRelease({...target, draft: false, prerelease: true,
-        body: `Latest development build from master branch.\n\nCommit: ${candidate}\nBuilt: ${new Date().toISOString()}\n\n⚠️ This is an unstable development build. Use at your own risk.`});
+        body: `Latest development build from master branch.\n\n${versionLine}\nCommit: ${candidate}\nBuilt: ${new Date().toISOString()}\n\n⚠️ This is an unstable development build. Use at your own risk.`});
+    } else {
+      // Repair legacy metadata without changing the original build timestamp.
+      const body = current.body.replace(/^Version:.*(?:\r?\n|$)/gm, '')
+        .replace(/^Commit: /m, `${versionLine}\nCommit: `);
+      if (body !== current.body) await repos.updateRelease({...target, body});
     }
   } catch (error) {
     // A timeout may be a lost reply. Never roll back an already published set.
