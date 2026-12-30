@@ -8,27 +8,33 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../domain/interfaces/config_provider.dart';
+import '../../domain/models/update_channel.dart';
 import 'native_updater_service.dart';
+import 'update_release.dart';
 
-/// A release available on GitHub.
-class UpdateInfo {
-  const UpdateInfo({
-    required this.version,
-    required this.tag,
-    required this.downloadUrl,
-    required this.assetName,
-    this.releaseNotes,
-  });
+export 'update_release.dart' show UpdateInfo;
 
-  /// Semantic version without leading 'v' (e.g. "1.11.0").
-  final String version;
-  final String tag;
-  final String downloadUrl;
-  final String assetName;
-  final String? releaseNotes;
+enum UpdateCheckStatus {
+  checking,
+  upToDate,
+  available,
+  skipped,
+  incompatible,
+  failed,
+  unavailable,
 }
 
 typedef UpdatePromptCallback = void Function(UpdateInfo info);
+
+/// Inputs to the release check, replaceable by tests without installing an APK.
+class UpdatePlatform {
+  const UpdatePlatform();
+  bool get supported => Platform.isAndroid;
+  Future<String> installedVersion() async =>
+      (await PackageInfo.fromPlatform()).version;
+  Future<List<String>> supportedAbis() => NativeUpdaterService.getSupportedAbis();
+  Future<bool> isDeviceOwner() => NativeUpdaterService.isDeviceOwner();
+}
 
 /// Opt-in self-update against GitHub releases.
 ///
@@ -39,7 +45,9 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   UpdateService({
     required ConfigProvider configProvider,
     Dio? dio,
+    UpdatePlatform platform = const UpdatePlatform(),
   })  : _config = configProvider,
+        _platform = platform,
         _dio = dio ?? Dio();
 
   static const _owner = 'micw';
@@ -53,6 +61,8 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   static const _minCheckGap = Duration(hours: 4);
 
   final ConfigProvider _config;
+  final UpdatePlatform _platform;
+  bool _disposed = false;
   final Dio _dio;
   final _log = Logger('UpdateService');
 
@@ -81,8 +91,9 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _disposed = true;
     _timer?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
+    if (_timer != null) WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -104,129 +115,99 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
     await checkForUpdate();
   }
 
-  /// Checks GitHub for a newer release. Returns the update if a newer one is
-  /// available (and not skipped), else null. Triggers the silent install or the
-  /// prompt callback as configured.
+  UpdateCheckStatus? _status;
+  UpdateChannel? _checkedChannel;
+  UpdateCheckStatus? get lastStatus =>
+      _checkedChannel == _config.autoUpdateChannel ? _status : null;
+
+  /// Check the selected channel; a result from a previous choice is not
+  /// applicable to the currently displayed channel.
   Future<UpdateInfo?> checkForUpdate({bool manual = false}) async {
-    if (!Platform.isAndroid) return null;
-    if (!manual && !_config.autoUpdateEnabled) return null;
-    if (_busy) return null;
+    if (_disposed || _busy || (!manual && !_config.autoUpdateEnabled)) return null;
+    final channel = _config.autoUpdateChannel;
+    bool current() => !_disposed && channel == _config.autoUpdateChannel;
+    _checkedChannel = channel;
+    if (!_platform.supported) {
+      _status = UpdateCheckStatus.unavailable;
+      notifyListeners();
+      return null;
+    }
     _busy = true;
+    _status = UpdateCheckStatus.checking;
+    notifyListeners();
     try {
-      final info = await _fetchLatest();
+      final info = await _fetch(channel);
+      if (!current()) return null;
       _config.autoUpdateLastCheck = DateTime.now();
       await _config.save();
-      if (info == null) return null;
-
-      final pkg = await PackageInfo.fromPlatform();
-      if (_compareVersions(info.version, pkg.version) <= 0) {
-        _log.info(
-          'No newer release (current ${pkg.version}, latest ${info.version})',
-        );
+      if (!current()) return null;
+      if (info == null) {
+        _status = UpdateCheckStatus.upToDate;
         return null;
       }
       if (!manual && _config.autoUpdateSkippedVersion == info.version) {
-        _log.info('Update ${info.version} was skipped by user');
+        _status = UpdateCheckStatus.skipped;
         return null;
       }
-
-      if (_config.autoUpdateSilent && await NativeUpdaterService.isDeviceOwner()) {
-        _log.info('Silently updating to ${info.version}');
+      final silent = _config.autoUpdateSilent && await _platform.isDeviceOwner();
+      if (!current()) return null;
+      _status = UpdateCheckStatus.available;
+      if (silent) {
         await downloadAndInstall(info);
       } else {
         onUpdateAvailable?.call(info);
       }
       return info;
+    } on NoCompatibleApk {
+      _status = UpdateCheckStatus.incompatible;
+      return null;
     } catch (e, st) {
       _log.warning('Update check failed', e, st);
+      _status = UpdateCheckStatus.failed;
       return null;
     } finally {
       _busy = false;
+      if (!current()) _status = null;
+      if (!_disposed) notifyListeners();
     }
   }
 
-  Future<UpdateInfo?> _fetchLatest() async {
-    final res = await _dio.get(
-      'https://api.github.com/repos/$_owner/$_repo/releases/latest',
+  Future<UpdateInfo?> _fetch(UpdateChannel channel) async {
+    final development = channel == UpdateChannel.development;
+    final endpoint = development ? 'tags/dev-latest' : 'latest';
+    final res = await _dio.get<Map<String, dynamic>>(
+      'https://api.github.com/repos/$_owner/$_repo/releases/$endpoint',
       options: Options(
         responseType: ResponseType.json,
         headers: {'Accept': 'application/vnd.github+json'},
+        validateStatus: (status) =>
+            status == 200 || (development && status == 404),
       ),
     );
-
-    final data = res.data as Map<String, dynamic>;
-    final tag = '${data['tag_name'] ?? ''}';
-    if (tag.isEmpty) return null;
-    final version = tag.startsWith('v') ? tag.substring(1) : tag;
-
-    final assets = (data['assets'] as List<dynamic>? ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .toList();
-    final abis = await NativeUpdaterService.getSupportedAbis();
-    final asset = _pickAsset(assets, abis);
-    if (asset == null) {
-      _log.warning('No installable APK asset found in latest release');
-      return null;
+    // The publisher retires dev-latest once a stable release supersedes it.
+    // Other errors must not be presented as a successful stable check.
+    if (development && res.statusCode == 404) {
+      return _fetch(UpdateChannel.stable);
     }
-
-    return UpdateInfo(
-      version: version,
-      tag: tag,
-      downloadUrl: '${asset['browser_download_url']}',
-      assetName: '${asset['name']}',
-      releaseNotes: data['body'] as String?,
+    if (res.statusCode != 200 || res.data == null) {
+      throw const FormatException('Missing release');
+    }
+    final abis = await _platform.supportedAbis();
+    if (abis.isEmpty) throw StateError('Cannot determine device ABI');
+    return selectUpdate(
+      release: res.data!,
+      channel: channel,
+      installedVersion: await _platform.installedVersion(),
+      abis: abis,
     );
-  }
-
-  /// Picks the APK asset matching the device ABI, falling back to a universal
-  /// APK (no ABI tag) and finally the first APK.
-  Map<String, dynamic>? _pickAsset(
-    List<Map<String, dynamic>> assets,
-    List<String> abis,
-  ) {
-    final apks = assets
-        .where((a) => '${a['name']}'.toLowerCase().endsWith('.apk'))
-        .toList();
-    if (apks.isEmpty) return null;
-
-    for (final abi in abis) {
-      for (final apk in apks) {
-        if ('${apk['name']}'.toLowerCase().contains(abi.toLowerCase())) {
-          return apk;
-        }
-      }
-    }
-    for (final apk in apks) {
-      final name = '${apk['name']}'.toLowerCase();
-      if (!name.contains('arm') && !name.contains('x86')) return apk;
-    }
-    return apks.first;
-  }
-
-  /// Compares two dotted versions. Returns >0 if [a] is newer than [b].
-  int _compareVersions(String a, String b) {
-    List<int> parse(String v) => v
-        .split(RegExp(r'[+\- ]'))
-        .first
-        .split('.')
-        .map((part) => int.tryParse(part.trim()) ?? 0)
-        .toList();
-
-    final pa = parse(a);
-    final pb = parse(b);
-    final len = pa.length > pb.length ? pa.length : pb.length;
-    for (var i = 0; i < len; i++) {
-      final x = i < pa.length ? pa[i] : 0;
-      final y = i < pb.length ? pb[i] : 0;
-      if (x != y) return x.compareTo(y);
-    }
-    return 0;
   }
 
   /// Remembers [info] as skipped so it is not prompted again.
   Future<void> skip(UpdateInfo info) async {
+    _status = UpdateCheckStatus.skipped;
     _config.autoUpdateSkippedVersion = info.version;
     await _config.save();
+    if (!_disposed) notifyListeners();
   }
 
   /// Downloads the APK and triggers installation (silent or prompted).

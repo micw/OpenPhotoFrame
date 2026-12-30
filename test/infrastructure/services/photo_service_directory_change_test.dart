@@ -9,6 +9,7 @@ import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/sync_provider.dart';
 import 'package:open_photo_frame/domain/models/photo_entry.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
+import 'package:open_photo_frame/domain/models/update_channel.dart';
 import 'package:open_photo_frame/infrastructure/repositories/file_system_photo_repository.dart';
 import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
 
@@ -114,6 +115,8 @@ class MockConfigProvider extends ChangeNotifier implements ConfigProvider {
   @override
   set keepAliveEnabled(bool value) {}
 
+  @override
+  UpdateChannel autoUpdateChannel = UpdateChannel.stable;
   @override
   bool get autoUpdateEnabled => false;
   @override
