@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 
@@ -77,21 +78,12 @@ class KeepAliveService : Service() {
      * This is called after the service restarts following an OOM kill.
      */
     private fun ensureMainActivityIsRunning() {
-        if (!isMainActivityRunning()) {
+        // Check at execution time: MainActivity stops on lock and turns the screen on at launch.
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (WakeSchedule.from(this).shouldRestart(MainActivity.isRunning, power.isInteractive)) {
             Log.w(TAG, "MainActivity is not running, restarting it")
             startMainActivity()
-        } else {
-            Log.d(TAG, "MainActivity is already running")
         }
-    }
-    
-    /**
-     * Checks if MainActivity is currently running.
-     */
-    private fun isMainActivityRunning(): Boolean {
-        val isRunning = MainActivity.isRunning
-        Log.d(TAG, "MainActivity running check: $isRunning")
-        return isRunning
     }
     
     /**

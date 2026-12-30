@@ -3,29 +3,39 @@ import 'package:screen_brightness/screen_brightness.dart';
 import '../../domain/interfaces/display_controller.dart';
 import 'native_screen_control_service.dart';
 
-/// Advanced implementation of [DisplayController] that uses native screen control
-/// (Device Admin lockNow) when available, with fallback to brightness control.
-/// 
-/// This controller automatically detects if Device Admin is enabled and uses
-/// the most effective method to turn the screen off:
-/// 1. If Device Admin enabled: lockNow() for true screen off
-/// 2. Fallback: Brightness 0 + black overlay
+/// Android operations needed to arm a wake-up before a native lock.
+class ScreenAlarm {
+  const ScreenAlarm();
+
+  Future<bool> hasAdmin() => NativeScreenControlService.isDeviceAdminEnabled();
+  Future<bool> schedule(DateTime time) => NativeScreenControlService.scheduleWakeUp(time);
+  Future<bool> lock() => NativeScreenControlService.turnScreenOff();
+  Future<bool> cancel() => NativeScreenControlService.cancelScheduledWakeUp();
+  Future<bool> wake() => NativeScreenControlService.wakeScreenNow();
+}
+
+/// Generic off means minimum brightness. Only [sleepUntil] may lock Android,
+/// and only after AlarmManager has accepted the corresponding wake-up.
 class NativeDisplayController implements DisplayController {
   final ScreenBrightness _screenBrightness;
+  final ScreenAlarm _alarm;
   
   DisplayMode _currentMode = DisplayMode.normal;
   double _dimmedBrightness = 0.1;
   bool _deviceAdminEnabled = false;
-  DateTime? _scheduledWakeTime;
+  bool _nativeSleep = false;
+  bool get hasScheduledWake => _nativeSleep;
   
   NativeDisplayController({
     ScreenBrightness? screenBrightness,
-  }) : _screenBrightness = screenBrightness ?? ScreenBrightness() {
+    ScreenAlarm alarm = const ScreenAlarm(),
+  }) : _alarm = alarm,
+       _screenBrightness = screenBrightness ?? ScreenBrightness() {
     _checkDeviceAdmin();
   }
   
   Future<void> _checkDeviceAdmin() async {
-    _deviceAdminEnabled = await NativeScreenControlService.isDeviceAdminEnabled();
+    _deviceAdminEnabled = await _alarm.hasAdmin();
     print('📺 Device Admin enabled: $_deviceAdminEnabled');
   }
   
@@ -58,15 +68,14 @@ class NativeDisplayController implements DisplayController {
   
   @override
   Future<DisplayControlResult> setMode(DisplayMode mode) async {
-    // Refresh device admin status
-    await _checkDeviceAdmin();
-    
     switch (mode) {
       case DisplayMode.normal:
         return _setNormalMode();
       case DisplayMode.dimmed:
         return _setDimmedMode();
       case DisplayMode.off:
+        await _alarm.cancel();
+        _nativeSleep = false;
         return _setOffMode();
     }
   }
@@ -74,17 +83,12 @@ class NativeDisplayController implements DisplayController {
   Future<DisplayControlResult> _setNormalMode() async {
     print('📺 Setting mode: NORMAL');
     
-    // Cancel any scheduled wake-up
-    if (_scheduledWakeTime != null) {
-      await NativeScreenControlService.cancelScheduledWakeUp();
-      _scheduledWakeTime = null;
+    if (_nativeSleep) {
+      await _alarm.cancel();
+      await _alarm.wake();
+      _nativeSleep = false;
     }
-    
-    // If screen was locked, we need to wake it
-    if (_currentMode == DisplayMode.off && _deviceAdminEnabled) {
-      await NativeScreenControlService.wakeScreenNow();
-    }
-    
+
     // Reset brightness to system
     try {
       if (_isPlatformSupported) {
@@ -114,18 +118,6 @@ class NativeDisplayController implements DisplayController {
   Future<DisplayControlResult> _setOffMode() async {
     print('📺 Setting mode: OFF (Device Admin: $_deviceAdminEnabled)');
     
-    if (_deviceAdminEnabled) {
-      // Use native screen off
-      final success = await NativeScreenControlService.turnScreenOff();
-      if (success) {
-        _currentMode = DisplayMode.off;
-        return const DisplayControlResult.success(actualBrightness: 0.0);
-      } else {
-        // Fall through to brightness fallback
-        print('📺 lockNow() failed, falling back to brightness control');
-      }
-    }
-    
     // Fallback: set brightness to 0
     try {
       if (_isPlatformSupported) {
@@ -138,33 +130,53 @@ class NativeDisplayController implements DisplayController {
     }
   }
   
-  /// Turn off the screen and schedule a wake-up at the specified time.
-  Future<DisplayControlResult> sleepUntil(DateTime wakeTime) async {
+  Future<DisplayControlResult>? _pendingSleep;
+  DateTime? _pendingTime;
+
+  /// Lifecycle and schedule callbacks can request sleep in the same frame.
+  /// Share one lock permission per deadline, serializing changed deadlines.
+  Future<DisplayControlResult> sleepUntil(DateTime wakeTime) {
+    final pending = _pendingSleep;
+    if (pending != null) {
+      if (_pendingTime == wakeTime) return pending;
+      return pending.then((_) => sleepUntil(wakeTime));
+    }
+    _pendingTime = wakeTime;
+    return _pendingSleep = _sleep(wakeTime).whenComplete(() {
+      _pendingSleep = null;
+      _pendingTime = null;
+    });
+  }
+
+  Future<DisplayControlResult> _sleep(DateTime wakeTime) async {
     print('📺 Sleeping until: $wakeTime');
     
-    // First, schedule the wake-up
-    if (Platform.isAndroid) {
-      await NativeScreenControlService.scheduleWakeUp(wakeTime);
-      _scheduledWakeTime = wakeTime;
+    await _checkDeviceAdmin();
+    if (!_deviceAdminEnabled) return setMode(DisplayMode.off);
+    if (!await _alarm.schedule(wakeTime)) {
+      // Do not cancel an existing alarm on a failed replacement.
+      _nativeSleep = false;
+      return _setOffMode();
     }
-    
-    // Then turn off the screen
-    return setMode(DisplayMode.off);
+    if (!await _alarm.lock()) {
+      // Android cancels its own failed lock. A stale/duplicate request must
+      // not cancel another activity's successfully armed wake-up.
+      _nativeSleep = false;
+      return _setOffMode();
+    }
+    _nativeSleep = true;
+    _currentMode = DisplayMode.off;
+    return const DisplayControlResult.success(actualBrightness: 0.0);
   }
-  
-  /// Wake up the screen immediately.
+
+  /// Explicit recovery also works after process death, with no Dart state.
   Future<void> wakeNow() async {
-    print('📺 Waking now');
-    
-    if (Platform.isAndroid) {
-      await NativeScreenControlService.cancelScheduledWakeUp();
-      _scheduledWakeTime = null;
-      await NativeScreenControlService.wakeScreenNow();
-    }
-    
-    await setMode(DisplayMode.normal);
+    await _alarm.cancel();
+    await _alarm.wake();
+    _nativeSleep = false;
+    await _setNormalMode();
   }
-  
+
   @override
   Future<DisplayControlResult> setBrightness(double brightness) async {
     final clampedBrightness = brightness.clamp(0.0, 1.0);
@@ -216,8 +228,6 @@ class NativeDisplayController implements DisplayController {
     if (_isPlatformSupported && _currentMode != DisplayMode.normal) {
       _screenBrightness.resetApplicationScreenBrightness();
     }
-    if (_scheduledWakeTime != null) {
-      NativeScreenControlService.cancelScheduledWakeUp();
-    }
+    // A scheduled wake belongs to Android, not the current Flutter activity.
   }
 }

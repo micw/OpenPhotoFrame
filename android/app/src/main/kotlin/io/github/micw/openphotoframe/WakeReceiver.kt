@@ -24,6 +24,7 @@ class WakeReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (!WakeSchedule.from(context).onAlarmReceived()) return
         Log.d(TAG, "Wake alarm received!")
         
         // Start KeepAliveService first if enabled
