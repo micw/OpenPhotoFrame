@@ -1,0 +1,3 @@
+• Smart Shuffle: Stärke, Dauer und Zeitbasis mit Vorschau einstellen. Shuffle zeigt jedes Foto einmal pro Runde.
+• Sortiert: fünf Kriterien in beiden Richtungen. Nach dem Neustart geht es mit dem nächsten Bild weiter.
+• Update von einer Version vor 1.13.0 mit WebDAV: Rein lokale Fotos vorher sichern. Sie werden verschoben und können bei aktivierter Löschoption beim Sync entfernt werden.

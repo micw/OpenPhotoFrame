@@ -1,5 +1,10 @@
 [
   {
+    "version": "1.16.0",
+    "en": "Choose how photos play. Smart Shuffle lets you adjust the bonus for recent photos and preview the weights. Shuffle shows every photo once per round.\n\nSorted playback follows file name, folder and name, file type, date modified or date added. After a restart it continues with the next photo in the selected order.",
+    "de": "Wähle die Bildreihenfolge: Bei Smart Shuffle kannst du den Bonus für neue Fotos einstellen und die Gewichtung vorab sehen. Shuffle zeigt jedes Foto einmal pro Runde.\n\nSortiere nach Dateiname, Ordner und Dateiname, Dateityp, Änderungsdatum oder Hinzufügedatum. Nach einem Neustart geht es bei sortierter Wiedergabe mit dem nächsten Bild weiter."
+  },
+  {
     "version": "1.15.0",
     "en": "You can enable battery protection and choose to pause the slideshow when power is disconnected. When power returns, playback resumes only if the schedule allows it.\n\nThe clock now offers a 12-hour display with AM/PM. You can read this version history offline in About.",
     "de": "Du kannst den Akkuschutz aktivieren und die Diashow beim Trennen vom Strom pausieren lassen. Ist wieder Strom da, läuft die Diashow nur weiter, wenn der Zeitplan es erlaubt.\n\nDie Uhr bietet jetzt auch das 12-Stunden-Format mit AM/PM. Diesen Versionsverlauf findest du offline unter „Über“."
