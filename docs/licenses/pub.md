@@ -1,6 +1,6 @@
 # Pub and Flutter SDK license review
 
-[pubspec.lock](../../pubspec.lock) contains **108 packages**: 20 direct main, 3 direct dev and 85 transitive. All 103 hosted packages had a readable `LICENSE` in the exact version's pub.dev cache directory; each cached archive hash record matched the lock. The table links to the versioned license pages. These are package-level findings, not a list of files proven to ship in an APK or a replacement for the licenses themselves.
+[pubspec.lock](../../pubspec.lock) contains **108 packages**: 21 direct main, 3 direct dev and 84 transitive. All 103 hosted packages had a readable `LICENSE` in the exact version's pub.dev cache directory; each cached archive hash record matched the lock. The table links to the versioned license pages. These are package-level findings, not a list of files proven to ship in an APK or a replacement for the licenses themselves.
 
 ## Release checks
 
@@ -27,7 +27,7 @@ python3 tool/check_pub_licenses.py /path/to/flutter
 
 The [checker](../../tool/check_pub_licenses.py) compares names, versions, roles, sources, cached archive hash records and a combined digest of the reviewed license files, including the four supplementary files above. It does not rehash entire archives, infer legal terms or verify packaging. On drift, review the changed texts, update the rows and notes, then refresh the digests. No Flutter invocation or lockfile rewrite is needed.
 
-- Lock SHA-256: `54d31efa3fe8b773c29454f5cbff8eb68d715ca94c5f9574b239dd183aae3c19`
+- Lock SHA-256: `93ef78946bef6f9cad7cc74beeadc851ededaee41c53d07d952c42295b5d6971`
 - Licenses SHA-256: `3af1009a7f368afe9064a572fe02f6bfa8be89232615d9bf685461c25a48ef78`
 
 ## Development-only dependencies
@@ -88,6 +88,7 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `sqlite3` | 3.5.2 | direct main | [pub.dev](https://pub.dev/packages/sqlite3/versions/3.5.2/license) | MIT |
 | `wakelock_plus` | 1.4.0 | direct main | [pub.dev](https://pub.dev/packages/wakelock_plus/versions/1.4.0/license) | BSD-3-Clause |
 | `webdav_client` | 1.2.2 | direct main | [pub.dev](https://pub.dev/packages/webdav_client/versions/1.2.2/license) | BSD-3-Clause |
+| `xml` | 6.6.1 | direct main | [pub.dev](https://pub.dev/packages/xml/versions/6.6.1/license) | MIT |
 | `flutter_launcher_icons` | 0.14.4 | direct dev | [pub.dev](https://pub.dev/packages/flutter_launcher_icons/versions/0.14.4/license) | MIT |
 | `flutter_lints` | 6.0.0 | direct dev | [pub.dev](https://pub.dev/packages/flutter_lints/versions/6.0.0/license) | BSD-3-Clause |
 | `flutter_test` | 0.0.0 | direct dev | Flutter SDK | BSD-3-Clause |
@@ -174,5 +175,4 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `web` | 1.1.1 | transitive | [pub.dev](https://pub.dev/packages/web/versions/1.1.1/license) | BSD-3-Clause |
 | `win32` | 5.15.0 | transitive | [pub.dev](https://pub.dev/packages/win32/versions/5.15.0/license) | BSD-3-Clause |
 | `xdg_directories` | 1.1.0 | transitive | [pub.dev](https://pub.dev/packages/xdg_directories/versions/1.1.0/license) | BSD-3-Clause |
-| `xml` | 6.6.1 | transitive | [pub.dev](https://pub.dev/packages/xml/versions/6.6.1/license) | MIT |
 | `yaml` | 3.1.3 | transitive | [pub.dev](https://pub.dev/packages/yaml/versions/3.1.3/license) | MIT |

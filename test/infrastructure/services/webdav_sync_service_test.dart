@@ -4,10 +4,18 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logging/logging.dart';
+import 'package:open_photo_frame/domain/interfaces/photo_catalog.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
+import 'package:open_photo_frame/infrastructure/database/photo_dao.dart';
 import 'package:open_photo_frame/infrastructure/services/webdav_remote_client.dart';
 import 'package:open_photo_frame/infrastructure/services/webdav_source_config.dart';
 import 'package:open_photo_frame/infrastructure/services/webdav_sync_service.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+final _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk'
+  '+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+);
 
 class FakeStorageProvider implements StorageProvider {
   FakeStorageProvider(this.directory);
@@ -37,10 +45,13 @@ class FakeWebDavRemoteClient implements WebDavRemoteClient {
   final Object? readDirError;
   final List<String> readDirCalls = [];
   final List<String> downloadedPaths = [];
+  void Function()? afterWrite;
+  String? failedDirectory;
 
   @override
   Future<List<WebDavRemoteEntry>> readDir(String path) async {
     readDirCalls.add(path);
+    if (path == failedDirectory) throw const SocketException('offline');
     if (readDirError != null) {
       throw readDirError!;
     }
@@ -57,9 +68,8 @@ class FakeWebDavRemoteClient implements WebDavRemoteClient {
     downloadedPaths.add(remotePath);
     final file = File(localPath);
     await file.parent.create(recursive: true);
-    await file.writeAsBytes(
-      _fileContents[remotePath] ?? utf8.encode('download:$remotePath'),
-    );
+    await file.writeAsBytes(_fileContents[remotePath] ?? _png);
+    afterWrite?.call();
   }
 }
 
@@ -154,6 +164,54 @@ void main() {
       expect(service.user, 'abc123');
       expect(service.password, '');
     });
+
+    test(
+      'real PROPFIND distinguishes empty, partial and optional properties',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        const directory = '''
+        <response><href>/dav/</href><propstat>
+          <prop><resourcetype><collection/></resourcetype></prop>
+          <status>HTTP/1.1 200 OK</status>
+        </propstat></response>''';
+        const file = '''
+        <response><href>/dav/a%20b.jpg</href><propstat>
+          <prop><resourcetype/><getcontentlength>3</getcontentlength>
+            <getetag>"v1"</getetag>
+            <getlastmodified>Fri, 02 Jan 2026 12:00:00 GMT</getlastmodified></prop>
+          <status>HTTP/1.1 200 OK</status>
+        </propstat><propstat><prop><displayname/></prop>
+          <status>HTTP/1.1 404 Not Found</status>
+        </propstat></response>''';
+        var body = '$directory$file';
+        server.listen((request) async {
+          await request.drain<void>();
+          request.response
+            ..statusCode = 207
+            ..write('<multistatus xmlns="DAV:">$body</multistatus>');
+          await request.response.close();
+        });
+        final client = WebDavRemoteClientImpl(
+          webDavUrl: 'http://127.0.0.1:${server.port}/dav/',
+          user: '',
+          password: '',
+        );
+        final entry = (await client.readDir('/')).single;
+        expect(entry.name, 'a b.jpg');
+        expect(entry.etag, '"v1"');
+        expect(entry.sizeBytes, 3);
+        expect(entry.modifiedAt, DateTime.utc(2026, 1, 2, 12));
+        body =
+            '$directory<response><href>/dav/hidden/</href>'
+            '<status>HTTP/1.1 403 Forbidden</status></response>';
+        await expectLater(client.readDir('/'), throwsFormatException);
+        body = '';
+        await expectLater(client.readDir('/'), throwsFormatException);
+        body = directory;
+        expect(await client.readDir('/'), isEmpty);
+      },
+    );
 
     test('testConnection lists the root directory', () async {
       final client = FakeWebDavRemoteClient(
@@ -404,6 +462,313 @@ void main() {
       expect(File('${tempDir.path}/albums/pick-me.jpg').existsSync(), isTrue);
       expect(File('${tempDir.path}/albums/sub/skip-me.jpg').existsSync(), isFalse);
       expect(client.downloadedPaths, ['/albums/pick-me.jpg']);
+    });
+
+    group('catalog reconciliation', () {
+      late PhotoDao catalog;
+      late FakeWebDavRemoteClient client;
+      late File local;
+      late File orphan;
+      late List<WebDavRemoteEntry> root;
+      late Map<String, List<int>> contents;
+      late bool current;
+      final date = DateTime.utc(2026, 1, 2, 12);
+      const config = WebDavSourceConfig(url: 'https://cloud.example.com/s/abc');
+      const folder = WebDavRemoteEntry(
+        path: '/album/',
+        name: 'album',
+        isDirectory: true,
+      );
+
+      WebDavSyncService service([WebDavSourceConfig source = config]) =>
+          WebDavSyncService.fromConfig(
+            source,
+            storageProvider,
+            catalog: catalog,
+            sourceKey: 'active',
+            isCurrent: () => current,
+            validateDownload: (_) async {}, // Metadata tests use text payloads.
+            clientFactory:
+                ({
+                  required String webDavUrl,
+                  required String user,
+                  required String password,
+                  bool allowInvalidCertificate = false,
+                }) => client,
+          );
+
+      WebDavRemoteEntry version({
+        String tag = 'a',
+        DateTime? time,
+        int size = 3,
+      }) => WebDavRemoteEntry(
+        path: '/p.jpg',
+        name: 'p.jpg',
+        isDirectory: false,
+        sizeBytes: size,
+        modifiedAt: time ?? date,
+        etag: tag,
+      );
+
+      setUp(() async {
+        catalog = PhotoDao(sqlite3.openInMemory());
+        addTearDown(catalog.close);
+        current = true;
+        local = File('${tempDir.path}/p.jpg');
+        orphan = await File('${tempDir.path}/old.jpg').writeAsString('offline');
+        root = [version()];
+        contents = {'/p.jpg': utf8.encode('new')};
+        client = FakeWebDavRemoteClient(
+          directories: {'/': root},
+          fileContents: contents,
+        );
+      });
+
+      test('invalid replacements preserve the last decoded PNG and catalog', () async {
+        WebDavRemoteEntry png(String tag, int? size) => WebDavRemoteEntry(
+          path: '/p.png',
+          name: 'p.png',
+          isDirectory: false,
+          sizeBytes: size,
+          modifiedAt: date,
+          etag: tag,
+        );
+        WebDavSyncService sync() => WebDavSyncService.fromConfig(
+          config,
+          storageProvider,
+          catalog: catalog,
+          sourceKey: 'active',
+          clientFactory: ({
+            required String webDavUrl,
+            required String user,
+            required String password,
+            bool allowInvalidCertificate = false,
+          }) => client,
+        );
+
+        root[0] = png('good', _png.length);
+        contents['/p.png'] = _png;
+        await sync().sync();
+        final file = File('${tempDir.path}/p.png');
+        final firstSeen = catalog.firstSeenAt('active', 'p.png');
+        for (final (entry, bytes) in [
+          (png('corrupt', _png.length), List<int>.filled(_png.length, 0)),
+          (png('html', null), utf8.encode('<html>Please sign in</html>')),
+        ]) {
+          root[0] = entry;
+          contents['/p.png'] = bytes;
+          final attempt = sync();
+          await expectLater(
+            attempt.sync(deleteOrphanedFiles: true),
+            throwsA(isA<WebDavSyncException>()),
+          );
+          expect(attempt.changedPaths, isEmpty);
+          expect(await file.readAsBytes(), _png);
+          final known = catalog.find('active', 'p.png')!;
+          expect(known.etag, 'good');
+          expect(known.remoteSize, _png.length);
+          expect(known.remoteModifiedAt, date);
+          expect(catalog.firstSeenAt('active', 'p.png'), firstSeen);
+          expect(
+            tempDir.listSync().map((e) => e.path),
+            unorderedEquals([file.path, orphan.path]),
+          );
+        }
+        expect(client.downloadedPaths, hasLength(3));
+      });
+
+      test(
+        'adopts an existing file, tracks changes and preserves discovery',
+        () async {
+          await local.writeAsString('old');
+          await local.setLastModified(date);
+          catalog.observe([
+            CatalogPhoto(
+              source: 'active',
+              key: 'p.jpg',
+              sizeBytes: 3,
+              modifiedAt: date,
+            ),
+          ]);
+          final firstSeen = catalog.firstSeenAt('active', 'p.jpg');
+          await service().sync();
+          expect(catalog.find('active', 'p.jpg')!.etag, 'a');
+          expect(client.downloadedPaths, isEmpty);
+
+          root[0] = version(tag: 'b');
+          await service().sync();
+          expect(await local.readAsString(), 'new');
+          await service().sync();
+          expect(client.downloadedPaths, hasLength(1));
+          final later = date.add(const Duration(seconds: 1));
+          root[0] = version(tag: 'b', time: later);
+          await service().sync();
+          expect((await local.lastModified()).toUtc(), later);
+          contents['/p.jpg'] = utf8.encode('longer');
+          root[0] = version(tag: 'b', time: later, size: 6);
+          await service().sync();
+          expect(client.downloadedPaths, hasLength(3));
+          expect(catalog.find('active', 'p.jpg')!.remoteSize, 6);
+          await local.writeAsString('short');
+          await service().sync();
+          await local.delete();
+          await service().sync();
+          expect(client.downloadedPaths, hasLength(5));
+          expect(catalog.firstSeenAt('active', 'p.jpg'), firstSeen);
+        },
+      );
+
+      test(
+        'empty remote cleans migrated and synced items only when enabled',
+        () async {
+          await service().sync();
+          final photo = CatalogPhoto(
+            source: 'other',
+            key: 'p.jpg',
+            sizeBytes: 3,
+            modifiedAt: date,
+          );
+          catalog.observe([photo]);
+          root.clear();
+          await service().sync();
+          expect(orphan.existsSync(), isTrue);
+          expect(local.existsSync(), isTrue);
+          expect(catalog.find('active', 'p.jpg'), isNotNull);
+          await service().sync(deleteOrphanedFiles: true);
+          expect(orphan.existsSync(), isFalse);
+          expect(local.existsSync(), isFalse);
+          expect(catalog.find('active', 'p.jpg'), isNull);
+          expect(catalog.find('other', 'p.jpg'), isNotNull);
+        },
+      );
+
+      for (final failure in ['throw', 'truncated', 'invalidated']) {
+        test(
+          '$failure after writing keeps previous file, metadata and orphan',
+          () async {
+            await service().sync();
+            root[0] = version(tag: 'b');
+            contents['/p.jpg'] = utf8.encode(
+              failure == 'truncated' ? 'x' : 'two',
+            );
+            client.afterWrite = () {
+              expect(local.readAsStringSync(), 'new');
+              if (failure == 'throw') throw const SocketException('offline');
+              if (failure == 'invalidated') current = false;
+            };
+            final attempt = service().sync(deleteOrphanedFiles: true);
+            if (failure == 'invalidated') {
+              await attempt;
+            } else {
+              await expectLater(attempt, throwsA(isA<WebDavSyncException>()));
+            }
+            expect(await local.readAsString(), 'new');
+            expect(catalog.find('active', 'p.jpg')!.etag, 'a');
+            expect(
+              tempDir.listSync().map((e) => e.path),
+              unorderedEquals([orphan.path, local.path]),
+            );
+          },
+        );
+      }
+
+      test('invalidation on last progress event prevents cleanup', () async {
+        await service().sync(
+          deleteOrphanedFiles: true,
+          onProgress: (progress) {
+            if (progress.completedFiles == progress.totalFiles) current = false;
+          },
+        );
+        expect(current, isFalse);
+        expect(orphan.existsSync(), isTrue);
+      });
+
+      test('deselected images stay until cleanup is enabled', () async {
+        await service().sync();
+        final selected = config.copyWith(
+          folderSyncMode: WebDavFolderSyncMode.selectedFolders,
+          selectedFolders: ['album'],
+        );
+        root.add(folder);
+        root[0] = version(tag: 'changed');
+        await service(selected).sync();
+        expect(catalog.find('active', 'p.jpg')!.etag, 'a');
+        expect(local.existsSync(), isTrue);
+        await service(selected).sync(deleteOrphanedFiles: true);
+        expect(local.existsSync(), isFalse);
+        expect(catalog.find('active', 'p.jpg'), isNull);
+        expect(client.downloadedPaths, hasLength(1));
+      });
+
+      test('failed subtree or unsafe child prevents all cleanup', () async {
+        root.add(folder);
+        client.failedDirectory = '/album/';
+        await expectLater(
+          service().sync(deleteOrphanedFiles: true),
+          throwsA(isA<WebDavSyncException>()),
+        );
+        expect(client.downloadedPaths, isEmpty);
+        expect(orphan.existsSync(), isTrue);
+        root[1] = const WebDavRemoteEntry(
+          path: '/../p.jpg',
+          name: '../p.jpg',
+          isDirectory: false,
+        );
+        await expectLater(
+          service().sync(deleteOrphanedFiles: true),
+          throwsA(isA<WebDavSyncException>()),
+        );
+        expect(client.downloadedPaths, isEmpty);
+        expect(orphan.existsSync(), isTrue);
+      });
+
+      test(
+        'symlink into another source is never used for download or cleanup',
+        () async {
+          final other = await Directory.systemTemp.createTemp('other_source_');
+          addTearDown(() => other.delete(recursive: true));
+          final original = await File(
+            '${other.path}/p.jpg',
+          ).writeAsString('other');
+          await Link('${tempDir.path}/album').create(other.path);
+          client = FakeWebDavRemoteClient(
+            directories: {
+              '/': [folder],
+              '/album/': const [
+                WebDavRemoteEntry(
+                  path: '/album/p.jpg',
+                  name: 'p.jpg',
+                  isDirectory: false,
+                  sizeBytes: 3,
+                ),
+              ],
+            },
+          );
+          await expectLater(
+            service().sync(deleteOrphanedFiles: true),
+            throwsA(isA<WebDavSyncException>()),
+          );
+          expect(client.downloadedPaths, isEmpty);
+          expect(await original.readAsString(), 'other');
+          expect(orphan.existsSync(), isTrue);
+        },
+      );
+
+      test('no selection is not a successful empty scan', () async {
+        final none = config.copyWith(
+          folderSyncMode: WebDavFolderSyncMode.selectedFolders,
+        );
+        await expectLater(
+          service(none).sync(deleteOrphanedFiles: true),
+          throwsA(isA<WebDavSyncException>()),
+        );
+        expect(orphan.existsSync(), isTrue);
+        await service(
+          none.copyWith(selectedFolders: ['']),
+        ).sync(deleteOrphanedFiles: true);
+        expect(local.existsSync(), isTrue);
+        expect(orphan.existsSync(), isFalse);
+      });
     });
 
     test('sync deletes orphaned files using relative paths', () async {

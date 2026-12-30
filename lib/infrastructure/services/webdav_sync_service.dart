@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart';
 import 'package:logging/logging.dart';
+import '../../domain/interfaces/photo_catalog.dart';
 import '../../domain/interfaces/sync_provider.dart';
 import '../../domain/interfaces/storage_provider.dart';
 import 'webdav_remote_client.dart';
@@ -94,15 +96,31 @@ class WebDavFolder {
   }
 }
 
-class WebDavSyncService implements SyncProvider {
+class WebDavSyncService implements ManagedPhotoSync {
   static const Duration _downloadIdleTimeout = Duration(minutes: 15);
 
   final String webDavUrl;
   final String user;
   final String password;
   final String remotePath;
+  final PhotoCatalog? catalog;
+  @override
+  final String? sourceKey;
+  final bool Function()? isCurrent;
+  bool _cancelled = false;
+
+  @override
+  final Set<String> changedPaths = {};
+
+  @override
+  bool get invalidated => _cancelled || isCurrent?.call() == false;
+
+  @override
+  void cancel() => _cancelled = true;
+
   final StorageProvider _storageProvider;
   final WebDavRemoteClientFactory _clientFactory;
+  final Future<void> Function(File) _validateDownload;
   final WebDavSourceConfig _sourceConfig;
   final _log = Logger('WebDavSyncService');
 
@@ -112,10 +130,15 @@ class WebDavSyncService implements SyncProvider {
     required this.password,
     required StorageProvider storageProvider,
     this.remotePath = '/',
+    this.catalog,
+    this.sourceKey,
+    this.isCurrent,
+    Future<void> Function(File) validateDownload = _decodeDownload,
     WebDavRemoteClientFactory clientFactory = createWebDavRemoteClientImpl,
     WebDavSourceConfig sourceConfig = const WebDavSourceConfig(),
   })  : _storageProvider = storageProvider,
         _clientFactory = clientFactory,
+        _validateDownload = validateDownload,
         _sourceConfig = sourceConfig;
 
   /// Factory for Public Share Links
@@ -123,6 +146,10 @@ class WebDavSyncService implements SyncProvider {
   factory WebDavSyncService.fromPublicLink(
     String link,
     StorageProvider storageProvider, {
+    PhotoCatalog? catalog,
+    String? sourceKey,
+    bool Function()? isCurrent,
+    Future<void> Function(File) validateDownload = _decodeDownload,
     WebDavRemoteClientFactory clientFactory = createWebDavRemoteClientImpl,
     WebDavSourceConfig? sourceConfig,
   }) {
@@ -133,6 +160,10 @@ class WebDavSyncService implements SyncProvider {
       user: share.user,
       password: share.password,
       storageProvider: storageProvider,
+      catalog: catalog,
+      sourceKey: sourceKey,
+      isCurrent: isCurrent,
+      validateDownload: validateDownload,
       clientFactory: clientFactory,
       sourceConfig: (sourceConfig ?? const WebDavSourceConfig()).copyWith(
         url: link,
@@ -145,6 +176,10 @@ class WebDavSyncService implements SyncProvider {
   factory WebDavSyncService.fromConfig(
     WebDavSourceConfig config,
     StorageProvider storageProvider, {
+    PhotoCatalog? catalog,
+    String? sourceKey,
+    bool Function()? isCurrent,
+    Future<void> Function(File) validateDownload = _decodeDownload,
     WebDavRemoteClientFactory clientFactory = createWebDavRemoteClientImpl,
   }) {
     final target = resolveTarget(config);
@@ -153,6 +188,10 @@ class WebDavSyncService implements SyncProvider {
       user: target.user,
       password: target.password,
       storageProvider: storageProvider,
+      catalog: catalog,
+      sourceKey: sourceKey,
+      isCurrent: isCurrent,
+      validateDownload: validateDownload,
       clientFactory: clientFactory,
       sourceConfig: config,
     );
@@ -384,7 +423,8 @@ class WebDavSyncService implements SyncProvider {
     bool deleteOrphanedFiles = false,
     SyncProgressCallback? onProgress,
   }) async {
-    _log.info("Starting Sync from $webDavUrl (deleteOrphaned: $deleteOrphanedFiles)");
+    changedPaths.clear();
+    _log.info('Starting WebDAV sync (deleteOrphaned: $deleteOrphanedFiles)');
 
     final client = _clientFactory(
       webDavUrl: webDavUrl,
@@ -394,7 +434,15 @@ class WebDavSyncService implements SyncProvider {
     );
 
     try {
+      _checkCurrent();
+      if (_storageProvider.isReadOnly ||
+          (catalog != null && sourceKey == null) ||
+          !_hasValidSelection()) {
+        throw StateError('Invalid WebDAV sync target or folder selection');
+      }
       final localDir = await _storageProvider.getPhotoDirectory();
+      _checkCurrent();
+      _checkRoot(localDir);
       _log.info("Syncing to local directory: ${localDir.path}");
 
       _log.info("Listing remote files...");
@@ -407,9 +455,16 @@ class WebDavSyncService implements SyncProvider {
 
       final pendingDownloads = <_RemoteImage>[];
       for (final remoteFile in remoteFiles) {
-        final localFile = File('${localDir.path}/${remoteFile.relativePath}');
-        if (!await localFile.exists()) {
+        _checkCurrent();
+        final file = File(_checkedPath(localDir, remoteFile.relativePath));
+        final stat = await file.stat();
+        _checkCurrent();
+        final known = catalog?.find(sourceKey!, remoteFile.relativePath);
+        if (remoteFile.needsDownload(stat, known)) {
           pendingDownloads.add(remoteFile);
+        } else if (remoteFile.hasNewMetadata(known)) {
+          // Adopt existing (including offline-migrated) files in place.
+          _record(remoteFile, stat, previous: known);
         }
       }
 
@@ -454,7 +509,7 @@ class WebDavSyncService implements SyncProvider {
 
       for (var index = 0; index < pendingDownloads.length; index++) {
         final remoteFile = pendingDownloads[index];
-        final localFile = File('${localDir.path}/${remoteFile.relativePath}');
+        _checkCurrent();
         final folder = WebDavSourceConfig.parentDirectoryOf(
           remoteFile.relativePath,
         );
@@ -472,26 +527,7 @@ class WebDavSyncService implements SyncProvider {
           'Downloading ${index + 1}/${pendingDownloads.length}...',
         );
 
-        await localFile.parent.create(recursive: true);
-        final partFile = File('${localFile.path}.part');
-        await partFile.parent.create(recursive: true);
-        await client.downloadFile(
-          remoteFile.remotePath,
-          partFile.path,
-          idleTimeout: _downloadIdleTimeout,
-        );
-
-        if (remoteFile.modifiedAt != null) {
-          try {
-            await partFile.setLastModified(remoteFile.modifiedAt!);
-          } catch (e) {
-            _log.warning(
-              'Could not set modification time for ${remoteFile.relativePath}: $e',
-            );
-          }
-        }
-
-        await partFile.rename(localFile.path);
+        await _download(client, localDir, remoteFile);
         folderCompleted[folder] = (folderCompleted[folder] ?? 0) + 1;
 
         onProgress?.call(
@@ -504,6 +540,7 @@ class WebDavSyncService implements SyncProvider {
         );
       }
       
+      _checkCurrent();
       if (deleteOrphanedFiles) {
         await _deleteOrphanedLocalFiles(
           localDirectory: localDir,
@@ -512,11 +549,133 @@ class WebDavSyncService implements SyncProvider {
       }
       
       _log.info("Sync completed.");
-
+    } on _SyncInvalidated {
+      _log.info('Stopped obsolete WebDAV sync.');
     } catch (e, stackTrace) {
       final normalizedError = normalizeError(e);
       _log.severe("Sync failed", normalizedError, stackTrace);
       throw normalizedError;
+    }
+  }
+
+  static bool _validName(String name) =>
+      name.isNotEmpty &&
+      name != '.' &&
+      name != '..' &&
+      !name.contains(RegExp(r'[/\\\x00]'));
+
+  bool _hasValidSelection() {
+    if (_sourceConfig.syncAllFolders) return true;
+    final folders = _sourceConfig.normalizedSelectedFolders;
+    return folders.isNotEmpty &&
+        folders.every(
+          (folder) => folder.isEmpty || folder.split('/').every(_validName),
+        );
+  }
+
+  void _checkCurrent() {
+    if (invalidated) throw const _SyncInvalidated();
+  }
+
+  static void _checkRoot(Directory root) {
+    if (FileSystemEntity.typeSync(root.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      throw FileSystemException('Invalid WebDAV root', root.path);
+    }
+  }
+
+  // Relative names come from validated, single-component directory entries.
+  // Refuse existing symlinks at any depth, including dangling links.
+  static String _checkedPath(Directory root, String relativePath) {
+    _checkRoot(root);
+    var path = root.path;
+    for (final name in relativePath.split('/')) {
+      path = '$path/$name';
+      if (FileSystemEntity.isLinkSync(path)) {
+        throw FileSystemException('Link in WebDAV path', path);
+      }
+    }
+    return path;
+  }
+
+  void _record(_RemoteImage image, FileStat stat, {CatalogPhoto? previous}) {
+    catalog?.synced(
+      CatalogPhoto(
+        source: sourceKey!,
+        key: image.relativePath,
+        sizeBytes: stat.size,
+        modifiedAt: stat.modified,
+        remoteSize: image.sizeBytes ?? previous?.remoteSize,
+        remoteModifiedAt: image.modifiedAt ?? previous?.remoteModifiedAt,
+        etag: image.etag ?? previous?.etag,
+      ),
+    );
+  }
+
+  // A complete HTTP response can still be an error page or a broken image.
+  // Decode a tiny first frame without copying the encoded file into Dart.
+  static Future<void> _decodeDownload(File file) async {
+    final buffer = await ui.ImmutableBuffer.fromFilePath(file.path);
+    ui.ImageDescriptor? descriptor;
+    ui.Codec? codec;
+    try {
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      codec = await descriptor.instantiateCodec(targetWidth: 1, targetHeight: 1);
+      final frame = await codec.getNextFrame();
+      frame.image.dispose();
+    } finally {
+      codec?.dispose();
+      descriptor?.dispose();
+      buffer.dispose();
+    }
+  }
+
+  Future<void> _download(
+    WebDavRemoteClient client,
+    Directory root,
+    _RemoteImage image,
+  ) async {
+    _checkCurrent();
+    _checkRoot(root);
+    // A private staging directory prevents concurrent runs or stale .part
+    // symlinks from sharing a destination. Stay on the same filesystem.
+    final staging = root.createTempSync('.sync-');
+    final part = File('${staging.path}/photo.part');
+    try {
+      await client.downloadFile(
+        image.remotePath,
+        part.path,
+        idleTimeout: _downloadIdleTimeout,
+      );
+      _checkCurrent();
+      _checkRoot(root);
+      _checkRoot(staging);
+      if (FileSystemEntity.isLinkSync(part.path)) {
+        throw FileSystemException('Invalid staging file', part.path);
+      }
+      if (image.modifiedAt != null) {
+        await part.setLastModified(image.modifiedAt!);
+      }
+      final stat = await part.stat();
+      if (stat.type != FileSystemEntityType.file ||
+          stat.size <= 0 ||
+          (image.sizeBytes != null && stat.size != image.sizeBytes)) {
+        throw const FormatException('Incomplete WebDAV download');
+      }
+      await _validateDownload(part);
+
+      // No await between checking the active source, publishing and recording.
+      _checkCurrent();
+      final target = File(_checkedPath(root, image.relativePath));
+      target.parent.createSync(recursive: true);
+      part.renameSync(target.path);
+      changedPaths.add(target.path);
+      _record(image, stat);
+    } finally {
+      _checkRoot(root);
+      _checkRoot(staging);
+      if (part.existsSync()) part.deleteSync();
+      staging.deleteSync();
     }
   }
 
@@ -533,11 +692,25 @@ class WebDavSyncService implements SyncProvider {
     required String remoteDirectoryPath,
     required String relativeDirectoryPath,
   }) async {
+    _checkCurrent();
     final entries = await client.readDir(remoteDirectoryPath);
+    _checkCurrent();
     final images = <_RemoteImage>[];
-
+    final names = <String>{};
+    final parent = remoteDirectoryPath.endsWith('/')
+        ? remoteDirectoryPath
+        : '$remoteDirectoryPath/';
     for (final entry in entries) {
-      final entryRelativePath = _joinRelativePath(relativeDirectoryPath, entry.name);
+      final name = entry.name;
+      if (!_validName(name) ||
+          !names.add(name) ||
+          (entry.path != '$parent$name' &&
+              !(entry.isDirectory && entry.path == '$parent$name/'))) {
+        throw const FormatException('Invalid WebDAV directory entry');
+      }
+      final entryRelativePath = relativeDirectoryPath.isEmpty
+          ? name
+          : '$relativeDirectoryPath/$name';
       if (entry.isDirectory) {
         images.addAll(
           await _collectRemoteImages(
@@ -558,6 +731,8 @@ class WebDavSyncService implements SyncProvider {
           remotePath: entry.path,
           relativePath: entryRelativePath,
           modifiedAt: entry.modifiedAt,
+          sizeBytes: entry.sizeBytes,
+          etag: entry.etag,
         ),
       );
     }
@@ -570,11 +745,13 @@ class WebDavSyncService implements SyncProvider {
     required Set<String> remoteRelativePaths,
   }) async {
     _log.info('Checking for orphaned local files...');
+    _checkRoot(localDirectory);
     final localEntities = await localDirectory.list(recursive: true, followLinks: false).toList();
+    _checkCurrent();
 
     for (final entity in localEntities.whereType<File>()) {
-      final relativePath = _relativePathFromLocalFile(localDirectory, entity);
-      if (!_isImage(relativePath) || relativePath.endsWith('.part')) {
+      final relativePath = _relativePath(localDirectory, entity);
+      if (!_isImage(relativePath)) {
         continue;
       }
 
@@ -583,11 +760,10 @@ class WebDavSyncService implements SyncProvider {
       }
 
       _log.info('Deleting orphaned file: $relativePath');
-      try {
-        await entity.delete();
-      } catch (e) {
-        _log.warning('Failed to delete orphaned file $relativePath: $e');
-      }
+      _checkCurrent();
+      File(_checkedPath(localDirectory, relativePath)).deleteSync();
+      changedPaths.add(entity.path);
+      catalog?.remove(sourceKey!, relativePath);
     }
 
     final directories = localEntities.whereType<Directory>().toList()
@@ -598,7 +774,9 @@ class WebDavSyncService implements SyncProvider {
       }
 
       if (await directory.list(followLinks: false).isEmpty) {
-        await directory.delete();
+        _checkCurrent();
+        _checkedPath(localDirectory, _relativePath(localDirectory, directory));
+        directory.deleteSync();
       }
     }
   }
@@ -652,13 +830,17 @@ class WebDavSyncService implements SyncProvider {
     return '$normalizedDirectory/$name';
   }
 
-  static String _relativePathFromLocalFile(Directory baseDirectory, File file) {
+  static String _relativePath(Directory baseDirectory, FileSystemEntity file) {
     var relativePath = file.path.substring(baseDirectory.path.length);
     if (relativePath.startsWith(Platform.pathSeparator)) {
       relativePath = relativePath.substring(1);
     }
-    return relativePath.replaceAll('\\', '/');
+    return relativePath.replaceAll(Platform.pathSeparator, '/');
   }
+}
+
+class _SyncInvalidated implements Exception {
+  const _SyncInvalidated();
 }
 
 class _RemoteImage {
@@ -666,9 +848,43 @@ class _RemoteImage {
     required this.remotePath,
     required this.relativePath,
     this.modifiedAt,
+    this.sizeBytes,
+    this.etag,
   });
 
   final String remotePath;
   final String relativePath;
   final DateTime? modifiedAt;
+  final int? sizeBytes;
+  final String? etag;
+
+  bool needsDownload(FileStat local, CatalogPhoto? known) {
+    if (local.type != FileSystemEntityType.file || local.size <= 0) return true;
+    if (sizeBytes != null && local.size != sizeBytes) return true;
+    // WebDAV HTTP dates have second precision. The previous downloader also
+    // applied this timestamp, so an upgrade need not fetch the whole library.
+    if (modifiedAt != null &&
+        local.modified.millisecondsSinceEpoch ~/ 1000 !=
+            modifiedAt!.millisecondsSinceEpoch ~/ 1000) {
+      return true;
+    }
+    if (known == null) return false;
+    return (known.syncedSize ?? known.sizeBytes) != local.size ||
+        (known.syncedModifiedAt ?? known.modifiedAt).millisecondsSinceEpoch !=
+            local.modified.millisecondsSinceEpoch ||
+        (sizeBytes != null &&
+            known.remoteSize != null &&
+            sizeBytes != known.remoteSize) ||
+        (etag != null && known.etag != null && etag != known.etag) ||
+        (modifiedAt != null &&
+            known.remoteModifiedAt != null &&
+            !modifiedAt!.isAtSameMomentAs(known.remoteModifiedAt!));
+  }
+
+  bool hasNewMetadata(CatalogPhoto? known) =>
+      known == null ||
+      known.syncedSize == null ||
+      (sizeBytes != null && known.remoteSize == null) ||
+      (etag != null && known.etag == null) ||
+      (modifiedAt != null && known.remoteModifiedAt == null);
 }

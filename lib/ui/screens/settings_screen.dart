@@ -359,15 +359,16 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     // Screen orientation
     config.screenOrientation = _screenOrientation;
     
+    // Publish the full source configuration before the first asynchronous gap.
+    if (_syncType == 'nextcloud_link') {
+      config.setSourceConfig('nextcloud_link', newWebDavSourceConfig.toMap());
+    }
+
     // Sync autostart setting to SharedPreferences for BootReceiver
     await AutostartService.setEnabled(_autostartOnBoot);
     
     // Sync keep alive setting to SharedPreferences for WakeReceiver
     await KeepAliveService.setEnabled(_keepAliveEnabled);
-    
-    if (_syncType == 'nextcloud_link') {
-      config.setSourceConfig('nextcloud_link', newWebDavSourceConfig.toMap());
-    }
     
     await config.save();
     

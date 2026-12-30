@@ -85,8 +85,27 @@ void main() {
     expect(dao.find('second', key), isNotNull);
   });
 
+  test('upgrading a v1 catalog retains existing discovery dates', () {
+    final db = sqlite3.openInMemory();
+    db.execute('''CREATE TABLE photos (source TEXT, source_key TEXT,
+        size_bytes INTEGER, modified_ms INTEGER, first_seen_ms INTEGER,
+        remote_modified_ms INTEGER, remote_size INTEGER, etag TEXT,
+        PRIMARY KEY (source, source_key)) WITHOUT ROWID''');
+    db.userVersion = 1;
+    db.execute("INSERT INTO photos VALUES ('s','p.jpg',3,4,5,NULL,NULL,NULL)");
+    final dao = PhotoDao(db);
+    addTearDown(dao.close);
+    expect(db.userVersion, 2);
+    expect(dao.firstSeenAt('s', 'p.jpg')!.millisecondsSinceEpoch, 5);
+    expect(dao.find('s', 'p.jpg')!.syncedSize, isNull);
+    dao.synced(photo('s'));
+    dao.observe([photo('s', bytes: 42)]);
+    expect(dao.find('s', key)!.syncedSize, 100);
+    expect(dao.find('s', key)!.sizeBytes, 42);
+  });
+
   test('a newer schema is not silently downgraded', () {
-    final db = sqlite3.openInMemory()..userVersion = 2;
+    final db = sqlite3.openInMemory()..userVersion = 3;
     expect(() => PhotoDao(db), throwsUnsupportedError);
   });
 }

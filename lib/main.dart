@@ -164,7 +164,15 @@ class OpenPhotoFrameApp extends StatelessWidget {
               if (type == 'nextcloud_link') {
                 final webdavConfig = WebDavSourceConfig.fromMap(sourceConfig);
                 if (webdavConfig.url.isNotEmpty) {
-                  return WebDavSyncService.fromConfig(webdavConfig, storage);
+                  final revision = configProvider.syncRevision;
+                  return WebDavSyncService.fromConfig(
+                    webdavConfig,
+                    storage,
+                    catalog: catalog,
+                    sourceKey: this.storage.sourceKey,
+                    isCurrent: () => configProvider.syncRevision == revision &&
+                        !storage.isReadOnly,
+                  );
                 }
               }
 

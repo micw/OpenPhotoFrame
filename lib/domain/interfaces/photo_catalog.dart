@@ -8,6 +8,8 @@ class CatalogPhoto {
     this.remoteModifiedAt,
     this.remoteSize,
     this.etag,
+    this.syncedSize,
+    this.syncedModifiedAt,
   });
 
   final String source;
@@ -17,6 +19,10 @@ class CatalogPhoto {
   final DateTime? remoteModifiedAt;
   final int? remoteSize;
   final String? etag;
+
+  /// Local file stats at the last successful sync, unaffected by rescans.
+  final int? syncedSize;
+  final DateTime? syncedModifiedAt;
 }
 
 abstract interface class PhotoCatalog {
