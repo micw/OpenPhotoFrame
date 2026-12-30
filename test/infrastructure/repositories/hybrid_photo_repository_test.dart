@@ -425,6 +425,19 @@ void main() {
       expect(repository.photos.single, same(replacement));
     });
 
+    test('a warm refresh also falls back to the file date on read failure', () async {
+      await repository.initialize();
+      final file = await File('${tempDir.path}/old.jpg').writeAsString('old');
+      await file.setLastModified(DateTime.utc(2010));
+      await repository.refresh();
+      final cached = repository.photos.single;
+      expect(cached.firstSeen, now);
+      catalog.close();
+      await repository.refresh();
+      expect(repository.photos.single, same(cached));
+      expect(cached.firstSeen, cached.date);
+    });
+
     test('a recording failure does not hide local photos', () async {
       await File('${tempDir.path}/a.jpg').writeAsString('image');
       catalog.close();

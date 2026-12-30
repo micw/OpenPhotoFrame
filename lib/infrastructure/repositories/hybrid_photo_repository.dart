@@ -157,15 +157,14 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
         _log.warning('Could not record photo observations', e);
       }
       if (next.isNotEmpty) {
+        Map<String, DateTime> firstSeen = const {};
         try {
-          final firstSeen = _catalog.firstSeenForSource(source);
-          for (final entry in next.entries) {
-            entry.value.firstSeen = firstSeen[entry.key] ?? entry.value.date;
-          }
+          firstSeen = _catalog.firstSeenForSource(source);
         } catch (e) {
-          // New entries already default to their file date. Cached entries
-          // can keep the last known timestamp during a transient read error.
           _log.warning('Could not read photo discovery dates', e);
+        }
+        for (final entry in next.entries) {
+          entry.value.firstSeen = firstSeen[entry.key] ?? entry.value.date;
         }
       }
       _changedPaths.clear();
