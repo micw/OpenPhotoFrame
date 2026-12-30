@@ -1,0 +1,3 @@
+• Nextcloud-Freigaben mit Port, Unterpfad oder abschließendem Schrägstrich werden unterstützt. „Jetzt synchronisieren“ startet nach einem Quellenwechsel keinen doppelten Abruf.
+• Weniger Speicherbedarf beim Blättern und beim weichen Fotohintergrund. Weniger private Daten in Protokollen.
+• Update von einer Version vor 1.13.0 mit WebDAV: Rein lokale Fotos vorher sichern. Sie werden verschoben und können bei aktivierter Löschoption beim Sync entfernt werden.
