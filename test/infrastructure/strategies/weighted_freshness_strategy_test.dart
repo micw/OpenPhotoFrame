@@ -1,23 +1,53 @@
 import 'dart:io';
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/models/photo_entry.dart';
 import 'package:open_photo_frame/infrastructure/strategies/weighted_freshness_strategy.dart';
 
+class _TestRandom implements Random {
+  _TestRandom(this.draw);
+
+  final double Function() draw;
+
+  @override
+  double nextDouble() => draw();
+
+  @override
+  int nextInt(int max) => throw UnsupportedError('Expected weighted selection');
+
+  @override
+  bool nextBool() => throw UnsupportedError('Expected weighted selection');
+}
+
 void main() {
+  final now = DateTime.utc(2025, 1, 1);
+
+  WeightedFreshnessStrategy makeStrategy({
+    double? draw,
+    double factor = 50,
+    int samples = 1,
+  }) {
+    // Sweep the midpoint of each equal-sized slice of the unit interval.
+    var index = 0;
+    return WeightedFreshnessStrategy(
+      now: () => now,
+      random: _TestRandom(() => draw ?? ((index++ % samples) + 0.5) / samples),
+      factor: factor,
+    );
+  }
+
   group('WeightedFreshnessStrategy', () {
     late WeightedFreshnessStrategy strategy;
 
     setUp(() {
-      strategy = WeightedFreshnessStrategy(
-        factor: 50.0,
-        baseWeight: 1.0,
-      );
+      strategy = makeStrategy();
     });
 
     // Helper: Create dummy photos with specific dates
     List<PhotoEntry> createPhotos(int count, {int dayOffset = 0}) {
       return List.generate(count, (i) {
-        final date = DateTime.now().subtract(Duration(days: dayOffset + i));
+        final date = now.subtract(Duration(days: dayOffset + i));
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
           date: date,
@@ -35,30 +65,18 @@ void main() {
       final photos = createPhotos(1);
       final result = strategy.nextPhoto(photos);
       expect(result, equals(photos.first));
+      expect(photos.first.lastShown, now);
     });
 
-    test('should prefer newer photos (statistical test)', () {
-      // Create photos: 5 from today, 5 from 365 days ago
-      final newPhotos = createPhotos(5, dayOffset: 0);
+    test('should prefer newer photos without excluding old ones', () {
+      final photos = createPhotos(5);
       final oldPhotos = createPhotos(5, dayOffset: 365);
-      final allPhotos = [...newPhotos, ...oldPhotos];
+      final allPhotos = [...photos, ...oldPhotos];
 
-      // Run selection 100 times and count how often new vs old are picked
-      final selections = <PhotoEntry>[];
-      for (int i = 0; i < 100; i++) {
-        final photo = strategy.nextPhoto(allPhotos);
-        if (photo != null) selections.add(photo);
-      }
-
-      final newCount = selections.where((p) => newPhotos.contains(p)).length;
-      final oldCount = selections.where((p) => oldPhotos.contains(p)).length;
-
-      // New photos should be selected significantly more often
-      // With factor=50, new photos have ~51x weight vs old photos (~1.13x)
-      // Expected ratio: ~45:1 without cooldown
-      // With soft cooldown reducing repeat probability, we accept >7:1
-      expect(newCount, greaterThan(oldCount * 7),
-          reason: 'New photos should be selected at least 7x more often than old photos. Got $newCount new vs $oldCount old');
+      // The first five photos own about 95% of the weighted interval,
+      // not the 50% they would receive under uniform selection.
+      expect(makeStrategy(draw: 0.94).nextPhoto(allPhotos), same(photos.last));
+      expect(makeStrategy(draw: 0.96).nextPhoto(allPhotos), same(oldPhotos.first));
     });
 
     test('should respect count-based cooldown', () {
@@ -119,10 +137,11 @@ void main() {
 
     test('should distribute selection across all photos eventually', () {
       final photos = createPhotos(10);
+      final strategy = makeStrategy(samples: 20);
       final selectionCount = <PhotoEntry, int>{};
 
-      // Run many selections
-      for (int i = 0; i < 200; i++) {
+      // Sweep the interval once with cooldown active.
+      for (int i = 0; i < 20; i++) {
         final photo = strategy.nextPhoto(photos);
         if (photo != null) {
           selectionCount[photo] = (selectionCount[photo] ?? 0) + 1;
@@ -131,7 +150,7 @@ void main() {
 
       // All photos should have been selected at least once
       expect(selectionCount.length, equals(10),
-          reason: 'All photos should be selected at least once over 200 iterations');
+          reason: 'All photos should be selected at least once over 20 iterations');
       
       // Each photo should have been selected at least a few times
       for (final count in selectionCount.values) {
@@ -140,36 +159,22 @@ void main() {
     });
 
     test('should use configured factor parameter', () {
-      final strategyHighFactor = WeightedFreshnessStrategy(factor: 100.0, baseWeight: 1.0);
-      final strategyLowFactor = WeightedFreshnessStrategy(factor: 10.0, baseWeight: 1.0);
+      final recent = createPhotos(1).single;
+      final old = createPhotos(1, dayOffset: 100).single;
+      final photos = [recent, old];
 
-      final newPhotos = createPhotos(5, dayOffset: 0);
-      final oldPhotos = createPhotos(5, dayOffset: 100);
-      final allPhotos = [...newPhotos, ...oldPhotos];
-
-      // Count selections with high factor
-      int highNewCount = 0;
-      for (int i = 0; i < 100; i++) {
-        final photo = strategyHighFactor.nextPhoto(allPhotos);
-        if (photo != null && newPhotos.contains(photo)) highNewCount++;
-      }
-
-      // Count selections with low factor
-      int lowNewCount = 0;
-      for (int i = 0; i < 100; i++) {
-        final photo = strategyLowFactor.nextPhoto(allPhotos);
-        if (photo != null && newPhotos.contains(photo)) lowNewCount++;
-      }
-
-      // Higher factor should result in more new photos being selected
-      expect(highNewCount, greaterThan(lowNewCount),
-          reason: 'Higher factor should prefer newer photos more strongly');
+      // The same draw falls inside the recent photo's share at factor 100
+      // (~98%), but outside it at factor 10 (~91%).
+      final high = makeStrategy(factor: 100, draw: 0.95);
+      final low = makeStrategy(factor: 10, draw: 0.95);
+      expect(high.nextPhoto(photos), same(recent));
+      expect(low.nextPhoto(photos), same(old));
     });
 
     test('should handle photos with future dates gracefully', () {
       final futurePhoto = PhotoEntry(
         file: File('/fake/future.jpg'),
-        date: DateTime.now().add(const Duration(days: 10)),
+        date: now.add(const Duration(days: 10)),
         sizeBytes: 1024,
       );
 
@@ -181,28 +186,12 @@ void main() {
   });
 
   group('WeightedFreshnessStrategy - Adaptive Count-based Cooldown', () {
-    // Helper to simulate history by calling nextPhoto multiple times
-    List<PhotoEntry> buildHistory(
-      WeightedFreshnessStrategy strategy,
-      List<PhotoEntry> photos,
-      int count,
-    ) {
-      final history = <PhotoEntry>[];
-      for (int i = 0; i < count; i++) {
-        final photo = strategy.nextPhoto(photos);
-        if (photo != null) {
-          history.add(photo);
-        }
-      }
-      return history;
-    }
-
     test('should prevent immediate repetition with small collection (5 photos)', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = makeStrategy();
       final photos = List.generate(5, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
-          date: DateTime.now().subtract(Duration(days: i)),
+          date: now.subtract(Duration(days: i)),
           sizeBytes: 1024,
         );
       });
@@ -219,11 +208,11 @@ void main() {
     });
 
     test('should ensure good rotation with 5 photos over 20 selections', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = makeStrategy(samples: 20);
       final photos = List.generate(5, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
-          date: DateTime.now().subtract(Duration(days: i)),
+          date: now.subtract(Duration(days: i)),
           sizeBytes: 1024,
         );
       });
@@ -251,11 +240,11 @@ void main() {
     });
 
     test('should handle 1 photo gracefully (no alternative)', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = makeStrategy();
       final photos = [
         PhotoEntry(
           file: File('/fake/only.jpg'),
-          date: DateTime.now(),
+          date: now,
           sizeBytes: 1024,
         )
       ];
@@ -268,17 +257,17 @@ void main() {
     });
 
     test('should prevent early repetition with 20 photos', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = makeStrategy(samples: 15);
       final photos = List.generate(20, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
-          date: DateTime.now().subtract(Duration(days: i)),
+          date: now.subtract(Duration(days: i)),
           sizeBytes: 1024,
         );
       });
 
       final selections = <PhotoEntry>[];
-      for (int i = 0; i < 40; i++) {
+      for (int i = 0; i < 15; i++) {
         final photo = strategy.nextPhoto(photos);
         if (photo != null) selections.add(photo);
       }
@@ -286,19 +275,18 @@ void main() {
       // Check that photos don't repeat within a small window
       // With adaptive cooldown and weighted preference for new photos,
       // we expect at least 8 different photos in first 15 selections
-      final firstHalf = selections.take(15).toList();
-      final uniqueInFirstHalf = firstHalf.toSet().length;
+      final uniquePhotos = selections.toSet().length;
       
-      expect(uniqueInFirstHalf, greaterThanOrEqualTo(8),
+      expect(uniquePhotos, greaterThanOrEqualTo(8),
           reason: 'Should show at least 8 different photos in first 15 selections');
     });
 
     test('should scale cooldown with 100 photos', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = makeStrategy(samples: 50);
       final photos = List.generate(100, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
-          date: DateTime.now().subtract(Duration(days: i)),
+          date: now.subtract(Duration(days: i)),
           sizeBytes: 1024,
         );
       });
@@ -327,65 +315,44 @@ void main() {
     });
 
     test('should apply soft cooldown penalty to recently shown photos', () {
-      final strategy = WeightedFreshnessStrategy();
+      final strategy = makeStrategy(draw: 0.08);
       final photos = List.generate(10, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
-          date: DateTime.now(), // All same age
+          date: now,
           sizeBytes: 1024,
         );
       });
 
-      // Select first photo
-      final first = strategy.nextPhoto(photos);
-      expect(first, isNotNull);
+      // The first photo leaves hard cooldown after one other selection.
+      expect(strategy.nextPhoto(photos), same(photos[0]));
+      expect(strategy.nextPhoto(photos), same(photos[1]));
 
-      // Run 100 selections and count how often the first photo appears
-      int firstPhotoCount = 0;
-      for (int i = 0; i < 100; i++) {
-        final photo = strategy.nextPhoto(photos);
-        if (identical(photo, first)) {
-          firstPhotoCount++;
-        }
-      }
-
-      // The first photo should appear less than average (10% would be 10 times)
-      // With soft cooldown, it should be suppressed initially
-      expect(firstPhotoCount, lessThan(15),
-          reason: 'Recently shown photo should have reduced probability due to soft cooldown');
+      // At history index 1 of 8 its share drops from 1/9 to about 4.6%.
+      // The same 8% draw now skips it and the hard-excluded second photo.
+      expect(strategy.nextPhoto(photos), same(photos[2]));
+      expect(photos[0].weight, closeTo(51 * 0.3875, 1e-9));
+      expect(photos[2].weight, 51);
     });
 
-    test('should maintain randomness even with cooldown', () {
-      final strategy = WeightedFreshnessStrategy();
+    test('should balance equal-age photos even with cooldown', () {
       final photos = List.generate(10, (i) {
         return PhotoEntry(
           file: File('/fake/photo_$i.jpg'),
-          date: DateTime.now(), // All same age = same base weight
+          date: now, // All same age = same base weight
           sizeBytes: 1024,
         );
       });
 
-      final selectionCounts = <PhotoEntry, int>{};
-      for (int i = 0; i < 200; i++) {
-        final photo = strategy.nextPhoto(photos);
-        if (photo != null) {
-          selectionCounts[photo] = (selectionCounts[photo] ?? 0) + 1;
+      // Hold history fixed while probing each of the nine equal intervals.
+      // Each photo must be selectable exactly once unless hard-excluded.
+      for (final excluded in photos) {
+        final eligible = photos.where((photo) => photo != excluded).toList();
+        for (var i = 0; i < eligible.length; i++) {
+          final strategy = makeStrategy(draw: (i + 0.5) / eligible.length);
+          strategy.nextPhoto([excluded]);
+          expect(strategy.nextPhoto(photos), same(eligible[i]));
         }
-      }
-
-      // All photos should be selected
-      expect(selectionCounts.length, equals(10));
-
-      // No photo should dominate (> 30% of selections)
-      for (final count in selectionCounts.values) {
-        expect(count, lessThan(60),
-            reason: 'No single photo should be selected more than 30% of the time');
-      }
-
-      // No photo should be neglected (< 5% of selections)
-      for (final count in selectionCounts.values) {
-        expect(count, greaterThan(10),
-            reason: 'All photos should be selected at least 5% of the time');
       }
     });
   });

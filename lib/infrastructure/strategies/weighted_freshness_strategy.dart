@@ -3,7 +3,8 @@ import '../../domain/interfaces/playlist_strategy.dart';
 import '../../domain/models/photo_entry.dart';
 
 class WeightedFreshnessStrategy implements PlaylistStrategy {
-  final Random _random = Random();
+  final Random _random;
+  final DateTime Function() _now;
   
   // Configuration
   final double factor;
@@ -15,7 +16,10 @@ class WeightedFreshnessStrategy implements PlaylistStrategy {
   WeightedFreshnessStrategy({
     this.factor = 50.0,
     this.baseWeight = 1.0,
-  });
+    Random? random,
+    DateTime Function()? now,
+  }) : _random = random ?? Random(),
+       _now = now ?? DateTime.now;
 
   @override
   String get id => 'weighted_freshness';
@@ -103,7 +107,7 @@ class WeightedFreshnessStrategy implements PlaylistStrategy {
 
   /// Track a selected photo in history
   void _trackSelection(PhotoEntry photo) {
-    photo.lastShown = DateTime.now();
+    photo.lastShown = _now();
     
     // Remove if already in history (move to front)
     _recentlyShown.remove(photo);
@@ -118,7 +122,7 @@ class WeightedFreshnessStrategy implements PlaylistStrategy {
   }
 
   double _calculateWeight(DateTime date) {
-    final ageInDays = DateTime.now().difference(date).inDays;
+    final ageInDays = _now().difference(date).inDays;
     // Ensure age is non-negative (in case of future dates)
     final age = max(0, ageInDays);
     return (factor / (age + 1)) + baseWeight;
