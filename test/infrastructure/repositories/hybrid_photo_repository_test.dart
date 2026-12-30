@@ -738,6 +738,26 @@ void main() {
       expect(empty.queried.isCompleted, isTrue);
     });
 
+    test('sorted resume uses the asset ID and never opens a stale path', () async {
+      final file = await File('${tempDir.path}/cache.jpg').writeAsString('image');
+      final device = useDevice([_Album('family', _Asset(file))], selected: 'family');
+      await device.initialize();
+      final first = device.photos.single;
+      device.rememberSortedPhoto(first);
+      expect(catalog.lastSortedKey(source), '42');
+      final other = await File('${tempDir.path}/new.jpg').writeAsString('fresh');
+      device.albums = [_Album('family', _Asset(other))];
+      await device.reinitialize();
+      expect(device.lastSortedPhoto?.file.path, other.path);
+      source = 'another album';
+      expect(device.lastSortedPhoto, isNull);
+      device.rememberSortedPhoto(device.photos.single);
+      expect(catalog.lastSortedKey(source), isNull);
+      device.albums = null;
+      await device.reinitialize();
+      expect(device.lastSortedPhoto, isNull);
+    });
+
     test(
       'MediaStore observes the asset id and real bytes, not pixels',
       () async {

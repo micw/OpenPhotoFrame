@@ -457,7 +457,9 @@ class PhotoService extends ChangeNotifier {
       _configProvider.photoSort,
       descending: _configProvider.sortDescending,
     );
-    final displayed = _displayed;
+    final repository = _repository;
+    final displayed = _displayed ??
+        (repository is SortedPosition ? repository.lastSortedPhoto : null);
     final anchor = displayed == null ? null : photos.where(
       (photo) => photo.file.path == displayed.file.path,
     ).firstOrNull ?? displayed;
@@ -503,7 +505,13 @@ class PhotoService extends ChangeNotifier {
   /// History navigation and replacements at the same path are not new draws.
   void confirmDisplay(PhotoEntry photo) {
     _displayed = photo;
-    if (_mode == PlaybackMode.sorted) photo.lastShown = _now();
+    // A replacement may be displayed without a new selection after settings.
+    if (_configProvider.playbackMode == PlaybackMode.sorted) {
+      photo.lastShown = _now();
+      final repository = _repository;
+      if (repository is SortedPosition) repository.rememberSortedPhoto(photo);
+      return;
+    }
     if (_mode != PlaybackMode.shuffle) return;
     final newDraw = identical(_pendingDraw, photo);
     _pendingDraw = null;
