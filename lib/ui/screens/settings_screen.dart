@@ -14,6 +14,7 @@ import '../../domain/interfaces/sync_provider.dart';
 import '../../domain/models/slide_background.dart';
 import '../../infrastructure/repositories/hybrid_photo_repository.dart';
 import '../../infrastructure/services/photo_service.dart';
+import '../../infrastructure/services/local_storage_provider.dart';
 import '../../infrastructure/services/native_updater_service.dart';
 import '../../infrastructure/services/update_service.dart';
 import '../../infrastructure/services/webdav_source_config.dart';
@@ -1468,7 +1469,13 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   Future<void> _refreshLocalFolderImageCounts() async {
     final storage = context.read<StorageProvider>();
     try {
-      final dir = await storage.getPhotoDirectory();
+      if (storage is! LocalStorageProvider) return;
+      final source = _buildWebDavSourceConfig(
+        url: _nextcloudUrlController.text.trim(),
+      );
+      final dir = await storage.getWebDavDirectory(
+        LocalStorageProvider.webDavKey(source),
+      );
       final counts = <String, int>{};
       if (await dir.exists()) {
         final prefixLength = dir.path.endsWith('/')

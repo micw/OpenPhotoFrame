@@ -5,9 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/metadata_provider.dart';
+import 'package:open_photo_frame/domain/interfaces/photo_catalog.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
+import 'package:open_photo_frame/infrastructure/database/photo_dao.dart';
 import 'package:open_photo_frame/infrastructure/repositories/hybrid_photo_repository.dart';
+import 'package:photo_manager/photo_manager.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
   @override
@@ -17,10 +21,7 @@ class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
   Future<void> save() async {}
 
   @override
-  String get activeSourceType => '';
-
-  @override
-  set activeSourceType(String value) {}
+  String activeSourceType = '';
 
   @override
   Map<String, dynamic> getSourceConfig(String type) => {};
@@ -205,8 +206,10 @@ class FakeStorageProvider implements StorageProvider {
   Directory _directory;
   final _directoryChangedController = StreamController<void>.broadcast();
 
+  Completer<Directory>? pending;
+
   @override
-  Future<Directory> getPhotoDirectory() async => _directory;
+  Future<Directory> getPhotoDirectory() async => pending?.future ?? _directory;
 
   @override
   bool get isReadOnly => false;
@@ -229,25 +232,71 @@ class FakeMetadataProvider implements MetadataProvider {
   Future<ExifMetadata> getExifMetadata(File file) async => const ExifMetadata();
 }
 
+// photo_manager cannot decode asset maps or resolve files on Linux.
+class _Asset extends AssetEntity {
+  _Asset(this.localFile)
+    : super(
+        id: '42',
+        typeInt: 1,
+        width: 640,
+        height: 480,
+        modifiedDateSecond: 123,
+      );
+
+  final File localFile;
+
+  @override
+  Future<File?> get file async => localFile;
+}
+
+class _DeviceRepository extends HybridPhotoRepository {
+  _DeviceRepository({
+    required super.storageProvider,
+    required super.metadataProvider,
+    required super.configProvider,
+    required super.catalog,
+    required super.sourceKey,
+    required this.asset,
+  });
+
+  final AssetEntity asset;
+
+  @override
+  Future<List<AssetEntity>> loadMediaStoreAssets() async => [asset];
+}
+
 void main() {
-  group('HybridPhotoRepository filesystem mode', () {
+  group('HybridPhotoRepository', () {
     late Directory tempDir;
     late FakeStorageProvider storageProvider;
     late HybridPhotoRepository repository;
+    late FakeConfigProvider config;
+    late PhotoDao catalog;
+    late DateTime now;
+    late String source;
 
     setUp(() async {
-      tempDir = await Directory.systemTemp.createTemp('hybrid_photo_repo_test_');
+      tempDir = await Directory.systemTemp.createTemp(
+        'hybrid_photo_repo_test_',
+      );
       storageProvider = FakeStorageProvider(tempDir);
+      now = DateTime.utc(2026, 12, 1);
+      source = 'manual';
+      config = FakeConfigProvider();
+      catalog = PhotoDao(sqlite3.openInMemory(), now: () => now);
       repository = HybridPhotoRepository(
         storageProvider: storageProvider,
         metadataProvider: FakeMetadataProvider(),
-        configProvider: FakeConfigProvider(),
+        configProvider: config,
+        catalog: catalog,
+        sourceKey: () => source,
       );
     });
 
     tearDown(() async {
       repository.dispose();
       storageProvider.dispose();
+      catalog.close();
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }
@@ -263,6 +312,120 @@ void main() {
       expect(repository.photos.length, 1);
       expect(repository.photos.first.file.path, nestedFile.path);
     });
+
+    test(
+      'observes nested paths, preserving first discovery and remote state',
+      () async {
+        const key = "Über us/O'Neill #%.jpg";
+        final file = File('${tempDir.path}/$key');
+        await file.parent.create();
+        await file.writeAsBytes([1, 2, 3]);
+        await File('${tempDir.path}/pending.jpg.part').writeAsString('partial');
+        final first = now;
+        await repository.initialize();
+        expect(catalog.firstSeenAt(source, key), first);
+        expect(catalog.find(source, key)!.sizeBytes, 3);
+        expect(catalog.find(source, 'pending.jpg.part'), isNull);
+        now = first.add(const Duration(days: 1));
+        catalog.synced(
+          CatalogPhoto(
+            source: source,
+            key: key,
+            sizeBytes: 1,
+            modifiedAt: first,
+            remoteSize: 1,
+            etag: 'etag',
+          ),
+        );
+        await repository.refresh();
+        final observed = catalog.find(source, key)!;
+        expect(observed.etag, 'etag');
+        expect(observed.remoteSize, 1);
+        expect(observed.sizeBytes, 3);
+        expect(
+          observed.modifiedAt.millisecondsSinceEpoch,
+          file.statSync().modified.millisecondsSinceEpoch,
+        );
+        expect(catalog.firstSeenAt(source, key), first);
+      },
+    );
+
+    test('source change clears old entries before an empty scan finishes', () async {
+      await File('${tempDir.path}/a.jpg').writeAsString('old');
+      await repository.initialize();
+      final empty = await Directory('${tempDir.path}/next').create();
+      final pending = storageProvider.pending = Completer<Directory>();
+      final cleared = repository.onPhotosChanged.first;
+      source = 'other';
+      final switched = repository.reinitialize();
+      await cleared;
+      expect(repository.photos, isEmpty);
+      pending.complete(empty);
+      await switched;
+      expect(repository.photos, isEmpty);
+    });
+
+    test('a recording failure does not hide local photos', () async {
+      await File('${tempDir.path}/a.jpg').writeAsString('image');
+      catalog.close();
+      await repository.initialize();
+      expect(repository.photos.single.sizeBytes, 5);
+    });
+
+    test('a stale directory lookup cannot publish after a switch', () async {
+      final old = await Directory('${tempDir.path}/old').create();
+      await File('${old.path}/old.jpg').writeAsString('old');
+      final next = await Directory('${tempDir.path}/new').create();
+      final file = await File('${next.path}/new.jpg').writeAsString('new');
+      final pending = storageProvider.pending = Completer<Directory>();
+      final stale = repository.initialize();
+      storageProvider.pending = null;
+      storageProvider.changeDirectory(next);
+      source = 'other';
+      await repository.reinitialize();
+      pending.complete(old);
+      await stale;
+      expect(repository.photos.single.file.path, file.path);
+      expect(catalog.find('manual', 'old.jpg'), isNull);
+      expect(catalog.find(source, 'old.jpg'), isNull);
+      expect(catalog.find(source, 'new.jpg')!.sizeBytes, 3);
+    });
+
+    test('dispose invalidates an outstanding directory lookup', () async {
+      await File('${tempDir.path}/a.jpg').writeAsString('image');
+      final pending = storageProvider.pending = Completer<Directory>();
+      final stale = repository.initialize();
+      repository.dispose();
+      pending.complete(tempDir);
+      await stale;
+      expect(repository.photos, isEmpty);
+      expect(catalog.find(source, 'a.jpg'), isNull);
+    });
+
+    test(
+      'MediaStore observes the asset id and real bytes, not pixels',
+      () async {
+        config.activeSourceType = 'device_photos';
+        source = 'device';
+        repository.dispose();
+        final file = await File(
+          '${tempDir.path}/cache.jpg',
+        ).writeAsString('image');
+        repository = _DeviceRepository(
+          storageProvider: storageProvider,
+          metadataProvider: FakeMetadataProvider(),
+          configProvider: config,
+          catalog: catalog,
+          sourceKey: () => source,
+          asset: _Asset(file),
+        );
+        await repository.initialize();
+        expect(repository.photos.single.sizeBytes, 5);
+        expect(catalog.find(source, '42')!.sizeBytes, 5);
+        expect(catalog.firstSeenAt(source, '42'), now);
+        expect(catalog.find(source, 'cache.jpg'), isNull);
+      },
+    );
 
     test('recursive watcher picks up nested filesystem changes', () async {
       await repository.initialize();
