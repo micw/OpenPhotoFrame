@@ -1,0 +1,4 @@
+• Anzeigedauer von 5 Sekunden bis 30 Minuten. Die Überblendzeit bleibt separat einstellbar.
+• Fehlt das gewählte Album, zeigt der Rahmen keine anderen Fotos. Bei verweigertem Zugriff kannst du es erneut versuchen.
+• Android-Zurück speichert die Einstellungen. Bei Schreibfehlern kannst du erneut speichern.
+• Vor dem Update von vor 1.13.0 mit aktivem WebDAV: Rein lokale Fotos sichern. Sie werden in den WebDAV-Bestand verschoben und können beim Sync gelöscht werden.
