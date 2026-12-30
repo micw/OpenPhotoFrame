@@ -133,7 +133,7 @@ class ScreenControlHandler(private val context: Context) {
             context.startActivity(intent)
         } catch (e: Exception) {
             // Fallback to general Security settings if direct access fails
-            Log.w(TAG, "Could not open Device Admin settings directly, falling back to Security settings", e)
+            Log.w(TAG, "Could not open Device Admin settings directly, falling back to Security settings")
             val intent = Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -157,7 +157,7 @@ class ScreenControlHandler(private val context: Context) {
                 false
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to turn screen off: ${e.message}")
+            Log.e(TAG, "Failed to turn screen off")
             false
         }
         if (!locked) cancelScheduledWakeUp()
@@ -184,7 +184,7 @@ class ScreenControlHandler(private val context: Context) {
             )
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to schedule wake-up", e)
+            Log.e(TAG, "Failed to schedule wake-up")
             false
         }
     }
@@ -195,7 +195,7 @@ class ScreenControlHandler(private val context: Context) {
             alarmManager.cancel(wakeIntent())
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to cancel wake-up", e)
+            Log.e(TAG, "Failed to cancel wake-up")
             false
         }
     }

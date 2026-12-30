@@ -56,7 +56,7 @@ class UpdaterHandler(private val context: Context) {
         return try {
             devicePolicyManager.isDeviceOwnerApp(context.packageName)
         } catch (e: Exception) {
-            Log.w(TAG, "isDeviceOwner check failed", e)
+            Log.w(TAG, "isDeviceOwner check failed")
             false
         }
     }
@@ -95,7 +95,7 @@ class UpdaterHandler(private val context: Context) {
             Log.i(TAG, "Install session committed (deviceOwner=${isDeviceOwner()})")
             result.success(true)
         } catch (e: Exception) {
-            Log.e(TAG, "installApk failed", e)
+            Log.e(TAG, "installApk failed")
             result.error("INSTALL_FAILED", e.message, null)
         }
     }
@@ -120,7 +120,7 @@ class UpdaterHandler(private val context: Context) {
                     PackageInstaller.STATUS_SUCCESS -> Log.i(TAG, "Update installed successfully")
                     else -> Log.w(
                         TAG,
-                        "Install status=$status msg=${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}"
+                        "Install status=$status"
                     )
                 }
             }

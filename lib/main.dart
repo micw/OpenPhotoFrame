@@ -21,6 +21,7 @@ import 'domain/interfaces/storage_provider.dart';
 import 'domain/interfaces/photo_repository.dart';
 import 'domain/interfaces/display_controller.dart';
 import 'infrastructure/services/app_initializer.dart';
+import 'infrastructure/services/app_logging.dart';
 import 'infrastructure/services/json_config_service.dart';
 import 'infrastructure/services/exif_metadata_provider.dart';
 import 'infrastructure/services/webdav_source_config.dart';
@@ -39,19 +40,9 @@ import 'ui/screens/migration_screen.dart';
 /// Used by the auto-updater to show the update prompt over the running app.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
-void main() async {
-  // Setup Logging
-  Logger.root.level = Level.ALL;
-  Logger.root.onRecord.listen((record) {
-    print('${record.level.name}: ${record.time}: ${record.message}');
-    if (record.error != null) {
-      print('ERROR: ${record.error}');
-    }
-    if (record.stackTrace != null) {
-      print(record.stackTrace);
-    }
-  });
+Future<void> main() => runWithAppLogging(_startApp);
 
+Future<void> _startApp() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Hide Status Bar and Navigation Bar (Immersive Mode)

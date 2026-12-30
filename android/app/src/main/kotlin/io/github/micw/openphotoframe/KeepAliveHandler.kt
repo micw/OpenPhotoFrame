@@ -76,7 +76,7 @@ class KeepAliveHandler(private val context: Context) {
             
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start Keep Alive Service", e)
+            Log.e(TAG, "Failed to start Keep Alive Service")
             false
         }
     }
@@ -90,7 +90,7 @@ class KeepAliveHandler(private val context: Context) {
             val intent = Intent(context, KeepAliveService::class.java)
             context.stopService(intent)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to stop Keep Alive Service", e)
+            Log.e(TAG, "Failed to stop Keep Alive Service")
         }
     }
 

@@ -99,7 +99,7 @@ class KeepAliveService : Service() {
             startActivity(intent)
             Log.d(TAG, "MainActivity started successfully")
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start MainActivity", e)
+            Log.e(TAG, "Failed to start MainActivity")
         }
     }
 
