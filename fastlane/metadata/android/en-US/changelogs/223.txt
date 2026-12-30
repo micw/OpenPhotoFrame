@@ -1,0 +1,3 @@
+• Nextcloud shares now support custom ports, subpaths and trailing slashes. Sync Now avoids restarting a sync after a source change.
+• Lower memory use when browsing photos and displaying soft backgrounds. Less private information in logs.
+• Upgrading from before 1.13.0 with WebDAV active? Back up local-only photos first. They move into the WebDAV collection and can be removed during sync if orphan removal is enabled.
