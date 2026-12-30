@@ -61,11 +61,27 @@ void main() {
       expect(result, isNull);
     });
 
-    test('should return single photo when only one available', () {
-      final photos = createPhotos(1);
-      final result = strategy.nextPhoto(photos);
-      expect(result, equals(photos.first));
-      expect(photos.first.lastShown, now);
+    test('weights a single photo by first seen', () {
+      final photo = createPhotos(1, dayOffset: 365).single
+        ..firstSeen = now.subtract(const Duration(days: 1));
+      expect(strategy.nextPhoto([photo]), same(photo));
+      expect(photo.lastShown, now);
+      expect(photo.weight, 26);
+    });
+
+    test('prefers a newly added old file over a recently modified one', () {
+      final existing = createPhotos(1).single
+        ..firstSeen = now.subtract(const Duration(days: 7));
+      final added = PhotoEntry(
+        file: File('/fake/old.jpg'),
+        date: DateTime.utc(2000),
+        sizeBytes: 1024,
+      )..firstSeen = now;
+
+      expect(makeStrategy(draw: 0.5).nextPhoto([existing, added]), same(added));
+      expect(existing.weight, 7.25);
+      expect(added.weight, 51);
+      expect(added.date, DateTime.utc(2000));
     });
 
     test('should prefer newer photos without excluding old ones', () {
@@ -107,7 +123,7 @@ void main() {
           reason: 'Both photos should be selected eventually even with cooldown');
     });
 
-    test('should calculate weights correctly', () {
+    test('uses file dates when no first-seen dates are assigned', () {
       final today = createPhotos(1, dayOffset: 0).first;
       final yesterday = createPhotos(1, dayOffset: 1).first;
       final oneWeekAgo = createPhotos(1, dayOffset: 7).first;
@@ -171,17 +187,11 @@ void main() {
       expect(low.nextPhoto(photos), same(old));
     });
 
-    test('should handle photos with future dates gracefully', () {
-      final futurePhoto = PhotoEntry(
-        file: File('/fake/future.jpg'),
-        date: now.add(const Duration(days: 10)),
-        sizeBytes: 1024,
-      );
-
-      final result = strategy.nextPhoto([futurePhoto]);
-      expect(result, equals(futurePhoto));
-      // Should not crash and should assign valid weight (max weight since age = 0)
-      expect(futurePhoto.weight, greaterThan(0));
+    test('clamps a future first-seen date to age zero', () {
+      final photo = createPhotos(1, dayOffset: 365).single
+        ..firstSeen = now.add(const Duration(days: 10));
+      strategy.nextPhoto([photo]);
+      expect(photo.weight, 51);
     });
   });
 

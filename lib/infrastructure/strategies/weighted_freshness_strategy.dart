@@ -32,7 +32,7 @@ class WeightedFreshnessStrategy implements PlaylistStrategy {
     if (availablePhotos.isEmpty) return null;
     if (availablePhotos.length == 1) {
       final photo = availablePhotos.first;
-      photo.weight = _calculateWeight(photo.date);
+      photo.weight = _calculateWeight(photo.firstSeen);
       _trackSelection(photo);
       return photo;
     }
@@ -54,7 +54,7 @@ class WeightedFreshnessStrategy implements PlaylistStrategy {
     // 2. Calculate Weights with Soft Cooldown penalty
     double totalWeight = 0;
     for (var photo in candidates) {
-      double weight = _calculateWeight(photo.date);
+      double weight = _calculateWeight(photo.firstSeen);
       
       // Apply soft cooldown penalty
       final posInHistory = _recentlyShown.indexOf(photo);

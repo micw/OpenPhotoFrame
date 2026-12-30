@@ -156,6 +156,18 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
       } catch (e) {
         _log.warning('Could not record photo observations', e);
       }
+      if (next.isNotEmpty) {
+        try {
+          final firstSeen = _catalog.firstSeenForSource(source);
+          for (final entry in next.entries) {
+            entry.value.firstSeen = firstSeen[entry.key] ?? entry.value.date;
+          }
+        } catch (e) {
+          // New entries already default to their file date. Cached entries
+          // can keep the last known timestamp during a transient read error.
+          _log.warning('Could not read photo discovery dates', e);
+        }
+      }
       _changedPaths.clear();
       _photos = next;
       _photosController.add(null);
@@ -342,10 +354,10 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
         final latLng = await asset.latlngAsync();
         final hasLocation = latLng != null && (latLng.latitude != 0 || latLng.longitude != 0);
 
-        // For MediaStore: modifiedDateTime for shuffle, createDateTime as captureDate
+        // Keep the file date separate from the capture date and discovery time.
         final entry = PhotoEntry(
           file: file,
-          date: asset.modifiedDateTime,  // File date for shuffle algorithm
+          date: asset.modifiedDateTime,
           sizeBytes: stat.size,
         );
         // Set EXIF data from MediaStore (already available, no need for lazy loading)

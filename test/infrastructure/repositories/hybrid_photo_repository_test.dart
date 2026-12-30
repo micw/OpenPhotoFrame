@@ -365,6 +365,14 @@ void main() {
       await repository.refresh();
       expect(catalog.firstSeenAt(source, 'later.jpg'), now);
       expect(repository.photos.single.date.toUtc(), DateTime.utc(2010));
+      final first = now;
+      expect(repository.photos.single.firstSeen, first);
+      now = now.add(const Duration(days: 3));
+      await file.writeAsString('changed');
+      await file.setLastModified(DateTime.utc(2011));
+      await repository.reinitialize();
+      expect(repository.photos.single.firstSeen, first);
+      expect(repository.photos.single.date.toUtc(), DateTime.utc(2011));
     });
 
     test('source change clears old entries before an empty scan finishes', () async {
@@ -422,6 +430,7 @@ void main() {
       catalog.close();
       await repository.initialize();
       expect(repository.photos.single.sizeBytes, 5);
+      expect(repository.photos.single.firstSeen, repository.photos.single.date);
     });
 
     test('a stale directory lookup cannot publish after a switch', () async {
@@ -475,6 +484,7 @@ void main() {
         expect(repository.photos.single.sizeBytes, 5);
         expect(catalog.find(source, '42')!.sizeBytes, 5);
         expect(catalog.firstSeenAt(source, '42')!.millisecondsSinceEpoch, 123000);
+        expect(repository.photos.single.firstSeen, catalog.firstSeenAt(source, '42'));
         expect(catalog.find(source, 'cache.jpg'), isNull);
       },
     );
