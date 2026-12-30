@@ -16,22 +16,65 @@ String _basis(AppLocalizations l10n, ShuffleTimeBasis basis) => switch (basis) {
   ShuffleTimeBasis.modified => l10n.smartShuffleModified,
 };
 
+String _modeLabel(AppLocalizations l10n, PlaybackMode mode) => switch (mode) {
+  PlaybackMode.smartShuffle => l10n.smartShuffle,
+  PlaybackMode.shuffle => l10n.shuffle,
+  PlaybackMode.sorted => l10n.sorted,
+};
+
+String _sortLabel(AppLocalizations l10n, PhotoSort sort) => switch (sort) {
+  PhotoSort.fileName => l10n.sortFileName,
+  PhotoSort.folderAndName => l10n.sortFolderAndName,
+  PhotoSort.fileType => l10n.sortFileType,
+  PhotoSort.modified => l10n.smartShuffleModified,
+  PhotoSort.firstSeen => l10n.smartShuffleAdded,
+};
+
+Widget _dropdown<T extends Object>({
+  required String label,
+  required T value,
+  required List<T> options,
+  required String Function(T) format,
+  required ValueChanged<T> onChanged,
+}) => DropdownButtonFormField<T>(
+  key: ValueKey(value),
+  initialValue: value,
+  decoration: InputDecoration(labelText: label, isDense: true),
+  isExpanded: true,
+  items: [
+    for (final option in options)
+      DropdownMenuItem(
+        value: option,
+        child: Text(format(option), overflow: TextOverflow.ellipsis),
+      ),
+  ],
+  onChanged: (next) {
+    if (next != null) onChanged(next);
+  },
+);
+
 class SmartShuffleSettings extends StatelessWidget {
   const SmartShuffleSettings({
     super.key,
     required this.mode,
     required this.value,
+    required this.photoSort,
+    required this.sortDescending,
     required this.onChanged,
   });
 
   final PlaybackMode mode;
   final SmartShuffle value;
-  final void Function(PlaybackMode, SmartShuffle) onChanged;
+  final PhotoSort photoSort;
+  final bool sortDescending;
+  final void Function(PlaybackMode, SmartShuffle, PhotoSort, bool) onChanged;
 
   Future<void> _preview(BuildContext context) async {
     var draftMode = mode;
     var draft = value;
-    final result = await showDialog<(PlaybackMode, SmartShuffle)>(
+    var draftSort = photoSort;
+    var draftDescending = sortDescending;
+    final applied = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) {
@@ -47,15 +90,15 @@ class SmartShuffleSettings extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   SegmentedButton<PlaybackMode>(
+                    direction: MediaQuery.sizeOf(context).width < 480
+                        ? Axis.vertical
+                        : Axis.horizontal,
                     segments: [
-                      ButtonSegment(
-                        value: PlaybackMode.smartShuffle,
-                        label: Text(l10n.smartShuffle),
-                      ),
-                      ButtonSegment(
-                        value: PlaybackMode.shuffle,
-                        label: Text(l10n.shuffle),
-                      ),
+                      for (final option in PlaybackMode.values)
+                        ButtonSegment(
+                          value: option,
+                          label: Text(_modeLabel(l10n, option)),
+                        ),
                     ],
                     selected: {draftMode},
                     onSelectionChanged: (selected) =>
@@ -64,7 +107,25 @@ class SmartShuffleSettings extends StatelessWidget {
                   const SizedBox(height: 12),
                   if (draftMode == PlaybackMode.shuffle)
                     Text(l10n.shuffleExplanation)
-                  else ...[
+                  else if (draftMode == PlaybackMode.sorted) ...[
+                    _dropdown<PhotoSort>(
+                      label: l10n.sortBy,
+                      value: draftSort,
+                      options: PhotoSort.values,
+                      format: (sort) => _sortLabel(l10n, sort),
+                      onChanged: (sort) => setState(() => draftSort = sort),
+                    ),
+                    const SizedBox(height: 12),
+                    _dropdown<bool>(
+                      label: l10n.sortDirection,
+                      value: draftDescending,
+                      options: const [false, true],
+                      format: (descending) =>
+                          descending ? l10n.descending : l10n.ascending,
+                      onChanged: (descending) =>
+                          setState(() => draftDescending = descending),
+                    ),
+                  ] else ...[
                     Text(l10n.smartShuffleExplanation),
                     const SizedBox(height: 16),
                     _Controls(
@@ -89,7 +150,7 @@ class SmartShuffleSettings extends StatelessWidget {
                 child: Text(l10n.cancel),
               ),
               FilledButton(
-                onPressed: () => Navigator.pop(context, (draftMode, draft)),
+                onPressed: () => Navigator.pop(context, true),
                 child: Text(l10n.apply),
               ),
             ],
@@ -97,22 +158,26 @@ class SmartShuffleSettings extends StatelessWidget {
         },
       ),
     );
-    if (context.mounted && result != null) onChanged(result.$1, result.$2);
+    if (context.mounted && applied == true) {
+      onChanged(draftMode, draft, draftSort, draftDescending);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     return ListTile(
-      leading: const Icon(Icons.shuffle),
-      title: Text(
-        mode == PlaybackMode.smartShuffle ? l10n.smartShuffle : l10n.shuffle,
-      ),
-      subtitle: mode == PlaybackMode.smartShuffle
-          ? Text(
-              '${value.strength}× · ${_interval(l10n, value.durationDays)} · ${_basis(l10n, value.timeBasis)}',
-            )
-          : null,
+      leading: Icon(mode == PlaybackMode.sorted ? Icons.sort : Icons.shuffle),
+      title: Text(_modeLabel(l10n, mode)),
+      subtitle: switch (mode) {
+        PlaybackMode.smartShuffle => Text(
+          '${value.strength}× · ${_interval(l10n, value.durationDays)} · ${_basis(l10n, value.timeBasis)}',
+        ),
+        PlaybackMode.shuffle => null,
+        PlaybackMode.sorted => Text(
+          '${_sortLabel(l10n, photoSort)} · ${sortDescending ? l10n.descending : l10n.ascending}',
+        ),
+      },
       trailing: const Icon(Icons.info_outline),
       onTap: () => _preview(context),
     );
@@ -169,27 +234,12 @@ class _Controls extends StatelessWidget {
 
     return Column(
       children: [
-        DropdownButtonFormField<ShuffleTimeBasis>(
-          key: ValueKey(value.timeBasis),
-          initialValue: value.timeBasis,
-          decoration: InputDecoration(
-            labelText: l10n.smartShuffleBasis,
-            isDense: true,
-          ),
-          isExpanded: true,
-          items: [
-            for (final basis in ShuffleTimeBasis.values)
-              DropdownMenuItem(
-                value: basis,
-                child: Text(
-                  _basis(l10n, basis),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-          ],
-          onChanged: (basis) {
-            if (basis != null) onChanged(value.copyWith(timeBasis: basis));
-          },
+        _dropdown<ShuffleTimeBasis>(
+          label: l10n.smartShuffleBasis,
+          value: value.timeBasis,
+          options: ShuffleTimeBasis.values,
+          format: (basis) => _basis(l10n, basis),
+          onChanged: (basis) => onChanged(value.copyWith(timeBasis: basis)),
         ),
         const SizedBox(height: 12),
         slider(

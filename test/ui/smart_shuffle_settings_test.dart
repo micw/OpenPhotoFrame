@@ -15,11 +15,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _Config extends JsonConfigService {
   SmartShuffle? saved;
   PlaybackMode? savedMode;
+  PhotoSort? savedSort;
+  bool? savedDescending;
 
   @override
   Future<void> save() async {
     saved = smartShuffle;
     savedMode = playbackMode;
+    savedSort = photoSort;
+    savedDescending = sortDescending;
   }
 }
 
@@ -33,37 +37,108 @@ void main() {
     matching: find.byType(Slider),
   );
 
+  Future<void> openSettings(WidgetTester tester, _Config config) async {
+    SharedPreferences.setMockInitialValues({});
+    PackageInfo.setMockInitialValues(
+      appName: 'Test',
+      packageName: 'test',
+      version: '1',
+      buildNumber: '1',
+      buildSignature: '',
+    );
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => '/test',
+    );
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ConfigProvider>.value(
+        value: config,
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const SizedBox.shrink(),
+          initialRoute: '/settings',
+          routes: {'/settings': (_) => const SettingsScreen()},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  final criterion = find.byType(DropdownButtonFormField<PhotoSort>);
+  final direction = find.byType(DropdownButtonFormField<bool>);
+
+  testWidgets('Sorted keeps independent drafts and only saves on exit', (
+    tester,
+  ) async {
+    final config = _Config()..photoSort = PhotoSort.fileName;
+    await openSettings(tester, config);
+
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    void expectNoSorting() {
+      expect(criterion, findsNothing);
+      expect(direction, findsNothing);
+    }
+
+    expectNoSorting();
+    await tap(find.text('Smart Shuffle'));
+    await tap(find.text('Sorted'));
+    expect(find.text('File name').hitTestable(), findsOneWidget);
+    expect(find.text('Ascending').hitTestable(), findsOneWidget);
+    expect(preview, findsNothing);
+    expect(find.text('Sort by'), findsOneWidget);
+    expect(find.text('Direction'), findsOneWidget);
+    await tap(criterion);
+    for (final label in [
+      'File name',
+      'Folder and file name',
+      'File type',
+      'File modified',
+      'Date added',
+    ]) {
+      expect(find.text(label).hitTestable(), findsOneWidget);
+    }
+    await tap(find.text('File type').last);
+    await tap(direction);
+    await tap(find.text('Descending').last);
+    await tap(find.text('Shuffle'));
+    expectNoSorting();
+    await tap(find.text('Smart Shuffle').last);
+    expectNoSorting();
+    await tap(find.byType(DropdownButtonFormField<ShuffleTimeBasis>));
+    await tap(find.text('File modified').last);
+    await tap(find.text('Sorted').last);
+    await tap(find.text('Apply'));
+    expectNoSorting();
+    expect(find.text('File type · Descending'), findsOneWidget);
+    await tap(find.text('Sorted'));
+    await tap(criterion);
+    await tap(find.text('Date added').last);
+    await tap(direction);
+    await tap(find.text('Ascending').last);
+    await tap(find.text('Cancel'));
+    expect(find.text('File type · Descending'), findsOneWidget);
+    expect(config.photoSort, PhotoSort.fileName);
+    expect(config.sortDescending, isFalse);
+    expect(config.savedMode, isNull);
+    await tap(find.byIcon(Icons.arrow_back));
+    expect(config.savedMode, PlaybackMode.sorted);
+    expect(config.savedSort, PhotoSort.fileType);
+    expect(config.savedDescending, isTrue);
+    expect(config.saved?.timeBasis, ShuffleTimeBasis.modified);
+  });
+
   testWidgets(
     'preview edits the current settings draft; only Apply and leaving settings saves',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      PackageInfo.setMockInitialValues(
-        appName: 'Test',
-        packageName: 'test',
-        version: '1',
-        buildNumber: '1',
-        buildSignature: '',
-      );
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        const MethodChannel('plugins.flutter.io/path_provider'),
-        (_) async => '/test',
-      );
       final config = _Config()
         ..smartShuffle = const SmartShuffle(strength: 5, durationDays: 7);
-      await tester.pumpWidget(
-        ChangeNotifierProvider<ConfigProvider>.value(
-          value: config,
-          child: MaterialApp(
-            locale: const Locale('en'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: const SizedBox.shrink(),
-            initialRoute: '/settings',
-            routes: {'/settings': (_) => const SettingsScreen()},
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
+      await openSettings(tester, config);
       expect(inline, findsNothing);
       final mode = find.byType(SegmentedButton<PlaybackMode>);
       expect(mode, findsNothing);
@@ -200,7 +275,9 @@ void main() {
           body: SmartShuffleSettings(
             mode: PlaybackMode.smartShuffle,
             value: const SmartShuffle(),
-            onChanged: (_, value) => applied = value,
+            photoSort: PhotoSort.folderAndName,
+            sortDescending: false,
+            onChanged: (_, value, _, _) => applied = value,
           ),
         ),
       ),
@@ -212,6 +289,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('einmal pro Runde'), findsOneWidget);
     expect(preview, findsNothing);
+    await tester.tap(find.text('Sortiert'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sortieren nach'), findsOneWidget);
+    expect(find.text('Ordner und Dateiname'), findsOneWidget);
+    await tester.ensureVisible(direction);
+    await tester.pumpAndSettle();
+    await tester.tap(direction);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Absteigend').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Absteigend').hitTestable(), findsOneWidget);
+    await tester.ensureVisible(find.text('Smart Shuffle').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Smart Shuffle').last);
     await tester.pumpAndSettle();
     expect(find.text('Sofort'), findsOneWidget);

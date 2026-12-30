@@ -99,6 +99,12 @@ class MockConfigProvider extends ChangeNotifier implements ConfigProvider {
   PlaybackMode playbackMode = PlaybackMode.smartShuffle;
 
   @override
+  PhotoSort photoSort = PhotoSort.folderAndName;
+
+  @override
+  bool sortDescending = false;
+
+  @override
   SmartShuffle smartShuffle = const SmartShuffle();
 
   @override

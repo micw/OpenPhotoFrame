@@ -57,6 +57,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   late SlideBackground _slideBackground;
   late PlaybackMode _playbackMode;
   late SmartShuffle _smartShuffle;
+  late PhotoSort _photoSort;
+  late bool _sortDescending;
   late String _syncType;
   late TextEditingController _nextcloudUrlController;
   late WebDavAuthMode _webdavAuthMode;
@@ -149,6 +151,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     _slideBackground = config.slideBackground;
     _playbackMode = config.playbackMode;
     _smartShuffle = config.smartShuffle;
+    _photoSort = config.photoSort;
+    _sortDescending = config.sortDescending;
     // Default sync type: app_folder on Android, local_folder on Desktop
     final defaultSyncType = _supportsDevicePhotos ? 'app_folder' : 'local_folder';
     _syncType = config.activeSourceType.isEmpty ? defaultSyncType : config.activeSourceType;
@@ -336,6 +340,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     config.slideBackground = _slideBackground;
     config.playbackMode = _playbackMode;
     config.smartShuffle = _smartShuffle;
+    config.photoSort = _photoSort;
+    config.sortDescending = _sortDescending;
     // app_folder and local_folder both use empty activeSourceType (no sync)
     final isLocalMode = syncType == 'local_folder' || syncType == 'app_folder';
     final activeSourceType = isLocalMode ? '' : syncType;
@@ -504,9 +510,13 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           SmartShuffleSettings(
             mode: _playbackMode,
             value: _smartShuffle,
-            onChanged: (mode, value) => setState(() {
+            photoSort: _photoSort,
+            sortDescending: _sortDescending,
+            onChanged: (mode, value, sort, descending) => setState(() {
               _playbackMode = mode;
               _smartShuffle = value;
+              _photoSort = sort;
+              _sortDescending = descending;
             }),
           ),
           const SizedBox(height: 16),
