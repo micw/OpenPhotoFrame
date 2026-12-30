@@ -209,6 +209,23 @@ void main() {
     },
   );
 
+  test('prune pending keys only against their originating collection', () {
+    final dao = PhotoDao(sqlite3.openInMemory(), now: () => discovered);
+    addTearDown(dao.close);
+    dao.observeCollection('cache', [], webDav: true, unavailable: {key});
+    dao.beginWebDavImport('cache', []);
+    dao.observeCollection('cache', [photo('cache')], webDav: true);
+    expect(dao.firstSeenAt('cache', key), modified);
+    dao.beginWebDavImport('remote', [key]);
+    dao.observeCollection('remote', [], webDav: true);
+    dao.synced(photo('remote'));
+    expect(dao.firstSeenAt('remote', key), modified);
+    dao.observeCollection('removed', [], webDav: true, unavailable: {key});
+    dao.observeCollection('removed', [], webDav: true);
+    dao.observeCollection('removed', [photo('removed')], webDav: true);
+    expect(dao.firstSeenAt('removed', key), discovered);
+  });
+
   test('later complete listings retire only abandoned pending keys', () {
     final dao = PhotoDao(sqlite3.openInMemory(), now: () => discovered);
     addTearDown(dao.close);
