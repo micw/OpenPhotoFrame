@@ -5,6 +5,12 @@ abstract interface class RefreshablePhotoRepository implements PhotoRepository {
   Future<void> refresh({Set<String> changedPaths = const {}, String? onlySource});
 }
 
+/// Resolves the saved key against the current, accessible source only.
+abstract interface class SortedPosition implements PhotoRepository {
+  PhotoEntry? get lastSortedPhoto;
+  void rememberSortedPhoto(PhotoEntry photo);
+}
+
 abstract class PhotoRepository {
   /// The current list of available photos.
   List<PhotoEntry> get photos;

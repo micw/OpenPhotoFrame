@@ -252,7 +252,7 @@ void main() {
     db.execute("INSERT INTO photos VALUES ('s','p.jpg',3,4,5,NULL,NULL,NULL)");
     final dao = PhotoDao(db);
     addTearDown(dao.close);
-    expect(db.userVersion, 3);
+    expect(db.userVersion, 4);
     expect(dao.firstSeenAt('s', 'p.jpg')!.millisecondsSinceEpoch, 5);
     expect(dao.find('s', 'p.jpg')!.syncedSize, isNull);
     dao.synced(photo('s'));
@@ -289,7 +289,7 @@ void main() {
         ''');
         }
         final dao = PhotoDao(db, now: () => discovered);
-        expect(db.userVersion, 3);
+        expect(db.userVersion, 4);
         final stored = dao.find('a', '1')!;
         expect(stored.etag, 'etag');
         expect(stored.remoteSize, 9);
@@ -320,8 +320,28 @@ void main() {
     );
   }
 
+  test('v3 adds one nullable position per source without reinitializing', () {
+    final db = sqlite3.openInMemory()..userVersion = 3;
+    db.execute('''
+      CREATE TABLE initialized_sources (source TEXT PRIMARY KEY) WITHOUT ROWID;
+      INSERT INTO initialized_sources VALUES ('a'), ('b');
+    ''');
+    final dao = PhotoDao(db);
+    addTearDown(dao.close);
+    expect(db.userVersion, 4);
+    expect(dao.lastSortedKey('a'), isNull);
+    dao.saveLastSortedKey('a', 'folder/first.jpg');
+    dao.saveLastSortedKey('b', '42');
+    dao.saveLastSortedKey('a', "folder/O'Neill.jpg");
+    expect(dao.lastSortedKey('a'), "folder/O'Neill.jpg");
+    expect(dao.lastSortedKey('b'), '42');
+    dao.saveLastSortedKey('unknown', 'ignored');
+    expect(dao.lastSortedKey('unknown'), isNull);
+    expect(db.select('SELECT * FROM initialized_sources'), hasLength(2));
+  });
+
   test('a newer schema is not silently downgraded', () {
-    final db = sqlite3.openInMemory()..userVersion = 4;
+    final db = sqlite3.openInMemory()..userVersion = 5;
     expect(() => PhotoDao(db), throwsUnsupportedError);
   });
 }

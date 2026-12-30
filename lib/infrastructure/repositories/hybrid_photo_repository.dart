@@ -16,7 +16,7 @@ import '../services/device_photo_access.dart';
 /// 
 /// - For 'app_folder' and 'local_folder': Uses FileSystem scanning
 /// - For 'device_photos': Uses Android MediaStore API
-class HybridPhotoRepository implements RefreshablePhotoRepository {
+class HybridPhotoRepository implements RefreshablePhotoRepository, SortedPosition {
   final StorageProvider _storageProvider;
   final MetadataProvider _metadataProvider;
   final ConfigProvider _config;
@@ -26,6 +26,7 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
   final String Function() _sourceKey;
   final _photosController = StreamController<void>.broadcast();
   Map<String, PhotoEntry> _photos = {};
+  String? _snapshotSource;
   final _changedPaths = <String>{};
   int _generation = 0;
   int _scanId = 0;
@@ -49,6 +50,33 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
 
   @override
   List<PhotoEntry> get photos => List.unmodifiable(_photos.values);
+
+  @override
+  PhotoEntry? get lastSortedPhoto {
+    final source = _snapshotSource;
+    if (source == null || _photos.isEmpty || source != _sourceKey()) return null;
+    try {
+      return _photos[_catalog.lastSortedKey(source)];
+    } catch (error) {
+      _log.warning('Could not restore sorted position', error);
+      return null;
+    }
+  }
+
+  @override
+  void rememberSortedPhoto(PhotoEntry photo) {
+    final source = _snapshotSource;
+    if (source == null || source != _sourceKey()) return;
+    for (final entry in _photos.entries) {
+      if (!identical(entry.value, photo)) continue;
+      try {
+        _catalog.saveLastSortedKey(source, entry.key);
+      } catch (error) {
+        _log.warning('Could not save sorted position', error);
+      }
+      return;
+    }
+  }
 
   @override
   Stream<void> get onPhotosChanged => _photosController.stream;
@@ -179,6 +207,7 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
         }
       }
       _changedPaths.clear();
+      _snapshotSource = source;
       _photos = next;
       _photosController.add(null);
     } catch (e) {

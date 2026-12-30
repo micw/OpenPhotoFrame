@@ -34,7 +34,8 @@ class PhotoDao implements PhotoCatalog {
               ) WITHOUT ROWID
             ''');
           }
-          _initializeCollections();
+          if (version < 3) _initializeCollections();
+          _db.execute('ALTER TABLE initialized_sources ADD COLUMN last_sorted_key TEXT');
           _db.userVersion = _schemaVersion;
         });
       }
@@ -44,7 +45,7 @@ class PhotoDao implements PhotoCatalog {
     }
   }
 
-  static const _schemaVersion = 3;
+  static const _schemaVersion = 4;
 
   void _initializeCollections() {
     _db.execute('''
@@ -132,9 +133,28 @@ class PhotoDao implements PhotoCatalog {
     };
   }
 
+  @override
+  String? lastSortedKey(String source) {
+    final rows = _db.select(
+      'SELECT last_sorted_key FROM initialized_sources WHERE source = ?',
+      [source],
+    );
+    return rows.isEmpty ? null : rows.single['last_sorted_key'] as String?;
+  }
+
+  @override
+  void saveLastSortedKey(String source, String key) {
+    // Playback must never initialize an unscanned source.
+    _db.execute(
+      'UPDATE initialized_sources SET last_sorted_key = ?1 '
+      'WHERE source = ?2 AND last_sorted_key IS NOT ?1',
+      [key, source],
+    );
+  }
+
   bool _initialize(String source) => _db
       .select(
-        '''INSERT INTO initialized_sources VALUES (?)
+        '''INSERT INTO initialized_sources (source) VALUES (?)
        ON CONFLICT DO NOTHING RETURNING source''',
         [source],
       )

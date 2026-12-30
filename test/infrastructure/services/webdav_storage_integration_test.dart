@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/metadata_provider.dart';
+import 'package:open_photo_frame/domain/models/playback_mode.dart';
 import 'package:open_photo_frame/infrastructure/database/photo_dao.dart';
 import 'package:open_photo_frame/infrastructure/repositories/hybrid_photo_repository.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
@@ -75,19 +76,8 @@ void main() {
     );
   }
 
-  setUp(() async {
-    root = await Directory.systemTemp.createTemp('opf-webdav-integration-');
-    manual = await Directory('${root.path}/photos').create();
-    config = JsonConfigService(
-      defaultConfigLoader: () async => '{}',
-      documentsDirectoryProvider: () async => root,
-    );
-    await config.load();
-    storage = LocalStorageProvider(
-      configProvider: config,
-      manualDirectory: manual,
-    );
-    dao = PhotoDao(sqlite3.openInMemory(), now: () => discovered);
+  void openPlayer(Database db) {
+    dao = PhotoDao(db, now: () => discovered);
     repository = HybridPhotoRepository(
       storageProvider: storage,
       metadataProvider: _Metadata(),
@@ -102,6 +92,21 @@ void main() {
       playlistStrategy: WeightedFreshnessStrategy(),
       configProvider: config,
     );
+  }
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('opf-webdav-integration-');
+    manual = await Directory('${root.path}/photos').create();
+    config = JsonConfigService(
+      defaultConfigLoader: () async => '{}',
+      documentsDirectoryProvider: () async => root,
+    );
+    await config.load();
+    storage = LocalStorageProvider(
+      configProvider: config,
+      manualDirectory: manual,
+    );
+    openPlayer(sqlite3.openInMemory());
     bytes = {
       '/p.jpg': [1, 2, 3],
     };
@@ -118,6 +123,77 @@ void main() {
     config.dispose();
     dao.close();
     await root.delete(recursive: true);
+  });
+
+  test('a replacement after switching modes uses the current mode', () async {
+    await File('${manual.path}/a.jpg').writeAsString('image');
+    final file = await File('${manual.path}/b.jpg').writeAsString('old');
+    config.playbackMode = PlaybackMode.shuffle;
+    await player.initialize();
+    final original = player.nextPhoto(failedPaths: {'${manual.path}/a.jpg'})!;
+    player.confirmDisplay(original);
+    expect(dao.lastSortedKey(storage.sourceKey), isNull);
+
+    config.playbackMode = PlaybackMode.sorted;
+    await file.writeAsString('replacement');
+    await repository.refresh(changedPaths: {file.path});
+    final replacement = player.photoAtPath(original.file.path)!;
+    expect(replacement, isNot(same(original)));
+    // Replacement bypasses nextPhoto and previousPhoto in SlideshowScreen.
+    player.confirmDisplay(replacement);
+    expect(dao.lastSortedKey(storage.sourceKey), 'b.jpg');
+    config.playbackMode = PlaybackMode.smartShuffle;
+    player.confirmDisplay(player.photoAtPath('${manual.path}/a.jpg')!);
+    expect(dao.lastSortedKey(storage.sourceKey), 'b.jpg');
+  });
+
+  test('only confirmed sorted photos survive a restart, independently per source', () async {
+    final dbPath = '${root.path}/photos.sqlite';
+    Future<void> restart() async {
+      player.dispose();
+      dao.close();
+      openPlayer(sqlite3.open(dbPath));
+      await player.initialize();
+    }
+
+    config
+      ..playbackMode = PlaybackMode.sorted
+      ..syncIntervalMinutes = 0;
+    await upgrade();
+    for (final name in ['a', 'b', 'c']) {
+      await File('${manual.path}/$name.jpg').writeAsString(name);
+    }
+    await restart();
+    final source = storage.sourceKey;
+    final a = player.nextPhoto()!;
+    expect(a.file.path, endsWith('/a.jpg'));
+    player.confirmDisplay(a);
+    final b = player.nextPhoto()!;
+    expect(b.file.path, endsWith('/b.jpg'));
+    // Failed or cancelled preload: no confirmation, still anchored at a.
+    await restart();
+    expect(player.nextPhoto()!.file.path, b.file.path);
+    player.confirmDisplay(player.nextPhoto()!);
+    expect(dao.lastSortedKey(source), 'b.jpg');
+    for (final mode in [PlaybackMode.shuffle, PlaybackMode.smartShuffle]) {
+      config.playbackMode = mode;
+      player.confirmDisplay(player.nextPhoto(failedPaths: {b.file.path})!);
+      expect(dao.lastSortedKey(source), 'b.jpg');
+    }
+    config.playbackMode = PlaybackMode.sorted;
+    await restart();
+    expect(player.nextPhoto()!.file.path, endsWith('/c.jpg'));
+    config.sortDescending = true;
+    await restart();
+    expect(player.nextPhoto()!.file.path, a.file.path);
+    player.confirmDisplay(player.nextPhoto()!);
+    await restart();
+    expect(player.nextPhoto()!.file.path, endsWith('/c.jpg'));
+    // The catalog may still reference a photo missing from the new snapshot.
+    dao.saveLastSortedKey(source, 'between-b-and-c.jpg');
+    config.sortDescending = false;
+    await restart();
+    expect(player.nextPhoto()!.file.path, a.file.path);
   });
 
   test(

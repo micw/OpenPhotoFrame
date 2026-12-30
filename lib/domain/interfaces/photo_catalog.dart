@@ -29,6 +29,10 @@ abstract interface class PhotoCatalog {
   CatalogPhoto? find(String source, String key);
   DateTime? firstSeenAt(String source, String key);
 
+  /// One relative path or MediaStore ID per source, never a playback history.
+  String? lastSortedKey(String source);
+  void saveLastSortedKey(String source, String key);
+
   /// Bulk lookup by relative path or MediaStore ID for a playback snapshot.
   Map<String, DateTime> firstSeenForSource(String source);
 
