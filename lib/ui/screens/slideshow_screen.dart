@@ -67,6 +67,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   
   // Transaction ID to cancel outdated transitions
   int _transitionId = 0;
+  PhotoEntry? _pendingPhoto;
   
   // Screen size for optimized image loading
   Size? _screenSize;
@@ -359,48 +360,26 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   Future<void> _initService() async {
     final service = context.read<PhotoService>();
     
-    // Listen for updates (photo list changed due to sync or directory change)
-    _photosSubscription = service.onPhotosChanged.listen((_) {
-      if (mounted) {
-        final photoService = context.read<PhotoService>();
-        
-        // Only react if the current photo is no longer in the list
-        // This handles: directory change, photo deleted
-        // This ignores: new photos added via sync (current photo still valid)
-        if (_currentPhoto != null && photoService.containsPhoto(_currentPhoto!)) {
-          // Current photo still exists - do nothing, keep displaying it
-          return;
-        }
-        
-        // Current photo is gone (or we have none) - try to get a new one
-        final next = photoService.nextPhoto();
-        if (next != null) {
-          _transitionTo(next);
-          _startTimer();
-        } else if (_currentPhoto != null) {
-          // No photos available anymore - show empty state
-          setState(() {
-            _currentPhoto = null;
-            _isLoading = false;
-          });
-        }
-      }
-    });
-
     await service.initialize();
-    
-    // Initial check
-    final firstPhoto = service.nextPhoto();
-    if (mounted) {
-      if (firstPhoto != null) {
-        _transitionTo(firstPhoto);
-        _startTimer();
-      } else {
-        setState(() {
-          _isLoading = false;
-        });
+    if (!mounted) return;
+
+    _photosSubscription = service.onPhotosChanged.listen((_) {
+      if (!mounted) return;
+      final current = _currentPhoto;
+      final latest = current == null ? null : service.photoAtPath(current.file.path);
+      if (current != null && identical(current, latest)) {
+        // A pending photo may have disappeared even if the visible one survived.
+        if (_pendingPhoto != null && !service.containsPhoto(_pendingPhoto!)) {
+          _transitionId++;
+          _pendingPhoto = null;
+        }
+        return;
       }
-    }
+      _startTimer();
+      _nextSlide(replacement: latest);
+    });
+    _startTimer();
+    _nextSlide();
   }
 
   void _startTimer() {
@@ -408,32 +387,56 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     final config = context.read<ConfigProvider>();
     final slideDuration = Duration(seconds: config.slideDurationSeconds);
     _timer = Timer.periodic(slideDuration, (timer) {
-      _nextSlide();
+      if (_pendingPhoto == null) _nextSlide();
     });
   }
 
-  void _nextSlide() {
+  Future<void> _nextSlide({SlideDirection? slideDirection, PhotoEntry? replacement}) async {
     final service = context.read<PhotoService>();
-    final photo = service.nextPhoto();
-    
-    if (photo != null && photo.file.path != _currentPhoto?.file.path) {
-      _transitionTo(photo);
+    final id = ++_transitionId;
+    final failedPaths = <String>{};
+    var candidate = replacement;
+    var backwards = slideDirection == SlideDirection.left;
+    while (true) {
+      candidate ??= backwards
+          ? service.previousPhoto(failedPaths: failedPaths)
+          : service.nextPhoto(failedPaths: failedPaths, currentPath: _currentPhoto?.file.path);
+      // Even the last visible slide may have vanished before a watcher update.
+      final photo = candidate ?? _currentPhoto;
+      candidate = null;
+      if (photo == null ||
+          (identical(photo, _currentPhoto) && !service.containsPhoto(photo)) ||
+          !failedPaths.add(photo.file.path)) {
+        if (!backwards) break;
+        // History and the current slide are unusable. Try unvisited photos
+        // without retrying any failed path or restarting the history search.
+        backwards = false;
+        continue;
+      }
+      _pendingPhoto = photo;
+      final loaded = await _preloadImage(photo);
+      if (!mounted || id != _transitionId) return;
+      if (!loaded || !service.containsPhoto(photo)) continue;
+
+      _pendingPhoto = null;
+      if (!identical(photo, _currentPhoto)) {
+        _transitionTo(photo, slideDirection: slideDirection);
+      }
+      return;
     }
+
+    _pendingPhoto = null;
+    _timer?.cancel();
+    setState(() {
+      _clearSlides();
+      _currentPhoto = null;
+      _isLoading = false;
+    });
   }
 
   void _manualNavigation(bool forward) {
-    _timer?.cancel(); // Stop auto-advance
-    
-    final service = context.read<PhotoService>();
-    final photo = forward ? service.nextPhoto() : service.previousPhoto();
-    
-    if (photo != null) {
-      // Slide direction: next = slide from right, previous = slide from left
-      _transitionTo(photo, slideDirection: forward ? SlideDirection.right : SlideDirection.left);
-    }
-    
-    // Restart timer after interaction
     _startTimer();
+    _nextSlide(slideDirection: forward ? SlideDirection.right : SlideDirection.left);
   }
 
   void _openSettings() {
@@ -454,31 +457,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     });
   }
 
-  Future<void> _transitionTo(PhotoEntry photo, {SlideDirection? slideDirection}) async {
-    // Increment transaction ID - this invalidates any pending transitions
-    final myTransitionId = ++_transitionId;
-    
-    // Ensure we have screen size (might not be available on first call)
-    if (_screenSize == null) {
-      // Fallback: use a reasonable default until MediaQuery is available
-      _screenSize = const Size(1920, 1080);
-    }
-    
-    // Preload the image before starting the transition
-    // Use ResizeImage for faster decoding on slower devices
-    final imageProvider = PhotoSlide.createOptimizedProvider(photo.file, _screenSize!);
-    try {
-      await _preloadImage(imageProvider);
-    } catch (e) {
-      print('Failed to preload image: $e');
-      // Continue anyway - the image might still load
-    }
-
-    // Check if this transition is still valid (not superseded by a newer one)
-    if (!mounted || myTransitionId != _transitionId) {
-      return; // A newer transition was started, abort this one
-    }
-
+  void _transitionTo(PhotoEntry photo, {SlideDirection? slideDirection}) {
     // Force all existing slides to 100% opacity immediately
     // This ensures that if a slide is mid-animation, it becomes fully visible
     // so the new slide can cleanly fade in over it.
@@ -586,23 +565,36 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     _log.info(buffer.toString());
   }
 
-  /// Preloads an image and waits for it to be fully decoded
-  Future<void> _preloadImage(ImageProvider provider) {
-    final completer = Completer<void>();
-    final stream = provider.resolve(ImageConfiguration.empty);
-    late ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (info, _) {
-        completer.complete();
-        stream.removeListener(listener);
-      },
-      onError: (error, stackTrace) {
-        completer.completeError(error, stackTrace);
-        stream.removeListener(listener);
-      },
-    );
-    stream.addListener(listener);
-    return completer.future;
+  Future<bool> _preloadImage(PhotoEntry photo) async {
+    try {
+      final provider = PhotoSlide.createOptimizedProvider(photo, _screenSize!);
+      if (!await photo.file.exists()) {
+        // A watcher can miss deletion and reuse the entry after re-download.
+        // Evict the resized frame, not just the underlying FileImage.
+        await provider.evict();
+        return false;
+      }
+      if (!mounted) return false;
+      // Retention does not schedule a frame to release a precache listener.
+      if (identical(photo, _currentPhoto)) return true;
+      var loaded = true;
+      // Keep the decoded frame alive until the slide has built its Images.
+      await precacheImage(provider, context, onError: (error, stack) {
+        loaded = false;
+        _log.warning('Skipping unreadable photo: ${photo.file.path}', error, stack);
+      });
+      return loaded;
+    } catch (error, stack) {
+      _log.warning('Skipping unavailable photo: ${photo.file.path}', error, stack);
+      return false;
+    }
+  }
+
+  void _clearSlides() {
+    for (final slide in _slides) {
+      slide.controller.dispose();
+    }
+    _slides.clear();
   }
 
   @override
@@ -624,9 +616,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     _photosSubscription?.cancel();
     _scheduleSubscription?.cancel();
     _scheduleTimer?.cancel();
-    for (var slide in _slides) {
-      slide.controller.dispose();
-    }
+    _clearSlides();
     WakelockPlus.disable();
     super.dispose();
   }

@@ -1,8 +1,22 @@
-import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../domain/models/photo_entry.dart';
 import '../../domain/models/slide_background.dart';
+
+// FileImage normally keys the cache by path, which survives deletion and
+// re-download. Each repository entry represents one version of that path.
+class _PhotoFileImage extends FileImage {
+  _PhotoFileImage(this.photo) : super(photo.file);
+
+  final PhotoEntry photo;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _PhotoFileImage && identical(photo, other.photo);
+
+  @override
+  int get hashCode => identityHashCode(photo);
+}
 
 class PhotoSlide extends StatelessWidget {
   final PhotoEntry photo;
@@ -18,12 +32,12 @@ class PhotoSlide extends StatelessWidget {
 
   /// Creates a ResizeImage provider optimized for the screen size.
   /// This significantly speeds up decoding on slower devices.
-  static ImageProvider createOptimizedProvider(File file, Size screenSize) {
+  static ImageProvider createOptimizedProvider(PhotoEntry photo, Size screenSize) {
     // Use the larger dimension to ensure the image covers the screen
     // Adding some buffer for quality (1.2x)
     final targetSize = (screenSize.longestSide * 1.2).toInt();
     return ResizeImage(
-      FileImage(file),
+      _PhotoFileImage(photo),
       width: targetSize,
       height: targetSize,
       policy: ResizeImagePolicy.fit,
@@ -46,7 +60,7 @@ class PhotoSlide extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Use ResizeImage for faster decoding - loads image at screen resolution
-    final imageProvider = createOptimizedProvider(photo.file, screenSize);
+    final imageProvider = createOptimizedProvider(photo, screenSize);
 
     return Stack(
       fit: StackFit.expand,
