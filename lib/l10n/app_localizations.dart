@@ -872,6 +872,78 @@ abstract class AppLocalizations {
   /// **'When an update is available, you\'ll be asked before it is installed.'**
   String get autoUpdatePromptNote;
 
+  /// No description provided for @autoUpdateInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed version: {version}'**
+  String autoUpdateInstalled(String version);
+
+  /// No description provided for @autoUpdateChannel.
+  ///
+  /// In en, this message translates to:
+  /// **'Update channel'**
+  String get autoUpdateChannel;
+
+  /// No description provided for @autoUpdateStable.
+  ///
+  /// In en, this message translates to:
+  /// **'Stable (recommended)'**
+  String get autoUpdateStable;
+
+  /// No description provided for @autoUpdateDevelopment.
+  ///
+  /// In en, this message translates to:
+  /// **'Development (master)'**
+  String get autoUpdateDevelopment;
+
+  /// No description provided for @autoUpdateDevelopmentWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Builds from master may be unstable.'**
+  String get autoUpdateDevelopmentWarning;
+
+  /// No description provided for @autoUpdateLastCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Last successful check: {time}'**
+  String autoUpdateLastCheck(String time);
+
+  /// No description provided for @autoUpdateNoResult.
+  ///
+  /// In en, this message translates to:
+  /// **'No check result available.'**
+  String get autoUpdateNoResult;
+
+  /// No description provided for @autoUpdateChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking for updates…'**
+  String get autoUpdateChecking;
+
+  /// No description provided for @autoUpdateSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'You skipped this update.'**
+  String get autoUpdateSkipped;
+
+  /// No description provided for @autoUpdateIncompatible.
+  ///
+  /// In en, this message translates to:
+  /// **'No compatible APK was found for this device.'**
+  String get autoUpdateIncompatible;
+
+  /// No description provided for @autoUpdateFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check for updates. Try again later.'**
+  String get autoUpdateFailed;
+
+  /// No description provided for @autoUpdateUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates are unavailable on this device.'**
+  String get autoUpdateUnavailable;
+
   /// No description provided for @autoUpdateCheckNow.
   ///
   /// In en, this message translates to:

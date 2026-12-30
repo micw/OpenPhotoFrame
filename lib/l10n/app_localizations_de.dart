@@ -468,6 +468,50 @@ class AppLocalizationsDe extends AppLocalizations {
       'Wenn ein Update verfügbar ist, wirst du vor der Installation gefragt.';
 
   @override
+  String autoUpdateInstalled(String version) {
+    return 'Installierte Version: $version';
+  }
+
+  @override
+  String get autoUpdateChannel => 'Update-Kanal';
+
+  @override
+  String get autoUpdateStable => 'Stabil (empfohlen)';
+
+  @override
+  String get autoUpdateDevelopment => 'Entwicklung (master)';
+
+  @override
+  String get autoUpdateDevelopmentWarning =>
+      'Versionen aus dem master-Zweig können instabil sein.';
+
+  @override
+  String autoUpdateLastCheck(String time) {
+    return 'Letzte erfolgreiche Prüfung: $time';
+  }
+
+  @override
+  String get autoUpdateNoResult => 'Kein Prüfergebnis verfügbar.';
+
+  @override
+  String get autoUpdateChecking => 'Suche nach Updates…';
+
+  @override
+  String get autoUpdateSkipped => 'Du hast dieses Update übersprungen.';
+
+  @override
+  String get autoUpdateIncompatible =>
+      'Keine kompatible APK für dieses Gerät gefunden.';
+
+  @override
+  String get autoUpdateFailed =>
+      'Suche nach Updates fehlgeschlagen. Versuche es später erneut.';
+
+  @override
+  String get autoUpdateUnavailable =>
+      'Auf diesem Gerät sind keine Updates möglich.';
+
+  @override
   String get autoUpdateCheckNow => 'Jetzt prüfen';
 
   @override

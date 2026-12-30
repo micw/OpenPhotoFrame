@@ -465,6 +465,49 @@ class AppLocalizationsEn extends AppLocalizations {
       'When an update is available, you\'ll be asked before it is installed.';
 
   @override
+  String autoUpdateInstalled(String version) {
+    return 'Installed version: $version';
+  }
+
+  @override
+  String get autoUpdateChannel => 'Update channel';
+
+  @override
+  String get autoUpdateStable => 'Stable (recommended)';
+
+  @override
+  String get autoUpdateDevelopment => 'Development (master)';
+
+  @override
+  String get autoUpdateDevelopmentWarning =>
+      'Builds from master may be unstable.';
+
+  @override
+  String autoUpdateLastCheck(String time) {
+    return 'Last successful check: $time';
+  }
+
+  @override
+  String get autoUpdateNoResult => 'No check result available.';
+
+  @override
+  String get autoUpdateChecking => 'Checking for updates…';
+
+  @override
+  String get autoUpdateSkipped => 'You skipped this update.';
+
+  @override
+  String get autoUpdateIncompatible =>
+      'No compatible APK was found for this device.';
+
+  @override
+  String get autoUpdateFailed =>
+      'Could not check for updates. Try again later.';
+
+  @override
+  String get autoUpdateUnavailable => 'Updates are unavailable on this device.';
+
+  @override
   String get autoUpdateCheckNow => 'Check now';
 
   @override
