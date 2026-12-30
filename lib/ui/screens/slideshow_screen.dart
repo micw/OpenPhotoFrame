@@ -14,6 +14,7 @@ import '../../infrastructure/services/native_display_controller.dart';
 import '../../infrastructure/services/native_screen_control_service.dart';
 import '../../infrastructure/services/geocoding_service.dart';
 import '../../infrastructure/services/keep_alive_service.dart';
+import '../../domain/models/display_schedule.dart';
 import '../../domain/models/photo_entry.dart';
 import '../widgets/photo_slide.dart';
 import '../widgets/clock_overlay.dart';
@@ -44,10 +45,12 @@ List<DeviceOrientation> _getDeviceOrientations(String orientation) {
 class SlideshowScreen extends StatefulWidget {
   const SlideshowScreen({
     super.key,
+    this.now = DateTime.now,
     this.initialConfigLoadResult = const ConfigLoadResult.clean(),
   });
 
   final ConfigLoadResult initialConfigLoadResult;
+  final DateTime Function() now;
 
   @override
   State<SlideshowScreen> createState() => _SlideshowScreenState();
@@ -60,7 +63,10 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   StreamSubscription? _photosSubscription;
   
   // App lifecycle state
-  bool _isPaused = false;
+  late final ConfigProvider _config;
+  bool _foreground = false;
+  bool _inSettings = false;
+  bool _playing = false;
   
   // Custom Stack for Transitions
   final List<_SlideItem> _slides = [];
@@ -73,13 +79,19 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   Size? _screenSize;
 
   // Display schedule
-  StreamSubscription? _scheduleSubscription;
   Timer? _scheduleTimer;
-  bool _scheduleWasEnabled = false; // Track previous state for detecting changes
-  
-  // Display off state for black overlay
-  bool _isDisplayOff = false;
-  
+  DateTime? _wakeAt;
+  bool _nativeSleep = false;
+  bool _nativeLocked = false;
+  bool? _wakeHeld;
+  Future<void> _displayUpdate = Future.value();
+
+  bool get _isNight => _wakeAt != null;
+
+  // A timer or a completed load can run before the boundary timer does.
+  bool get _canPlay => mounted && _playing &&
+      !DisplaySchedule.at(_config, widget.now()).isNight;
+
   // Current photo location name (from geocoding)
   String? _currentLocationName;
 
@@ -90,18 +102,18 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     WidgetsBinding.instance.addObserver(this);
     
     // Apply configured screen orientation
-    final config = context.read<ConfigProvider>();
-    SystemChrome.setPreferredOrientations(_getDeviceOrientations(config.screenOrientation));
-    
-    // Keep screen on (Safe implementation for Linux/Dev)
-    _enableWakelock();
-    
-    // Initialize Service
+    _config = context.read<ConfigProvider>();
+    SystemChrome.setPreferredOrientations(_getDeviceOrientations(_config.screenOrientation));
+    _config.addListener(_onConfigChanged);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    _refreshSchedule();
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _initService();
       _initKeepAliveService();
       _showStartupConfigNoticeIfNeeded();
-      // Schedule init is now handled reactively in build() via _updateDisplaySchedule()
     });
   }
 
@@ -144,216 +156,107 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     
-    switch (state) {
-      case AppLifecycleState.paused:
-      case AppLifecycleState.inactive:
-        _pauseSlideshow();
-        break;
-      case AppLifecycleState.resumed:
-        // Always re-check schedule when app comes to foreground
-        // This is critical for wake-ups where activity might already be running
-        final config = context.read<ConfigProvider>();
-        if (config.scheduleEnabled) {
-          _applyScheduleState();
-        }
-        
-        // Resume slideshow if it was paused
-        _resumeSlideshow();
-        break;
-      case AppLifecycleState.detached:
-      case AppLifecycleState.hidden:
-        // App is being terminated or hidden, do nothing special
-        break;
-    }
+    _foreground = state == AppLifecycleState.resumed;
+    _refreshSchedule();
   }
-  
-  /// Pause slideshow when app goes to background
-  void _pauseSlideshow() {
-    // Don't pause if already paused or if display is off (night mode)
-    if (_isPaused || _isDisplayOff) return;
-    _isPaused = true;
-    
-    print('⏸️ App paused - stopping timers and wakelock');
-    _timer?.cancel();
+
+  void _refreshSchedule() {
     _scheduleTimer?.cancel();
-    WakelockPlus.disable();
-  }
-  
-  /// Resume slideshow when app comes back to foreground
-  void _resumeSlideshow() {
-    if (!_isPaused) return;
-    _isPaused = false;
-    
-    print('▶️ App resumed - restarting timers and wakelock');
-    _enableWakelock();
-    
-    // Restart slideshow timer if we have photos
-    if (_currentPhoto != null) {
-      _startTimer();
+    // Native sleep can itself pause Android. Keep the wake check alive in
+    // that case, but never start playback until the app really resumes.
+    // A settings route opened over a dim display still needs the morning
+    // wake (or schedule disable), but must never trigger a new sleep.
+    if ((!_inSettings || _isNight) && (_foreground || _nativeLocked)) {
+      final now = widget.now();
+      final schedule = DisplaySchedule.at(_config, now);
+      final next = schedule.nextTransition;
+      if (next != null && (_foreground || schedule.isNight)) {
+        final delay = next.difference(now);
+        const minute = Duration(minutes: 1);
+        // Also notice wall-clock changes, without drifting past a boundary.
+        _scheduleTimer = Timer(delay < minute ? delay : minute, _refreshSchedule);
+      }
+      if (!_inSettings || !schedule.isNight) {
+        _applyDisplay(schedule.isNight ? next : null);
+      }
     }
-    
-    // IMPORTANT: Always re-apply schedule state when resuming
-    // This ensures correct state after wake-ups (even if timer hasn't fired yet)
-    final config = context.read<ConfigProvider>();
-    if (config.scheduleEnabled) {
-      _applyScheduleState();
-      _scheduleTimer?.cancel();
-      _scheduleTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-        _applyScheduleState();
+    _updateWakelock();
+    final play = _foreground && !_inSettings && !_isNight && _photosSubscription != null;
+    if (play == _playing) return;
+    _playing = play;
+    if (!play) {
+      _timer?.cancel();
+      _transitionId++;
+      _pendingPhoto = null;
+      return;
+    }
+    // Changes while suspended were ignored. Resolve the visible photo
+    // against the current repository once, even if it is now empty.
+    _photosChanged(resuming: true);
+  }
+
+  void _applyDisplay(DateTime? wakeAt) {
+    final native = wakeAt != null && _config.useNativeScreenOff;
+    if (wakeAt != _wakeAt || native != _nativeSleep) {
+      setState(() {
+        _wakeAt = wakeAt;
+        _nativeSleep = native;
+        _nativeLocked = false;
+        if (_isNight) {
+          _clearSlides();
+          _currentPhoto = null;
+          _isLoading = true;
+        }
       });
-    }
-  }
-
-  /// Update display schedule based on config settings.
-  /// Called from build() to react to config changes.
-  void _updateDisplaySchedule(ConfigProvider config) {
-    final scheduleEnabled = config.scheduleEnabled;
-    
-    // Detect state change
-    if (scheduleEnabled != _scheduleWasEnabled) {
-      print('📺 Schedule enabled changed: $_scheduleWasEnabled -> $scheduleEnabled');
-      _scheduleWasEnabled = scheduleEnabled;
-      
-      if (scheduleEnabled) {
-        // Schedule was just enabled - start timer
-        print('📺 Display schedule enabled: Day ${config.dayStartHour}:${config.dayStartMinute.toString().padLeft(2, '0')}, Night ${config.nightStartHour}:${config.nightStartMinute.toString().padLeft(2, '0')}');
-        
-        // Cancel any existing timer
-        _scheduleTimer?.cancel();
-        
-        // Check initial state and apply
-        _applyScheduleState();
-        
-        // Check every minute for schedule changes
-        _scheduleTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-          _applyScheduleState();
-        });
-      } else {
-        // Schedule was just disabled - stop timer and restore display
-        print('📺 Display schedule disabled');
-        _scheduleTimer?.cancel();
-        _scheduleTimer = null;
-        
-        // Restore display to normal if it was off
-        if (_isDisplayOff) {
-          _restoreDisplay();
-        }
-      }
-    }
-  }
-  
-  /// Restore display to normal mode
-  Future<void> _restoreDisplay() async {
-    final displayController = context.read<DisplayController>();
-    final nativeController = displayController is NativeDisplayController 
-        ? displayController 
-        : null;
-    
-    print('📺 Restoring display to normal');
-    if (nativeController != null) {
-      await nativeController.wakeNow();
-    } else {
-      await displayController.setMode(DisplayMode.normal);
-    }
-    if (mounted) setState(() => _isDisplayOff = false);
-  }
-  
-  /// Apply current schedule state (day/night) based on time
-  Future<void> _applyScheduleState() async {
-    final config = context.read<ConfigProvider>();
-    if (!config.scheduleEnabled) return;
-    
-    final now = DateTime.now();
-    final dayStart = DateTime(now.year, now.month, now.day, config.dayStartHour, config.dayStartMinute);
-    final nightStart = _effectiveNightStartFor(now, config);
-    
-    // Determine if we're in day or night mode
-    bool isNight;
-    DateTime nextTransition;
-    
-    if (nightStart.isAfter(dayStart)) {
-      // Normal case: day is before night (e.g., 8:00 - 22:00)
-      isNight = now.isBefore(dayStart) || !now.isBefore(nightStart);
-      if (isNight) {
-        // We're in night mode, next transition is day start
-        nextTransition = now.isBefore(dayStart) ? dayStart : dayStart.add(const Duration(days: 1));
-      } else {
-        // We're in day mode, next transition is night start
-        nextTransition = nightStart;
-      }
-    } else {
-      // Inverted case: night starts before day (e.g., 22:00 - 8:00 next day)
-      isNight = !now.isBefore(nightStart) && now.isBefore(dayStart);
-      if (isNight) {
-        nextTransition = dayStart;
-      } else {
-        nextTransition = nightStart;
-      }
-    }
-    
-    final displayController = context.read<DisplayController>();
-    final nativeController = displayController is NativeDisplayController 
-        ? displayController 
-        : null;
-    
-    if (isNight && !_isDisplayOff) {
-      // Switch to night mode (screen off)
-      print('📺 Switching to NIGHT mode (screen off), wake at $nextTransition');
-      
-      if (config.useNativeScreenOff && nativeController != null) {
-        await nativeController.sleepUntil(nextTransition);
-      } else {
-        await displayController.setMode(DisplayMode.off);
-      }
-      if (mounted) setState(() => _isDisplayOff = true);
-      
-    } else if (!isNight && _isDisplayOff) {
-      // Switch to day mode (screen on)
-      print('📺 Switching to DAY mode (screen on)');
-      
-      if (nativeController != null) {
-        await nativeController.wakeNow();
-      } else {
-        await displayController.setMode(DisplayMode.normal);
-      }
-      if (mounted) setState(() => _isDisplayOff = false);
-    } else if (!isNight && !_isDisplayOff && NativeScreenControlService.isSupported) {
-      // Day mode and we think display is on - verify actual screen state.
-      // This handles the case where the app was restarted after a crash
-      // and _isDisplayOff is false (default) but the screen is actually off.
-      final screenOn = await NativeScreenControlService.isScreenOn();
-      if (!screenOn) {
-        print('📺 Screen is physically off but should be on (e.g. after crash) - waking up');
-        if (nativeController != null) {
-          await nativeController.wakeNow();
+      // Serialize hardware operations: if sleep completes late, restore
+      // the display afterwards rather than racing the two commands.
+      _displayUpdate = _displayUpdate.then((_) async {
+        if (!mounted || wakeAt != _wakeAt || native != _nativeSleep) return;
+        final display = context.read<DisplayController>();
+        if (wakeAt == null) {
+          await _wakeDisplay(display);
+        } else if (native && display is NativeDisplayController) {
+          final result = await display.sleepUntil(wakeAt);
+          if (!mounted || wakeAt != _wakeAt || !_nativeSleep) return;
+          _nativeLocked = result.success && display.hasScheduledWake;
+          // lockNow can deliver paused before this Future completes.
+          _refreshSchedule();
         } else {
-          await displayController.setMode(DisplayMode.normal);
+          await display.setMode(DisplayMode.off);
         }
-      }
+      }).catchError((Object error, StackTrace stack) {
+        _log.warning('Display update failed', error, stack);
+      });
+    } else if (!_isNight && _config.scheduleEnabled && NativeScreenControlService.isSupported) {
+      _checkPhysicalDisplay();
     }
   }
 
-  DateTime _effectiveNightStartFor(DateTime date, ConfigProvider config) {
-    final hasFridaySaturdayOverride = config.fridaySaturdayNightStartHour != null &&
-        config.fridaySaturdayNightStartMinute != null;
-    final useFridaySaturdayOverride = hasFridaySaturdayOverride &&
-        (date.weekday == DateTime.friday || date.weekday == DateTime.saturday);
-
-    final hour = useFridaySaturdayOverride
-        ? config.fridaySaturdayNightStartHour!
-        : config.nightStartHour;
-    final minute = useFridaySaturdayOverride
-        ? config.fridaySaturdayNightStartMinute!
-        : config.nightStartMinute;
-
-    return DateTime(date.year, date.month, date.day, hour, minute);
+  Future<void> _checkPhysicalDisplay() async {
+    // On restart after a crash, the physical screen may still be off.
+    if (await NativeScreenControlService.isScreenOn()) return;
+    if (!mounted || !_foreground || _inSettings || _isNight || !_config.scheduleEnabled) return;
+    await _wakeDisplay(context.read<DisplayController>());
   }
 
-  Future<void> _enableWakelock() async {
+  Future<void> _wakeDisplay(DisplayController display) async {
+    if (display is NativeDisplayController) {
+      await display.wakeNow();
+    } else {
+      await display.setMode(DisplayMode.normal);
+    }
+  }
+
+  Future<void> _updateWakelock() async {
+    // A black/dim overlay has no alarm to wake the device after OS sleep.
+    final hold = _foreground && !_nativeLocked;
+    if (_wakeHeld == hold) return;
+    _wakeHeld = hold;
     try {
-      await WakelockPlus.enable();
+      await WakelockPlus.toggle(enable: hold);
     } catch (e) {
-      print("Wakelock not supported or failed on this platform (ignoring): $e");
+      _wakeHeld = null;
+      _log.warning('Wakelock unavailable: $e');
     }
   }
 
@@ -363,23 +266,34 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     await service.initialize();
     if (!mounted) return;
 
-    _photosSubscription = service.onPhotosChanged.listen((_) {
-      if (!mounted) return;
-      final current = _currentPhoto;
-      final latest = current == null ? null : service.photoAtPath(current.file.path);
-      if (current != null && identical(current, latest)) {
-        // A pending photo may have disappeared even if the visible one survived.
-        if (_pendingPhoto != null && !service.containsPhoto(_pendingPhoto!)) {
-          _transitionId++;
-          _pendingPhoto = null;
+    _photosSubscription = service.onPhotosChanged.listen((_) => _photosChanged());
+    _refreshSchedule();
+  }
+
+  void _photosChanged({bool resuming = false}) {
+    if (!_canPlay) return;
+    final service = context.read<PhotoService>();
+    final current = _currentPhoto;
+    final latest = current == null ? null : service.photoAtPath(current.file.path);
+    if (current != null && identical(current, latest)) {
+      if (resuming) {
+        _startTimer();
+        // A result received while inactive or in settings was discarded.
+        if (!current.exifLoaded ||
+            (current.hasLocation && _config.geocodingEnabled && _currentLocationName == null)) {
+          _loadMetadata(_slides.last, locationOnly: current.exifLoaded);
         }
-        return;
       }
-      _startTimer();
-      _nextSlide(replacement: latest);
-    });
+      // A pending photo may have disappeared even if the visible one survived.
+      if (_pendingPhoto != null && !service.containsPhoto(_pendingPhoto!)) {
+        _transitionId++;
+        _pendingPhoto = null;
+      }
+      return;
+    }
+    if (current == null && _pendingPhoto != null && service.containsPhoto(_pendingPhoto!)) return;
     _startTimer();
-    _nextSlide();
+    _nextSlide(replacement: latest);
   }
 
   void _startTimer() {
@@ -392,6 +306,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   }
 
   Future<void> _nextSlide({SlideDirection? slideDirection, PhotoEntry? replacement}) async {
+    if (!_canPlay) return;
     final service = context.read<PhotoService>();
     final id = ++_transitionId;
     final failedPaths = <String>{};
@@ -414,8 +329,8 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
         continue;
       }
       _pendingPhoto = photo;
-      final loaded = await _preloadImage(photo);
-      if (!mounted || id != _transitionId) return;
+      final loaded = await _preloadImage(photo, id);
+      if (!_canPlay || id != _transitionId) return;
       if (!loaded || !service.containsPhoto(photo)) continue;
 
       _pendingPhoto = null;
@@ -435,16 +350,21 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   }
 
   void _manualNavigation(bool forward) {
+    if (!_canPlay) return;
     _startTimer();
     _nextSlide(slideDirection: forward ? SlideDirection.right : SlideDirection.left);
   }
 
   void _openSettings() {
-    _timer?.cancel(); // Stop auto-advance while in settings
+    if (_inSettings || !_foreground) return;
+    _inSettings = true;
+    _refreshSchedule();
     
     Navigator.of(context).push(
       MaterialPageRoute(builder: (context) => const SettingsScreen()),
     ).then((_) {
+      if (!mounted) return;
+      _inSettings = false;
       // Restore immersive mode after returning from settings
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       
@@ -452,8 +372,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
       final config = context.read<ConfigProvider>();
       SystemChrome.setPreferredOrientations(_getDeviceOrientations(config.screenOrientation));
       
-      // Restart timer when returning from settings
-      _startTimer();
+      _refreshSchedule();
     });
   }
 
@@ -486,14 +405,13 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
       slideDirection: slideDirection,
     );
 
-    // Log EXIF metadata when displaying a photo
-    _logPhotoMetadata(photo);
-
     setState(() {
       _isLoading = false;
       _currentPhoto = photo;
+      _currentLocationName = null;
       _slides.add(newItem);
     });
+    _loadMetadata(newItem);
 
     // Start animation
     controller.forward().then((_) {
@@ -509,20 +427,27 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     });
   }
 
+  void _loadMetadata(_SlideItem slide, {bool locationOnly = false}) {
+    // A quick resume may precede the original request's completion.
+    if (slide.loadingMetadata) return;
+    slide.loadingMetadata = true;
+    final pending = locationOnly ? _resolveLocation(slide) : _logPhotoMetadata(slide);
+    pending.whenComplete(() => slide.loadingMetadata = false);
+  }
+
+  bool _isActiveSlide(_SlideItem slide) =>
+      _canPlay && _slides.isNotEmpty && _slides.last == slide;
+
   /// Loads EXIF metadata lazily and logs it
-  Future<void> _logPhotoMetadata(PhotoEntry photo) async {
-    final config = context.read<ConfigProvider>();
-    
-    // Reset location name for new photo
-    if (mounted) {
-      setState(() => _currentLocationName = null);
-    }
-    
+  Future<void> _logPhotoMetadata(_SlideItem slide) async {
+    final photo = slide.photo;
+
     // Load EXIF data lazily if not already loaded
     if (!photo.exifLoaded) {
       try {
         final metadataProvider = context.read<MetadataProvider>();
         final exif = await metadataProvider.getExifMetadata(photo.file);
+        if (!_isActiveSlide(slide)) return;
         photo.setExifMetadata(
           captureDate: exif.captureDate,
           latitude: exif.location?.latitude,
@@ -531,6 +456,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
         // Trigger rebuild to show updated EXIF data in overlay
         if (mounted) setState(() {});
       } catch (e) {
+        if (!_isActiveSlide(slide)) return;
         _log.warning('Failed to load EXIF for ${photo.file.path}: $e');
         photo.setExifMetadata(); // Mark as loaded (with no data)
       }
@@ -547,34 +473,35 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     
     if (photo.hasLocation) {
       buffer.write(' | GPS: (${photo.latitude!.toStringAsFixed(4)}, ${photo.longitude!.toStringAsFixed(4)})');
-      
-      // Reverse geocode only if enabled in settings
-      if (config.geocodingEnabled) {
-        _geocodingService.getLocationName(photo.latitude!, photo.longitude!).then((location) {
-          if (location != null) {
-            _log.info('Location: $location');
-            // Update UI with location name
-            if (mounted && _currentPhoto == photo) {
-              setState(() => _currentLocationName = location);
-            }
-          }
-        });
-      }
     }
-    
     _log.info(buffer.toString());
+    if (photo.hasLocation && _config.geocodingEnabled) {
+      await _resolveLocation(slide);
+    }
   }
 
-  Future<bool> _preloadImage(PhotoEntry photo) async {
+  Future<void> _resolveLocation(_SlideItem slide) async {
+    final photo = slide.photo;
+    final geocoder = context.read<GeocodingService?>() ?? _geocodingService;
+    final location = await geocoder.getLocationName(photo.latitude!, photo.longitude!);
+    if (!_isActiveSlide(slide)) return;
+    if (location != null && _config.geocodingEnabled) {
+      _log.info('Location: $location');
+      setState(() => _currentLocationName = location);
+    }
+  }
+
+  Future<bool> _preloadImage(PhotoEntry photo, int id) async {
     try {
       final provider = PhotoSlide.createOptimizedProvider(photo, _screenSize!);
-      if (!await photo.file.exists()) {
+      final exists = await photo.file.exists();
+      if (!mounted || !_canPlay || id != _transitionId) return false;
+      if (!exists) {
         // A watcher can miss deletion and reuse the entry after re-download.
         // Evict the resized frame, not just the underlying FileImage.
         await provider.evict();
         return false;
       }
-      if (!mounted) return false;
       // Retention does not schedule a frame to release a precache listener.
       if (identical(photo, _currentPhoto)) return true;
       var loaded = true;
@@ -602,19 +529,13 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     // Remove lifecycle observer
     WidgetsBinding.instance.removeObserver(this);
     
-    // Remove config listener
-    try {
-      context.read<ConfigProvider>().removeListener(_onConfigChanged);
-    } catch (e) {
-      // Ignore if context is already disposed
-    }
-    
+    _config.removeListener(_onConfigChanged);
+
     // Stop Keep Alive service if it was running
     KeepAliveService.stopService();
     
     _timer?.cancel();
     _photosSubscription?.cancel();
-    _scheduleSubscription?.cancel();
     _scheduleTimer?.cancel();
     _clearSlides();
     WakelockPlus.disable();
@@ -639,9 +560,19 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     }
     final config = context.watch<ConfigProvider>();
     
-    // React to schedule config changes
-    _updateDisplaySchedule(config);
-    
+    if (_isNight) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (details) {
+            final x = details.globalPosition.dx / mediaQuerySize.width;
+            if (x >= 0.25 && x <= 0.75) _openSettings();
+          },
+        ),
+      );
+    }
+
     if (_isLoading) {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator()),
@@ -767,15 +698,6 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
               },
             ),
           ),
-          
-          // 5. Black overlay when display is "off" (for LCD displays)
-          // Uses IgnorePointer so touch events pass through to the layer below
-          if (_isDisplayOff)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Container(color: Colors.black),
-              ),
-            ),
         ],
       ),
     );
@@ -787,13 +709,11 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     if (config.keepAliveEnabled) {
       await KeepAliveService.startService();
     }
-    
-    // Listen to config changes to start/stop service
-    config.addListener(_onConfigChanged);
+
   }
 
-  /// Handle config changes for Keep Alive service
   void _onConfigChanged() {
+    _refreshSchedule();
     final config = context.read<ConfigProvider>();
     final shouldRun = config.keepAliveEnabled;
     
@@ -808,6 +728,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
 
 class _SlideItem {
   final PhotoEntry photo;
+  bool loadingMetadata = false;
   final AnimationController controller;
   final SlideDirection? slideDirection; // null = fade, left/right = slide
 

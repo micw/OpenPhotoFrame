@@ -6,16 +6,65 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
+import 'package:open_photo_frame/domain/interfaces/display_controller.dart';
+import 'package:open_photo_frame/domain/interfaces/metadata_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/photo_repository.dart';
 import 'package:open_photo_frame/domain/interfaces/playlist_strategy.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/models/photo_entry.dart';
+import 'package:open_photo_frame/infrastructure/services/geocoding_service.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
+import 'package:open_photo_frame/infrastructure/services/native_display_controller.dart';
 import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
 import 'package:open_photo_frame/l10n/app_localizations.dart';
 import 'package:open_photo_frame/ui/screens/slideshow_screen.dart';
+import 'package:open_photo_frame/ui/widgets/photo_info_overlay.dart';
 import 'package:open_photo_frame/ui/widgets/photo_slide.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
+
+class _Config extends JsonConfigService {
+  void changed() => notifyListeners();
+}
+
+class _Display extends Fake implements NativeDisplayController {
+  final sleeps = <DateTime>[];
+  int wakes = 0;
+  int dims = 0;
+  @override
+  bool hasScheduledWake = true;
+  @override
+  Future<DisplayControlResult> sleepUntil(DateTime wakeTime) async {
+    sleeps.add(wakeTime);
+    return const DisplayControlResult.success();
+  }
+
+  @override
+  Future<void> wakeNow() async => wakes++;
+  @override
+  Future<DisplayControlResult> setMode(DisplayMode mode) async {
+    expect(mode, DisplayMode.off);
+    dims++;
+    return const DisplayControlResult.success();
+  }
+}
+
+class _Metadata extends Fake implements MetadataProvider, GeocodingService {
+  final exif = <Completer<ExifMetadata>>[];
+  final locations = <Completer<String?>>[];
+
+  @override
+  Future<ExifMetadata> getExifMetadata(File file) {
+    exif.add(Completer<ExifMetadata>());
+    return exif.last.future;
+  }
+
+  @override
+  Future<String?> getLocationName(double latitude, double longitude) {
+    locations.add(Completer<String?>());
+    return locations.last.future;
+  }
+}
 
 class _Repository extends Fake implements PhotoRepository {
   final changes = StreamController<void>.broadcast();
@@ -50,8 +99,9 @@ class _Service extends PhotoService {
       );
 
   // Use real history and selection without starting background sync.
+  Completer<void>? initializing;
   @override
-  Future<void> initialize() async {}
+  Future<void> initialize() async => initializing?.future;
 }
 
 class _File extends Fake implements File {
@@ -59,15 +109,20 @@ class _File extends Fake implements File {
   @override
   final String path;
   bool present = true;
+  Completer<bool>? pendingExists;
+  int reads = 0;
   int attempts = 0;
   @override
   Future<bool> exists() async {
     attempts++;
-    return present;
+    return pendingExists?.future ?? present;
   }
 
   @override
-  Future<int> length() async => throw FileSystemException('Unreadable', path);
+  Future<int> length() async {
+    reads++;
+    throw FileSystemException('Unreadable', path);
+  }
 }
 
 PhotoEntry _photo(String path) =>
@@ -102,10 +157,16 @@ Future<void> _cache(
 void main() {
   late _Repository repository;
   late _Service service;
-  late JsonConfigService config;
+  late _Config config;
+  late _Display display;
+  late DateTime now;
+  late int wakeToggles;
   late PhotoEntry a, b, c;
   setUp(() {
-    config = JsonConfigService()
+    display = _Display();
+    now = DateTime(2026, 1, 1, 21, 59, 55);
+    wakeToggles = 0;
+    config = _Config()
       ..slideDurationSeconds = 10
       ..transitionDurationMs = 100
       ..showClock = false
@@ -149,25 +210,33 @@ void main() {
     },
   );
 
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester, {_Metadata? metadata}) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(800, 600);
     addTearDown(tester.view.reset);
     addTearDown(imageCache.clear);
     tester.binding.defaultBinaryMessenger.setMockMessageHandler(
       'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle',
-      (_) async => const StandardMessageCodec().encodeMessage([null]),
+      (_) async {
+        wakeToggles++;
+        return const StandardMessageCodec().encodeMessage([null]);
+      },
     );
     await tester.pumpWidget(
       MultiProvider(
         providers: [
+          Provider<DisplayController>.value(value: display),
+          if (metadata != null) ...[
+            Provider<MetadataProvider>.value(value: metadata),
+            Provider<GeocodingService>.value(value: metadata),
+          ],
           ChangeNotifierProvider<ConfigProvider>.value(value: config),
           ChangeNotifierProvider<PhotoService>.value(value: service),
         ],
-        child: const MaterialApp(
+        child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: SlideshowScreen(),
+          home: SlideshowScreen(now: () => now),
         ),
       ),
     );
@@ -409,4 +478,249 @@ void main() {
       visible(tester, a);
     },
   );
+
+  testWidgets(
+    'native fallback keeps display awake and ignores delayed init at night',
+    (tester) async {
+      service.initializing = Completer<void>();
+      display.hasScheduledWake = false;
+      now = DateTime(2026, 1, 1, 23);
+      config
+        ..scheduleEnabled = true
+        ..useNativeScreenOff = true;
+      await start(tester);
+      service.initializing!.complete();
+      await tester.tapAt(const Offset(750, 300));
+      await tester.pump(const Duration(minutes: 1));
+      expect(a.lastShown, isNull);
+      expect(wakeToggles, 1);
+      await _cache(a);
+      now = DateTime(2026, 1, 2, 8);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      visible(tester, a);
+      expect((a.file as _File).attempts, 1);
+    },
+  );
+
+  testWidgets(
+    'cold native night wakes once but waits for foreground playback',
+    (tester) async {
+      now = DateTime(2026, 1, 1, 23);
+      config
+        ..scheduleEnabled = true
+        ..useNativeScreenOff = true;
+      await start(tester);
+      expect(display.sleeps, [DateTime(2026, 1, 2, 8)]);
+      expect(
+        wakeToggles,
+        2,
+      ); // enable until native sleep confirmed, then release
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(repository.photos.every((p) => p.lastShown == null), isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      repository.photos.removeRange(0, 2);
+      await _cache(c);
+      repository.changes.add(null);
+      now = DateTime(2026, 1, 2, 8);
+      await tester.pump(const Duration(minutes: 1));
+      expect(display.wakes, 1);
+      expect(c.lastShown, isNull);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      visible(tester, c);
+      expect((c.file as _File).attempts, 1);
+      expect(display.wakes, 1);
+      expect(wakeToggles, 3);
+    },
+  );
+
+  testWidgets(
+    'night invalidates pending frame and ignores repository changes until day',
+    (tester) async {
+      config.scheduleEnabled = true;
+      await _cache(a);
+      final pending = Completer<void>();
+      await _cache(b, pending: pending.future);
+      await _cache(c);
+      await start(tester);
+      visible(tester, a);
+      await tester.tapAt(const Offset(750, 300));
+      await tester.pump();
+      expect((b.file as _File).attempts, 1);
+      now = DateTime(2026, 1, 1, 22);
+      await tester.pump(const Duration(seconds: 5));
+      expect(display.dims, 1);
+      expect(wakeToggles, 1); // dim-only must not allow the device to sleep
+      pending.complete();
+      await tester.pumpAndSettle();
+      repository.photos.removeRange(0, 2);
+      repository.changes.add(null);
+      await tester.pump(const Duration(minutes: 2));
+      expect(find.byType(PhotoSlide), findsNothing);
+      expect((c.file as _File).attempts, 0);
+      config
+        ..nightStartHour = 23
+        ..changed();
+      await tester.pumpAndSettle();
+      visible(tester, c);
+      expect(display.wakes, 1);
+      expect((c.file as _File).attempts, 1);
+    },
+  );
+
+  testWidgets('late existence check cannot launch decode or select a retry', (
+    tester,
+  ) async {
+    await _cache(a);
+    await start(tester);
+    final file = b.file as _File;
+    file.pendingExists = Completer<bool>();
+    await tester.pump(const Duration(seconds: 10));
+    expect(file.attempts, 1);
+    now = DateTime(2026, 1, 1, 23);
+    config
+      ..scheduleEnabled = true
+      ..changed();
+    file.pendingExists!.complete(true);
+    await tester.pumpAndSettle();
+    expect(file.reads, 0);
+    expect(c.lastShown, isNull);
+    repository.photos.removeRange(0, 2);
+    await _cache(c);
+    config
+      ..scheduleEnabled = false
+      ..changed();
+    await tester.pumpAndSettle();
+    visible(tester, c);
+  });
+
+  Future<void> openSettings(WidgetTester tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => '/documents',
+    );
+    PackageInfo.setMockInitialValues(
+      appName: 'Test',
+      packageName: 'test',
+      version: '1',
+      buildNumber: '1',
+      buildSignature: '',
+    );
+    await tester.tapAt(const Offset(400, 300));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+  }
+
+  for (final disable in [false, true]) {
+    testWidgets(
+      'settings restores dim display on ${disable ? 'disable' : 'morning'} without playing',
+      (tester) async {
+        now = DateTime(2026, 1, 1, 23);
+        config.scheduleEnabled = true;
+        await start(tester);
+        expect(display.dims, 1);
+        await openSettings(tester);
+        expect(display.wakes, 0);
+        if (disable) {
+          config
+            ..scheduleEnabled = false
+            ..changed();
+        } else {
+          now = DateTime(2026, 1, 2, 8);
+        }
+        await tester.pump(const Duration(minutes: 1));
+        expect(display.wakes, 1);
+        expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+        now = DateTime(2026, 1, 2, 23);
+        config
+          ..scheduleEnabled = true
+          ..useNativeScreenOff = true
+          ..changed();
+        await tester.pump(const Duration(minutes: 1));
+        expect(display.sleeps, isEmpty);
+        expect(display.dims, 1);
+        expect(a.lastShown, isNull);
+      },
+    );
+  }
+
+  testWidgets('same slide recovers discarded EXIF and location only once', (
+    tester,
+  ) async {
+    config
+      ..showPhotoInfo = true
+      ..geocodingEnabled = true;
+    final photo = PhotoEntry(
+      file: _File('exif.jpg'),
+      date: DateTime(2026),
+      sizeBytes: 1,
+    );
+    repository.photos
+      ..clear()
+      ..add(photo);
+    final metadata = _Metadata();
+    await _cache(photo);
+    await start(tester, metadata: metadata);
+    const exif = ExifMetadata(location: GpsCoordinates(10, 20));
+    void lifecycle(AppLifecycleState state) =>
+        tester.binding.handleAppLifecycleStateChanged(state);
+    lifecycle(AppLifecycleState.inactive);
+    metadata.exif.single.complete(exif);
+    await tester.pump();
+    expect(photo.exifLoaded, isFalse);
+    expect(metadata.locations, isEmpty);
+    lifecycle(AppLifecycleState.resumed);
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    expect(metadata.exif, hasLength(2));
+    metadata.exif.last.complete(exif);
+    await tester.pumpAndSettle();
+    expect(photo.hasLocation, isTrue);
+    await openSettings(tester);
+    metadata.locations.single.complete('Dropped');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(metadata.locations, hasLength(2));
+    metadata.locations.last.complete('Berlin');
+    await tester.pumpAndSettle();
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    visible(tester, photo);
+    expect(
+      tester
+          .widget<PhotoInfoOverlay>(find.byType(PhotoInfoOverlay))
+          .locationName,
+      'Berlin',
+    );
+    expect(metadata.exif, hasLength(2));
+    expect(metadata.locations, hasLength(2));
+    expect((photo.file as _File).attempts, 1);
+  });
+
+  testWidgets('settings and background block timer and watcher restart', (
+    tester,
+  ) async {
+    await _cache(a);
+    await _cache(b);
+    await start(tester);
+    await openSettings(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    repository.photos.remove(a);
+    repository.changes.add(null);
+    await tester.pump(const Duration(minutes: 1));
+    expect(b.lastShown, isNull);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(minutes: 1));
+    expect(b.lastShown, isNull);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    visible(tester, b);
+    expect((b.file as _File).attempts, 1);
+  });
 }
