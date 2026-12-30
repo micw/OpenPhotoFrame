@@ -66,6 +66,81 @@ class AppLocalizationsEn extends AppLocalizations {
       'Fill empty space with a blurred copy of the photo instead of black.';
 
   @override
+  String get smartShuffle => 'Smart Shuffle';
+
+  @override
+  String get smartShuffleBasis => 'Calculate age from';
+
+  @override
+  String get smartShuffleAdded => 'Date added';
+
+  @override
+  String get smartShuffleModified => 'File modified';
+
+  @override
+  String get smartShuffleTimeSinceModified => 'Time since modified';
+
+  @override
+  String get smartShuffleStrength => 'Strength';
+
+  @override
+  String get smartShuffleDuration => 'Bonus duration';
+
+  @override
+  String smartShuffleDays(num days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days days',
+      one: '1 day',
+      zero: 'At start',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String smartShuffleWeeks(num weeks) {
+    String _temp0 = intl.Intl.pluralLogic(
+      weeks,
+      locale: localeName,
+      other: '$weeks weeks',
+      one: '1 week',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String smartShuffleYears(num years) {
+    String _temp0 = intl.Intl.pluralLogic(
+      years,
+      locale: localeName,
+      other: '$years years',
+      one: '1 year',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get smartShuffleExplanation =>
+      'More recent dates get more weight. The bonus fades exponentially. After the selected duration, 99% of the bonus is gone.';
+
+  @override
+  String get smartShuffleWeightHint =>
+      'Weights are relative to the base weight (1×). A weight of 2× doesn’t mean a photo will appear twice as often. Repeat protection still applies.';
+
+  @override
+  String get smartShuffleTimeSinceAdded => 'Time since added';
+
+  @override
+  String get smartShuffleWeight => 'Weight';
+
+  @override
+  String get resetDefaults => 'Reset to defaults';
+
+  @override
+  String get apply => 'Apply';
+
+  @override
   String get unitMinutes => 'min';
 
   @override

@@ -67,6 +67,81 @@ class AppLocalizationsDe extends AppLocalizations {
       'Freie Flächen mit einer unscharfen Kopie des Fotos statt mit Schwarz füllen.';
 
   @override
+  String get smartShuffle => 'Smart Shuffle';
+
+  @override
+  String get smartShuffleBasis => 'Zeitbasis';
+
+  @override
+  String get smartShuffleAdded => 'Hinzugefügt am';
+
+  @override
+  String get smartShuffleModified => 'Datei geändert am';
+
+  @override
+  String get smartShuffleTimeSinceModified => 'Zeit seit der Änderung';
+
+  @override
+  String get smartShuffleStrength => 'Stärke';
+
+  @override
+  String get smartShuffleDuration => 'Bonusdauer';
+
+  @override
+  String smartShuffleDays(num days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days Tage',
+      one: '1 Tag',
+      zero: 'Sofort',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String smartShuffleWeeks(num weeks) {
+    String _temp0 = intl.Intl.pluralLogic(
+      weeks,
+      locale: localeName,
+      other: '$weeks Wochen',
+      one: '1 Woche',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String smartShuffleYears(num years) {
+    String _temp0 = intl.Intl.pluralLogic(
+      years,
+      locale: localeName,
+      other: '$years Jahre',
+      one: '1 Jahr',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get smartShuffleExplanation =>
+      'Je neuer das gewählte Datum, desto höher das Gewicht. Der Bonus sinkt exponentiell. Nach der gewählten Dauer sind 99 % abgebaut.';
+
+  @override
+  String get smartShuffleWeightHint =>
+      'Die Gewichte beziehen sich auf das Grundgewicht (1×). Ein Gewicht von 2× bedeutet nicht, dass ein Foto doppelt so oft erscheint. Der Wiederholungsschutz gilt weiterhin.';
+
+  @override
+  String get smartShuffleTimeSinceAdded => 'Zeit seit dem Hinzufügen';
+
+  @override
+  String get smartShuffleWeight => 'Gewicht';
+
+  @override
+  String get resetDefaults => 'Auf Standardwerte zurücksetzen';
+
+  @override
+  String get apply => 'Übernehmen';
+
+  @override
   String get unitMinutes => 'Min';
 
   @override

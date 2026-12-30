@@ -12,10 +12,12 @@ import '../../domain/interfaces/photo_repository.dart';
 import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/sync_provider.dart';
 import '../../domain/models/slide_background.dart';
+import '../../domain/models/smart_shuffle.dart';
 import '../../infrastructure/repositories/hybrid_photo_repository.dart';
 import '../../infrastructure/services/photo_service.dart';
 import '../../infrastructure/services/local_storage_provider.dart';
 import '../../infrastructure/services/native_updater_service.dart';
+import '../widgets/smart_shuffle_settings.dart';
 import '../widgets/update_settings_section.dart';
 import '../widgets/device_album_picker.dart';
 import '../../infrastructure/services/webdav_source_config.dart';
@@ -52,6 +54,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   late int _slideDurationSeconds;
   late double _transitionDurationSeconds;
   late SlideBackground _slideBackground;
+  late SmartShuffle _smartShuffle;
   late String _syncType;
   late TextEditingController _nextcloudUrlController;
   late WebDavAuthMode _webdavAuthMode;
@@ -142,6 +145,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     _slideDurationSeconds = config.slideDurationSeconds;
     _transitionDurationSeconds = (config.transitionDurationMs / 1000.0).clamp(0.5, 5.0);
     _slideBackground = config.slideBackground;
+    _smartShuffle = config.smartShuffle;
     // Default sync type: app_folder on Android, local_folder on Desktop
     final defaultSyncType = _supportsDevicePhotos ? 'app_folder' : 'local_folder';
     _syncType = config.activeSourceType.isEmpty ? defaultSyncType : config.activeSourceType;
@@ -327,6 +331,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     config.slideDurationSeconds = _slideDurationSeconds;
     config.transitionDurationMs = (_transitionDurationSeconds * 1000).round();
     config.slideBackground = _slideBackground;
+    config.smartShuffle = _smartShuffle;
     // app_folder and local_folder both use empty activeSourceType (no sync)
     final isLocalMode = syncType == 'local_folder' || syncType == 'app_folder';
     final activeSourceType = isLocalMode ? '' : syncType;
@@ -489,6 +494,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   ? SlideBackground.softPhoto
                   : SlideBackground.black;
             }),
+          ),
+          const SizedBox(height: 16),
+
+          SmartShuffleSettings(
+            value: _smartShuffle,
+            onChanged: (value) => setState(() => _smartShuffle = value),
           ),
           const SizedBox(height: 16),
 

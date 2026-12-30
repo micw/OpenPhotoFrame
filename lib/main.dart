@@ -154,7 +154,9 @@ class OpenPhotoFrameApp extends StatelessWidget {
           create: (_) => ExifMetadataProvider(),
         ),
         Provider<PlaylistStrategy>(
-          create: (_) => WeightedFreshnessStrategy(),
+          create: (_) => WeightedFreshnessStrategy(
+            settings: () => configProvider.smartShuffle,
+          ),
         ),
         Provider<DisplayController>(
           create: (_) => NativeDisplayController(),

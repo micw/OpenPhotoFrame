@@ -5,6 +5,7 @@ import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../domain/interfaces/config_provider.dart';
 import '../../domain/models/slide_background.dart';
+import '../../domain/models/smart_shuffle.dart';
 import '../../domain/models/update_channel.dart';
 
 enum ConfigLoadState {
@@ -307,6 +308,14 @@ class JsonConfigService extends ConfigProvider {
   @override
   set slideBackground(SlideBackground value) {
     _config['blur_borders'] = value == SlideBackground.softPhoto;
+  }
+
+  @override
+  SmartShuffle get smartShuffle => SmartShuffle.fromJson(_config['smart_shuffle']);
+
+  @override
+  set smartShuffle(SmartShuffle value) {
+    _config['smart_shuffle'] = value.toJson();
   }
 
   // Sync settings

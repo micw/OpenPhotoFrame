@@ -91,7 +91,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text(about),
+        find.text(about).hitTestable(),
         350,
         scrollable: find.byType(Scrollable).first,
       );
