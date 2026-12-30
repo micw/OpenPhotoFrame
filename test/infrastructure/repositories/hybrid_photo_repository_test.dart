@@ -12,6 +12,7 @@ import 'package:open_photo_frame/domain/models/update_channel.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
 import 'package:open_photo_frame/infrastructure/database/photo_dao.dart';
 import 'package:open_photo_frame/infrastructure/repositories/hybrid_photo_repository.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -336,6 +337,38 @@ void main() {
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }
+    });
+
+    testWidgets('device scans check image access without prompting', (tester) async {
+      config.activeSourceType = 'device_photos';
+      var status = PermissionStatus.denied;
+      final methods = <String>[];
+      final albums = <int>[];
+      tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(
+          const MethodChannel('flutter.baseflow.com/permissions/methods'),
+          (call) async {
+            methods.add('${call.method}:${call.arguments}');
+            return status.index;
+          },
+        )
+        ..setMockMethodCallHandler(
+          const MethodChannel('com.fluttercandies/photo_manager'),
+          (call) async {
+            if (call.method == 'systemVersion') return '36';
+            if (call.method != 'getAssetPathList') throw UnsupportedError(call.method);
+            albums.add(call.arguments['type'] as int);
+            return {'data': []};
+          },
+        );
+      await repository.initialize();
+      expect(albums, isEmpty);
+      status = PermissionStatus.limited;
+      await repository.refresh();
+      status = PermissionStatus.granted;
+      await repository.refresh();
+      expect(albums, List.filled(2, RequestType.image.value));
+      expect(methods, List.filled(3, 'checkPermissionStatus:${Permission.photos.value}'));
     });
 
     test('initialize scans nested filesystem photos recursively', () async {

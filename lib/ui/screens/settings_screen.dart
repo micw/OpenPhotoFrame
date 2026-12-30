@@ -24,17 +24,12 @@ import '../../infrastructure/services/autostart_service.dart';
 import '../../infrastructure/services/native_screen_control_service.dart';
 import '../../infrastructure/services/keep_alive_service.dart';
 import 'package:permission_handler/permission_handler.dart';
-
-const PermissionRequestOption _devicePhotoPermissionRequest =
-    PermissionRequestOption(
-      androidPermission: AndroidPermission(
-        type: RequestType.image,
-        mediaLocation: false,
-      ),
-    );
+import '../../infrastructure/services/device_photo_access.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.supportsDevicePhotos});
+
+  final bool? supportsDevicePhotos;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -114,7 +109,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   // Device photos album selection (Android only)
   List<AssetPathEntity> _availableAlbums = [];
   String? _selectedAlbumId;
+  bool get _supportsDevicePhotos => widget.supportsDevicePhotos ?? Platform.isAndroid;
   bool _isLoadingAlbums = false;
+  bool _checkingAlbumAccess = false;
+  bool _photoPermissionDenied = false;
+  Object? _albumError;
+  int _albumLoad = 0;
   
   // Track original values to detect changes
   late String _originalSyncType;
@@ -139,7 +139,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     _transitionDurationSeconds = (config.transitionDurationMs / 1000.0).clamp(0.5, 5.0);
     _slideBackground = config.slideBackground;
     // Default sync type: app_folder on Android, local_folder on Desktop
-    final defaultSyncType = Platform.isAndroid ? 'app_folder' : 'local_folder';
+    final defaultSyncType = _supportsDevicePhotos ? 'app_folder' : 'local_folder';
     _syncType = config.activeSourceType.isEmpty ? defaultSyncType : config.activeSourceType;
     _localFolderPath = config.customPhotoPath ?? '';
     _syncIntervalMinutes = config.syncIntervalMinutes;
@@ -230,12 +230,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final devicePhotosConfig = config.getSourceConfig('device_photos');
     _selectedAlbumId = devicePhotosConfig['albumId'] as String?;
     
-    // If device_photos is active, auto-load albums (permission already granted)
-    if (_syncType == 'device_photos') {
-      // Use post-frame callback to avoid calling setState during build
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _loadDeviceAlbums();
-      });
+    if (_supportsDevicePhotos && _syncType == 'device_photos') {
+      _loadDeviceAlbums();
     }
 
     if (_syncType == 'nextcloud_link' &&
@@ -302,6 +298,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     // Re-check Device Admin status when app resumes (e.g., after granting permission)
     if (state == AppLifecycleState.resumed) {
       _checkDeviceAdmin();
+      // Returning from Android settings may change full or partial access.
+      // The permission dialog can also cause a resume; never prompt here.
+      if (_supportsDevicePhotos && _syncType == 'device_photos' && !_checkingAlbumAccess) {
+        _loadDeviceAlbums();
+      }
     }
   }
   
@@ -797,7 +798,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // On Android: "App Folder", on Desktop: "Local Folder"
-        if (Platform.isAndroid) ...[
+        if (_supportsDevicePhotos) ...[
           RadioListTile<String>(
             title: Text(AppLocalizations.of(context)!.appFolder),
             subtitle: Text(AppLocalizations.of(context)!.appFolderSubtitle),
@@ -816,10 +817,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             groupValue: _syncType,
             onChanged: (value) {
               setState(() => _syncType = value!);
-              // Auto-load albums when switching to device_photos
-              if (_availableAlbums.isEmpty) {
-                _loadDeviceAlbums();
-              }
+              _loadDeviceAlbums(request: true);
             },
           ),
           if (_syncType == 'device_photos')
@@ -906,11 +904,30 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 Text(AppLocalizations.of(context)!.loadingAlbums),
               ],
             )
-          else
+          else if (_photoPermissionDenied || _albumError != null) ...[
+            Text(_photoPermissionDenied
+                ? AppLocalizations.of(context)!.photoPermissionDenied
+                : AppLocalizations.of(context)!.errorLoadingAlbums('$_albumError')),
+            Wrap(
+              children: [
+                TextButton.icon(
+                  onPressed: () => _loadDeviceAlbums(request: true),
+                  icon: const Icon(Icons.refresh),
+                  label: Text(AppLocalizations.of(context)!.refreshAlbums),
+                ),
+                if (_photoPermissionDenied)
+                  TextButton.icon(
+                    onPressed: _openPhotoSettings,
+                    icon: const Icon(Icons.settings),
+                    label: Text(AppLocalizations.of(context)!.settings),
+                  ),
+              ],
+            ),
+          ] else
             DeviceAlbumPicker(
               albums: _availableAlbums,
               selectedId: _selectedAlbumId,
-              reload: _loadDeviceAlbums,
+              reload: () => _loadDeviceAlbums(request: true),
               onChanged: (id) {
                 setState(() => _selectedAlbumId = id);
                 _onAlbumSelected(id);
@@ -921,48 +938,53 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     );
   }
   
-  Future<void> _loadDeviceAlbums() async {
-    setState(() => _isLoadingAlbums = true);
-    
+  bool _currentAlbumLoad(int load) =>
+      mounted && _syncType == 'device_photos' && load == _albumLoad;
+
+  Future<void> _loadDeviceAlbums({bool request = false}) async {
+    final load = ++_albumLoad;
+    setState(() {
+      _isLoadingAlbums = true;
+      _checkingAlbumAccess = true;
+      _albumError = null;
+      _photoPermissionDenied = false;
+      _availableAlbums = [];
+    });
     try {
-      final permission = await PhotoManager.requestPermissionExtend(
-        requestOption: _devicePhotoPermissionRequest,
+      final allowed = await hasDevicePhotoAccess(
+        canRequest: request ? () => _currentAlbumLoad(load) : null,
       );
-      if (!permission.hasAccess) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(AppLocalizations.of(context)!.photoPermissionDenied)),
-          );
-        }
+      if (!_currentAlbumLoad(load)) return;
+      _checkingAlbumAccess = false;
+      if (!allowed) {
+        _photoPermissionDenied = true;
         return;
       }
-      
       final albums = await PhotoManager.getAssetPathList(type: RequestType.image);
-      
-      // Load current selection from config
-      final photoRepo = context.read<PhotoRepository>();
-      String? currentAlbumId;
-      if (photoRepo is HybridPhotoRepository) {
-        final config = context.read<ConfigProvider>();
-        final sourceConfig = config.getSourceConfig('device_photos');
-        currentAlbumId = sourceConfig['albumId'] as String?;
-      }
-      
-      if (mounted) {
+      if (_currentAlbumLoad(load)) _availableAlbums = albums;
+    } catch (e) {
+      if (_currentAlbumLoad(load)) _albumError = e;
+    } finally {
+      if (_currentAlbumLoad(load)) {
         setState(() {
-          _availableAlbums = albums;
-          _selectedAlbumId = currentAlbumId;
+          _checkingAlbumAccess = false;
           _isLoadingAlbums = false;
         });
       }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoadingAlbums = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)!.errorLoadingAlbums(e.toString()))),
-        );
-      }
     }
+  }
+
+  Future<void> _openPhotoSettings() async {
+    final load = _albumLoad;
+    try {
+      if (await openAppSettings()) return;
+    } catch (_) {
+      // Keep the retry and settings actions available if Android can't open it.
+    }
+    if (!mounted || !_currentAlbumLoad(load)) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(AppLocalizations.of(context)!.photoPermissionDenied)),
+    );
   }
   
   void _onAlbumSelected(String? albumId) {

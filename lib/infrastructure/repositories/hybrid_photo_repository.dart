@@ -10,14 +10,7 @@ import '../../domain/interfaces/metadata_provider.dart';
 import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/config_provider.dart';
 import '../../domain/models/photo_entry.dart';
-
-const PermissionRequestOption _devicePhotoPermissionRequest =
-    PermissionRequestOption(
-      androidPermission: AndroidPermission(
-        type: RequestType.image,
-        mediaLocation: false,
-      ),
-    );
+import '../services/device_photo_access.dart';
 
 /// A PhotoRepository that can switch between FileSystem and MediaStore sources.
 /// 
@@ -304,10 +297,7 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
   @protected
   Future<List<AssetPathEntity>?> loadMediaStoreAlbums() async {
     // Only the settings picker should prompt, never a background/resume scan.
-    final permission = await PhotoManager.getPermissionState(
-      requestOption: _devicePhotoPermissionRequest,
-    );
-    if (!permission.hasAccess) {
+    if (!await hasDevicePhotoAccess()) {
       // Permission denial is not a successful initial scan of an empty album.
       _log.warning("Photo permission not granted");
       return null;
@@ -389,10 +379,7 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
   
   /// Get available albums (for UI picker)
   Future<List<AssetPathEntity>> getAvailableAlbums() async {
-    final permission = await PhotoManager.requestPermissionExtend(
-      requestOption: _devicePhotoPermissionRequest,
-    );
-    if (!permission.hasAccess) return [];
+    if (!await hasDevicePhotoAccess()) return [];
     
     return PhotoManager.getAssetPathList(type: RequestType.image);
   }
