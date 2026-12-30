@@ -11,6 +11,7 @@
   "startupErrorAdvice": "Prüfe, ob auf deinem Gerät genügend Speicherplatz frei ist, und starte die App neu.",
 
   "settings": "Einstellungen",
+  "settingsSaveFailed": "Einstellungen konnten nicht gespeichert werden. Bitte versuche es erneut.",
   
   "sectionSlideshow": "Diashow",
   "slideDuration": "Anzeigedauer",

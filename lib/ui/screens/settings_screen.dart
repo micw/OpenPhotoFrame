@@ -305,8 +305,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     }
   }
   
-  Future<void> _saveSettings() async {
+  Future<bool> _saveSettings() async {
     final config = context.read<ConfigProvider>();
+    // The app messenger outlives Settings after a completed iOS back swipe.
+    final messenger = ScaffoldMessenger.of(context);
+    final saveFailed = AppLocalizations.of(context)!.settingsSaveFailed;
     
     // Detect if sync configuration changed
     final newNextcloudUrl = _nextcloudUrlController.text.trim();
@@ -378,10 +381,18 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     // Sync keep alive setting to SharedPreferences for WakeReceiver
     await KeepAliveService.setEnabled(_keepAliveEnabled);
     
-    await config.save();
-    
+    try {
+      await config.save();
+    } catch (_) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(saveFailed)));
+      }
+      return false;
+    }
+
     // A configured source can fetch immediately during the day.
     photoService?.sourceConfigured();
+    return true;
   }
 
   bool _savingOnExit = false;
@@ -393,7 +404,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
     _savingOnExit = true;
     try {
-      await _saveSettings();
+      if (!await _saveSettings()) return;
       if (!didPop && mounted && route?.isCurrent == true) {
         Navigator.of(context).pop();
       }
@@ -1958,7 +1969,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   
   Future<void> _triggerSync() async {
     // First save the current settings
-    await _saveSettings();
+    if (!await _saveSettings() || !mounted) return;
     
     try {
       final photoService = context.read<PhotoService>();
@@ -1970,7 +1981,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       // PhotoService already exposes the sync result for the UI.
     } finally {
       // Refresh the per-folder "synced / total" counts after the sync.
-      await _refreshLocalFolderImageCounts();
+      if (mounted) await _refreshLocalFolderImageCounts();
     }
   }
   

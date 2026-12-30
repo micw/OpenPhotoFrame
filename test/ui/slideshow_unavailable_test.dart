@@ -24,6 +24,10 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 class _Config extends JsonConfigService {
+  // In-memory fixture: closing Settings does not need a real config file.
+  @override
+  Future<void> save() async {}
+
   void changed() => notifyListeners();
 }
 

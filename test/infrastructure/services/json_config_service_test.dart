@@ -120,6 +120,83 @@ void main() {
     expect(await backupFile().readAsString(), await configFile().readAsString());
   });
 
+  test('overlapping saves publish matching snapshots in call order', () async {
+    final service = createService();
+    await service.load();
+    final published = <int>[];
+    service.addListener(() {
+      final primary = configFile().readAsStringSync();
+      expect(backupFile().readAsStringSync(), primary);
+      published.add(jsonDecode(primary)['sync_interval_minutes'] as int);
+    });
+
+    final saves = <Future<void>>[];
+    for (final interval in [10, 20, 30]) {
+      service.syncIntervalMinutes = interval;
+      saves.add(service.save());
+    }
+    service.syncIntervalMinutes = 40; // Not part of any queued snapshot.
+    await Future.wait(saves);
+
+    expect(published, [10, 20, 30]);
+    expect(service.syncIntervalMinutes, 40);
+    final reloaded = createService();
+    await reloaded.load();
+    expect(reloaded.syncIntervalMinutes, 30);
+  });
+
+  for (final backup in [false, true]) {
+    final target = backup ? 'backup' : 'primary';
+    test('failed $target write preserves backup and allows retry', () async {
+      final service = createService();
+      await service.load();
+      await service.save();
+      final original = await backupFile().readAsString();
+      var notifications = 0;
+      service.addListener(() => notifications++);
+
+      // A directory cannot be opened as the staging file, even as root.
+      final file = backup ? backupFile() : configFile();
+      final blocker = await Directory('${file.path}.tmp').create();
+      service.syncIntervalMinutes = 42;
+      await expectLater(service.save(), throwsA(isA<FileSystemException>()));
+      expect(notifications, 0);
+      expect(await backupFile().readAsString(), original);
+      expect(jsonDecode(original)['sync_interval_minutes'], 15);
+      final primary = jsonDecode(await configFile().readAsString());
+      expect(primary['sync_interval_minutes'], backup ? 42 : 15);
+
+      await blocker.delete();
+      await service.save();
+      expect(notifications, 1);
+      final saved = await configFile().readAsString();
+      expect(await backupFile().readAsString(), saved);
+      expect(jsonDecode(saved)['sync_interval_minutes'], 42);
+    });
+  }
+
+  test('reload waits for saves and rejects saves while loading', () async {
+    final service = createService();
+    await expectLater(service.save(), throwsStateError);
+    await service.load();
+    service.syncIntervalMinutes = 31;
+    final saved = service.save();
+    final reload = service.load();
+    await expectLater(service.save(), throwsStateError);
+    await Future.wait([saved, reload]);
+    expect(service.syncIntervalMinutes, 31);
+  });
+
+  test('dispose drains accepted saves without notifying listeners', () async {
+    final service = createService();
+    await service.load();
+    final saved = service.save();
+    service.dispose();
+    await saved;
+    expect(await backupFile().readAsString(), await configFile().readAsString());
+    await expectLater(service.save(), throwsStateError);
+  });
+
   test('save updates primary and backup config atomically from memory', () async {
     final service = createService();
 

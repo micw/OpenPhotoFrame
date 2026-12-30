@@ -7,14 +7,17 @@ import 'package:open_photo_frame/domain/models/update_channel.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 import 'package:open_photo_frame/infrastructure/services/update_service.dart';
 import 'package:open_photo_frame/l10n/app_localizations.dart';
+import 'package:open_photo_frame/ui/dialogs/update_dialog.dart';
 import 'package:open_photo_frame/ui/widgets/update_settings_section.dart';
 import 'package:provider/provider.dart';
 
 class _Config extends JsonConfigService {
   final saves = <(UpdateChannel, bool, bool)>[];
+  bool failSave = false;
 
   @override
   Future<void> save() async {
+    if (failSave) throw StateError('write failed');
     saves.add((autoUpdateChannel, autoUpdateEnabled, autoUpdateSilent));
     notifyListeners();
   }
@@ -62,7 +65,7 @@ void main() {
     WidgetTester tester, {
     bool owner = false,
     String language = 'en',
-    Future<void> Function()? saveSettings,
+    Future<bool> Function()? saveSettings,
   }) async {
     final draft = UpdateSettingsDraft(config);
     await tester.pumpWidget(
@@ -85,7 +88,7 @@ void main() {
                   saveSettings: () async {
                     draft.applyTo(config);
                     await config.save();
-                    if (saveSettings != null) await saveSettings();
+                    return saveSettings == null || await saveSettings();
                   },
                   installedVersion: '1.13.0-dev-0042',
                   isDeviceOwner: owner,
@@ -98,6 +101,37 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a failed save stops a manual update check', (tester) async {
+    config.autoUpdateEnabled = true;
+    await showSettings(tester, saveSettings: () async => false);
+    await tester.ensureVisible(find.text('Check now'));
+    await tester.tap(find.text('Check now'));
+    await tester.pumpAndSettle();
+    expect(config.saves, hasLength(1));
+    expect(updates.manualChecks, 0);
+  });
+
+  testWidgets('a failed skip shows a localized save error', (tester) async {
+    config.failSave = true;
+    await showSettings(tester, language: 'de');
+    showUpdateDialog(
+      tester.element(find.byType(UpdateSettingsSection)),
+      const UpdateInfo(
+        version: '2.0.0',
+        tag: 'v2.0.0',
+        assetName: 'test.apk',
+        downloadUrl: '',
+        channel: UpdateChannel.stable,
+      ),
+      updates,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Überspringen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.textContaining('nicht gespeichert'), findsOneWidget);
+  });
 
   testWidgets(
     'manual checks are opt-in and silent install requires Device Owner',
@@ -138,7 +172,10 @@ void main() {
         await showSettings(
           tester,
           owner: true,
-          saveSettings: () => saved.future,
+          saveSettings: () async {
+            await saved.future;
+            return true;
+          },
         );
         expect(find.textContaining('11:25'), findsOneWidget);
         expect(find.text("You're up to date."), findsOneWidget);

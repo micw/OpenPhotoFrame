@@ -152,6 +152,12 @@ abstract class AppLocalizations {
   /// **'Settings'**
   String get settings;
 
+  /// No description provided for @settingsSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save settings. Please try again.'**
+  String get settingsSaveFailed;
+
   /// No description provided for @sectionSlideshow.
   ///
   /// In en, this message translates to:

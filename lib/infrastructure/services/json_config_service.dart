@@ -60,13 +60,20 @@ class JsonConfigService extends ConfigProvider {
   final Future<Directory> Function() _documentsDirectoryProvider;
   Map<String, dynamic> _config = {};
   File? _configFile;
+  Future<void> _saveTail = Future<void>.value();
+  bool _loading = false;
+  bool _disposed = false;
   ConfigLoadResult _lastLoadResult = const ConfigLoadResult.clean();
 
   ConfigLoadResult get lastLoadResult => _lastLoadResult;
 
   @override
   Future<void> load() async {
+    if (_disposed || _loading) throw StateError('Cannot load config now');
+    _loading = true;
     try {
+      // A reload (including any repair) must not race accepted saves.
+      await _saveTail;
       // 1. Load asset config as base (contains all defaults)
       final defaultJsonString = await _defaultConfigLoader();
       _config = _decodeConfigJson(defaultJsonString, source: 'assets/config.json');
@@ -100,8 +107,11 @@ class JsonConfigService extends ConfigProvider {
 
       _log.info("Config loaded successfully. Active source: $activeSourceType");
     } catch (e) {
+      _configFile = null;
       _log.severe("Failed to load config", e);
       rethrow;
+    } finally {
+      _loading = false;
     }
   }
 
@@ -182,17 +192,19 @@ class JsonConfigService extends ConfigProvider {
     required File backupFile,
   }) async {
     try {
-      await _persistCurrentConfig(primaryFile: primaryFile, backupFile: backupFile);
+      await _persistSnapshot(primaryFile, backupFile, _snapshot());
     } catch (e) {
       _log.warning('Failed to repair config files after recovery', e);
     }
   }
 
-  Future<void> _persistCurrentConfig({
-    required File primaryFile,
-    required File backupFile,
-  }) async {
-    final jsonString = const JsonEncoder.withIndent('  ').convert(_config);
+  String _snapshot() => const JsonEncoder.withIndent('  ').convert(_config);
+
+  Future<void> _persistSnapshot(
+    File primaryFile,
+    File backupFile,
+    String jsonString,
+  ) async {
     await _writeConfigAtomically(primaryFile, jsonString);
     await _writeConfigAtomically(backupFile, jsonString);
   }
@@ -207,22 +219,34 @@ class JsonConfigService extends ConfigProvider {
     await tempFile.rename(file.path);
   }
 
+  /// Saves the call-time snapshot. If updating the backup fails, the primary
+  /// may already be current; the caller can retry without reverting edits.
   @override
   Future<void> save() async {
-    if (_configFile == null) {
-      _log.warning("Cannot save config: config file not initialized");
-      return;
+    final file = _configFile;
+    if (_disposed || _loading || file == null) {
+      throw StateError('Saving requires a loaded, active config service');
     }
     try {
-      await _persistCurrentConfig(
-        primaryFile: _configFile!,
-        backupFile: _backupFileFor(_configFile!),
+      final snapshot = _snapshot();
+      final write = _saveTail.then(
+        (_) => _persistSnapshot(file, _backupFileFor(file), snapshot),
       );
+      // Only the queue absorbs failures. Each caller awaits its own write.
+      _saveTail = write.catchError((Object _) {});
+      await write;
       _log.info("Config saved successfully");
-      notifyListeners(); // Notify UI to rebuild with new config values
+      if (!_disposed) notifyListeners();
     } catch (e) {
       _log.severe("Failed to save config", e);
+      rethrow;
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   // Invalidate a running sync immediately, not only after asynchronous save().
