@@ -324,7 +324,8 @@ void main() {
         await file.parent.create();
         await file.writeAsBytes([1, 2, 3]);
         await File('${tempDir.path}/pending.jpg.part').writeAsString('partial');
-        final first = now;
+        final first = DateTime.utc(2015, 1, 2);
+        await file.setLastModified(first);
         await repository.initialize();
         expect(catalog.firstSeenAt(source, key), first);
         expect(catalog.find(source, key)!.sizeBytes, 3);
@@ -352,6 +353,15 @@ void main() {
         expect(catalog.firstSeenAt(source, key), first);
       },
     );
+
+    test('an empty initial scan makes an older file added later new', () async {
+      await repository.initialize();
+      final file = await File('${tempDir.path}/later.jpg').writeAsString('late');
+      await file.setLastModified(DateTime.utc(2010));
+      await repository.refresh();
+      expect(catalog.firstSeenAt(source, 'later.jpg'), now);
+      expect(repository.photos.single.date.toUtc(), DateTime.utc(2010));
+    });
 
     test('source change clears old entries before an empty scan finishes', () async {
       await File('${tempDir.path}/a.jpg').writeAsString('old');
@@ -460,7 +470,7 @@ void main() {
         await repository.initialize();
         expect(repository.photos.single.sizeBytes, 5);
         expect(catalog.find(source, '42')!.sizeBytes, 5);
-        expect(catalog.firstSeenAt(source, '42'), now);
+        expect(catalog.firstSeenAt(source, '42')!.millisecondsSinceEpoch, 123000);
         expect(catalog.find(source, 'cache.jpg'), isNull);
       },
     );

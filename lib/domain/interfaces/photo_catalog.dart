@@ -29,8 +29,22 @@ abstract interface class PhotoCatalog {
   CatalogPhoto? find(String source, String key);
   DateTime? firstSeenAt(String source, String key);
 
-  /// Record a complete local observation without changing the remote version.
+  Map<String, DateTime> firstSeenForSource(String source);
+
+  /// Record individual discoveries without initializing a collection.
   void observe(Iterable<CatalogPhoto> photos);
+
+  /// Record a complete local snapshot. Initial files use their modification
+  /// dates. An empty WebDAV cache waits for the first complete remote listing.
+  void observeCollection(
+    String source,
+    Iterable<CatalogPhoto> photos, {
+    required bool webDav,
+  });
+
+  /// Pass each complete listing before publishing any downloads. The first
+  /// defines the archive; later listings only retire missing pending keys.
+  void beginWebDavImport(String source, Iterable<String> keys);
 
   /// Record a successfully synchronized file, including its remote version.
   void synced(CatalogPhoto photo);

@@ -113,6 +113,9 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
 
     try {
       final Map<String, PhotoEntry> next;
+      final webDav = _config.activeSourceType == 'nextcloud_link' &&
+          (_config.customPhotoPath?.isEmpty ?? true);
+      final bool accessible;
       if (_useMediaStore) {
         if (_mediaStoreListener == null) {
           void onChange(dynamic call) {
@@ -121,22 +124,32 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
           PhotoManager.addChangeCallback(onChange);
           _mediaStoreListener = onChange;
         }
-        next = await _scanMediaStore(scanId);
+        final assets = await _scanMediaStore(scanId);
+        accessible = assets != null;
+        next = assets ?? {};
       } else {
         final directory = await _storageProvider.getPhotoDirectory();
         if (!current()) return;
         if (_dirWatcher == null) _setupFileWatcher(directory, active);
-        next = await _scanFileSystem(directory, scanId);
+        final files = await _scanFileSystem(directory, scanId);
+        // A suspended WebDAV source may be only partly migrated. Wait for
+        // the next successful startup before marking its initial collection.
+        accessible = files != null && !(webDav && _storageProvider.isReadOnly);
+        next = files ?? {};
       }
       if (!current()) return;
       try {
-        if (next.isNotEmpty) {
-          _catalog.observe(next.entries.map((entry) => CatalogPhoto(
-            source: source,
-            key: entry.key,
-            sizeBytes: entry.value.sizeBytes,
-            modifiedAt: entry.value.date,
-          )));
+        if (accessible) {
+          _catalog.observeCollection(
+            source,
+            next.entries.map((entry) => CatalogPhoto(
+              source: source,
+              key: entry.key,
+              sizeBytes: entry.value.sizeBytes,
+              modifiedAt: entry.value.date,
+            )),
+            webDav: webDav,
+          );
         }
       } catch (e) {
         _log.warning('Could not record photo observations', e);
@@ -198,11 +211,11 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
 
   bool _isPartFile(String path) => path.endsWith('.part');
 
-  Future<Map<String, PhotoEntry>> _scanFileSystem(
+  Future<Map<String, PhotoEntry>?> _scanFileSystem(
     Directory directory,
     int scanId,
   ) async {
-    if (!await directory.exists() || scanId != _scanId) return {};
+    if (!await directory.exists() || scanId != _scanId) return null;
     final files = directory
         .listSync(recursive: true, followLinks: false)
         .whereType<File>()
@@ -230,14 +243,15 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
   // ============================================================
 
   @protected
-  Future<List<AssetEntity>> loadMediaStoreAssets() async {
+  Future<List<AssetEntity>?> loadMediaStoreAssets() async {
     // Request permission
     final permission = await PhotoManager.requestPermissionExtend(
       requestOption: _devicePhotoPermissionRequest,
     );
     if (!permission.hasAccess) {
+      // Permission denial is not a successful initial scan of an empty album.
       _log.warning("Photo permission not granted");
-      return [];
+      return null;
     }
 
     // Load selected album from config (persistence across restarts)
@@ -297,8 +311,9 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
     return assets;
   }
 
-  Future<Map<String, PhotoEntry>> _scanMediaStore(int scanId) async {
+  Future<Map<String, PhotoEntry>?> _scanMediaStore(int scanId) async {
     final assets = await loadMediaStoreAssets();
+    if (assets == null) return null;
     // Convert AssetEntity to PhotoEntry
     final newPhotos = <String, PhotoEntry>{};
     for (final asset in assets) {

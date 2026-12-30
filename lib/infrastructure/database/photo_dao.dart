@@ -10,31 +10,31 @@ class PhotoDao implements PhotoCatalog {
       if (version > _schemaVersion) {
         throw UnsupportedError('Unsupported photo catalog version: $version');
       }
-      if (version == 1) {
+      if (version < _schemaVersion) {
         _transaction(() {
-          _db.execute('ALTER TABLE photos ADD COLUMN synced_size INTEGER');
-          _db.execute(
-            'ALTER TABLE photos ADD COLUMN synced_modified_ms INTEGER',
-          );
-          _db.userVersion = _schemaVersion;
-        });
-      } else if (version == 0) {
-        _transaction(() {
-          _db.execute('''
-            CREATE TABLE photos (
-              source TEXT NOT NULL,
-              source_key TEXT NOT NULL,
-              size_bytes INTEGER NOT NULL,
-              modified_ms INTEGER NOT NULL,
-              first_seen_ms INTEGER NOT NULL,
-              remote_modified_ms INTEGER,
-              remote_size INTEGER,
-              etag TEXT,
-              synced_size INTEGER,
-              synced_modified_ms INTEGER,
-              PRIMARY KEY (source, source_key)
-            ) WITHOUT ROWID
-          ''');
+          if (version == 1) {
+            _db.execute('ALTER TABLE photos ADD COLUMN synced_size INTEGER');
+            _db.execute(
+              'ALTER TABLE photos ADD COLUMN synced_modified_ms INTEGER',
+            );
+          } else if (version == 0) {
+            _db.execute('''
+              CREATE TABLE photos (
+                source TEXT NOT NULL,
+                source_key TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                modified_ms INTEGER NOT NULL,
+                first_seen_ms INTEGER NOT NULL,
+                remote_modified_ms INTEGER,
+                remote_size INTEGER,
+                etag TEXT,
+                synced_size INTEGER,
+                synced_modified_ms INTEGER,
+                PRIMARY KEY (source, source_key)
+              ) WITHOUT ROWID
+            ''');
+          }
+          _initializeCollections();
           _db.userVersion = _schemaVersion;
         });
       }
@@ -44,7 +44,46 @@ class PhotoDao implements PhotoCatalog {
     }
   }
 
-  static const _schemaVersion = 2;
+  static const _schemaVersion = 3;
+
+  void _initializeCollections() {
+    _db.execute('''
+      CREATE TABLE initialized_sources (source TEXT PRIMARY KEY) WITHOUT ROWID;
+      INSERT INTO initialized_sources SELECT DISTINCT source FROM photos;
+      CREATE TABLE pending_webdav_import (
+        source TEXT NOT NULL, source_key TEXT NOT NULL,
+        PRIMARY KEY (source, source_key)
+      ) WITHOUT ROWID;
+    ''');
+
+    // Whichever inserts first (sync or the file watcher) consumes the key in
+    // the same statement. Rescans and replacements never fire this trigger.
+    _db.execute('''
+      CREATE TRIGGER initial_download AFTER INSERT ON photos
+      WHEN EXISTS (SELECT 1 FROM pending_webdav_import
+                   WHERE source = NEW.source AND source_key = NEW.source_key)
+      BEGIN
+        UPDATE photos SET first_seen_ms = NEW.modified_ms
+        WHERE source = NEW.source AND source_key = NEW.source_key;
+        DELETE FROM pending_webdav_import
+        WHERE source = NEW.source AND source_key = NEW.source_key;
+      END
+    ''');
+
+    // Legacy catalogs have no initialization marker. A shared earliest time
+    // suggests one initial scan, but could also be a later batch after an
+    // empty scan or deletions. Never guess for singletons or later groups.
+    _db.execute('''
+      UPDATE photos SET first_seen_ms = modified_ms
+      WHERE (source, first_seen_ms) IN (
+        SELECT source, MIN(first_seen_ms) FROM photos GROUP BY source
+        INTERSECT
+        SELECT source, first_seen_ms FROM photos
+        GROUP BY source, first_seen_ms HAVING COUNT(*) >= 2
+      )
+    ''');
+  }
+
   final Database _db;
   final DateTime Function() _now;
 
@@ -94,6 +133,77 @@ class PhotoDao implements PhotoCatalog {
     return rows.isEmpty ? null : _date(rows.single['first_seen_ms'] as int);
   }
 
+  @override
+  Map<String, DateTime> firstSeenForSource(String source) {
+    final rows = _db.select(
+      'SELECT source_key, first_seen_ms FROM photos WHERE source = ?',
+      [source],
+    );
+    return {
+      for (final row in rows)
+        row['source_key'] as String: _date(row['first_seen_ms'] as int),
+    };
+  }
+
+  bool _initialize(String source) => _db
+      .select(
+        '''INSERT INTO initialized_sources VALUES (?)
+       ON CONFLICT DO NOTHING RETURNING source''',
+        [source],
+      )
+      .isNotEmpty;
+
+  @override
+  void beginWebDavImport(String source, Iterable<String> keys) {
+    _transaction(() {
+      if (!_initialize(source)) {
+        _discardMissingKeys(source, keys);
+        return;
+      }
+      final insert = _db.prepare('''
+        INSERT INTO pending_webdav_import VALUES (?, ?) ON CONFLICT DO NOTHING
+      ''');
+      try {
+        for (final key in keys) {
+          insert.execute([source, key]);
+        }
+      } finally {
+        insert.close();
+      }
+      // Individual observations before initialization already have a date.
+      _db.execute(
+        '''
+        DELETE FROM pending_webdav_import WHERE source = ?1
+        AND source_key IN (SELECT source_key FROM photos WHERE source = ?1)
+      ''',
+        [source],
+      );
+    });
+  }
+
+  // Once a key disappears from a complete listing, a later file at that
+  // path is a new discovery, even if the original was never downloaded.
+  void _discardMissingKeys(String source, Iterable<String> keys) {
+    final pending = _db.select(
+      'SELECT source_key FROM pending_webdav_import WHERE source = ?',
+      [source],
+    );
+    if (pending.isEmpty) return;
+    final missing = pending.map((row) => row['source_key'] as String).toSet()
+      ..removeAll(keys);
+    if (missing.isEmpty) return;
+    final delete = _db.prepare(
+      'DELETE FROM pending_webdav_import WHERE source = ? AND source_key = ?',
+    );
+    try {
+      for (final key in missing) {
+        delete.execute([source, key]);
+      }
+    } finally {
+      delete.close();
+    }
+  }
+
   static const _upsert = '''
     INSERT INTO photos (source, source_key, size_bytes, modified_ms, first_seen_ms,
                         remote_modified_ms, remote_size, etag, synced_size, synced_modified_ms)
@@ -125,16 +235,40 @@ class PhotoDao implements PhotoCatalog {
       ];
 
   @override
-  void observe(Iterable<CatalogPhoto> photos) {
+  void observe(Iterable<CatalogPhoto> photos) => _observe(photos);
+
+  @override
+  void observeCollection(
+    String source,
+    Iterable<CatalogPhoto> photos, {
+    required bool webDav,
+  }) => _observe(photos, source: source, webDav: webDav);
+
+  void _observe(
+    Iterable<CatalogPhoto> photos, {
+    String? source,
+    bool webDav = false,
+  }) {
     final now = _now().millisecondsSinceEpoch;
     _transaction(() {
+      final iterator = photos.iterator;
+      if (!iterator.moveNext()) {
+        if (source != null && !webDav) _initialize(source);
+        return;
+      }
+      final initial = source != null && _initialize(source);
       final statement = _db.prepare('''$_upsert
         WHERE photos.size_bytes != excluded.size_bytes OR photos.modified_ms != excluded.modified_ms
       ''');
       try {
-        for (final photo in photos) {
-          statement.execute(_values(photo, now, remote: false));
-        }
+        do {
+          final photo = iterator.current;
+          if (source != null && photo.source != source) {
+            throw ArgumentError('Photo does not belong to collection');
+          }
+          final seen = initial ? photo.modifiedAt.millisecondsSinceEpoch : now;
+          statement.execute(_values(photo, seen, remote: false));
+        } while (iterator.moveNext());
       } finally {
         statement.close();
       }

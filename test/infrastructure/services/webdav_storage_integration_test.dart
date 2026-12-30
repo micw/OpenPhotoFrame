@@ -29,6 +29,7 @@ void main() {
   late List<WebDavRemoteEntry> listing;
   late Map<String, List<int>> bytes;
   final time = DateTime.utc(2026, 1, 1);
+  final discovered = DateTime.utc(2026, 12, 30);
 
   void select(String token) {
     config.activeSourceType = 'nextcloud_link';
@@ -86,7 +87,7 @@ void main() {
       configProvider: config,
       manualDirectory: manual,
     );
-    dao = PhotoDao(sqlite3.openInMemory());
+    dao = PhotoDao(sqlite3.openInMemory(), now: () => discovered);
     repository = HybridPhotoRepository(
       storageProvider: storage,
       metadataProvider: _Metadata(),
@@ -118,6 +119,83 @@ void main() {
     dao.close();
     await root.delete(recursive: true);
   });
+
+  test(
+    'initial remote collection keeps file dates, later old uploads are new',
+    () async {
+      select('a');
+      await upgrade();
+      await repository.initialize();
+      expect(repository.photos, isEmpty);
+      remote.failedDirectory = '/';
+      await expectLater(
+        player.triggerSync(),
+        throwsA(isA<WebDavSyncException>()),
+      );
+      remote.failedDirectory = null;
+      await player.triggerSync();
+      final key = storage.sourceKey;
+      expect(dao.firstSeenAt(key, 'p.jpg'), time);
+      listing.add(
+        WebDavRemoteEntry(
+          path: '/old.jpg',
+          name: 'old.jpg',
+          isDirectory: false,
+          modifiedAt: DateTime.utc(2010),
+          sizeBytes: 3,
+        ),
+      );
+      bytes['/old.jpg'] = [1, 2, 3];
+      await player.triggerSync();
+      expect(dao.firstSeenAt(key, 'old.jpg'), discovered);
+      expect(dao.firstSeenAt(key, 'p.jpg'), time);
+    },
+  );
+
+  test('an empty successful WebDAV listing completes initialization', () async {
+    select('a');
+    await upgrade();
+    listing.clear();
+    await player.triggerSync();
+    listing.add(version('later'));
+    await player.triggerSync();
+    expect(dao.firstSeenAt(storage.sourceKey, 'p.jpg'), discovered);
+  });
+
+  test(
+    'an offline migrated collection is seeded before the first sync',
+    () async {
+      select('a');
+      final local = await File(
+        '${manual.path}/local.jpg',
+      ).writeAsString('image');
+      await local.setLastModified(time);
+      await upgrade();
+      await repository.initialize();
+      expect(dao.firstSeenAt(storage.sourceKey, 'local.jpg'), time);
+      expect(remote.readDirCalls, isEmpty);
+      config.deleteOrphanedFiles = false;
+      await player.triggerSync();
+      expect(dao.firstSeenAt(storage.sourceKey, 'local.jpg'), time);
+      expect(dao.firstSeenAt(storage.sourceKey, 'p.jpg'), discovered);
+    },
+  );
+
+  test(
+    'a partial offline move cannot consume the initial collection',
+    () async {
+      select('a');
+      final directory = await storage.getPhotoDirectory();
+      final file = await File(
+        '${directory.path}/partial.jpg',
+      ).writeAsString('old');
+      await file.setLastModified(time);
+      storage.suspendSync();
+      await repository.initialize();
+      expect(repository.photos.single.file.path, file.path);
+      expect(dao.firstSeenAt(storage.sourceKey, 'partial.jpg'), isNull);
+    },
+  );
 
   test('later WebDAV selection cannot clean the manual folder', () async {
     final original = await File('${manual.path}/p.jpg').writeAsString('mine');
