@@ -306,32 +306,24 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     }
   }
   
-  Future<bool> _saveSettings() async {
+  Future<bool> _saveSettings({bool manualSync = false}) async {
     final config = context.read<ConfigProvider>();
     // The app messenger outlives Settings after a completed iOS back swipe.
     final messenger = ScaffoldMessenger.of(context);
     final saveFailed = AppLocalizations.of(context)!.settingsSaveFailed;
     
-    // Detect if sync configuration changed
-    final newNextcloudUrl = _nextcloudUrlController.text.trim();
+    final syncType = _syncType;
     final newWebDavSourceConfig = _buildWebDavSourceConfig(
-      url: newNextcloudUrl,
+      url: _nextcloudUrlController.text.trim(),
     );
-    final nextcloudConfigChanged =
-      !_nextcloudConfigsEqual(newWebDavSourceConfig, _originalWebDavSourceConfig);
-    final syncConfigChanged =
-      _syncType != _originalSyncType ||
-      (_syncType == 'nextcloud_link' && nextcloudConfigChanged);
-    final newSyncSourceConfigured = syncConfigChanged && 
-        _syncType == 'nextcloud_link' && 
-        newNextcloudUrl.isNotEmpty;
     
     config.slideDurationSeconds = _slideDurationSeconds;
     config.transitionDurationMs = (_transitionDurationSeconds * 1000).round();
     config.slideBackground = _slideBackground;
     // app_folder and local_folder both use empty activeSourceType (no sync)
-    final isLocalMode = _syncType == 'local_folder' || _syncType == 'app_folder';
-    config.activeSourceType = isLocalMode ? '' : _syncType;
+    final isLocalMode = syncType == 'local_folder' || syncType == 'app_folder';
+    final activeSourceType = isLocalMode ? '' : syncType;
+    config.activeSourceType = activeSourceType;
     
     // Set custom photo path for local folder mode (Desktop only)
     if (_syncType == 'local_folder') {
@@ -374,7 +366,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     }
 
     // A completed back gesture may dispose Settings while the save is pending.
-    final photoService = newSyncSourceConfigured ? context.read<PhotoService>() : null;
+    final photoService = !manualSync && syncType == 'nextcloud_link' &&
+            newWebDavSourceConfig.url.isNotEmpty
+        ? context.read<PhotoService>()
+        : null;
 
     // Sync autostart setting to SharedPreferences for BootReceiver
     await AutostartService.setEnabled(_autostartOnBoot);
@@ -391,8 +386,18 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       return false;
     }
 
-    // A configured source can fetch immediately during the day.
-    photoService?.sourceConfigured();
+    // Another save may have published a different source while we waited.
+    // Never use a stale button press to sync that source outside its schedule.
+    if (config.activeSourceType != activeSourceType) return false;
+    if (syncType == 'nextcloud_link') {
+      final current = WebDavSourceConfig.fromMap(config.getSourceConfig(syncType));
+      if (!_nextcloudConfigsEqual(newWebDavSourceConfig, current)) return false;
+      final changed = syncType != _originalSyncType ||
+          !_nextcloudConfigsEqual(newWebDavSourceConfig, _originalWebDavSourceConfig);
+      _originalWebDavSourceConfig = newWebDavSourceConfig;
+      if (changed) photoService?.sourceConfigured();
+    }
+    _originalSyncType = syncType;
     return true;
   }
 
@@ -1489,7 +1494,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       // Accept an inline `user:pass@host` URL; explicit fields take priority.
       final split = WebDavSourceConfig.splitInlineCredentials(url);
       resolvedUrl = split.url;
-      if (username.isEmpty && split.username != null) username = split.username!;
+      if (username.isEmpty && split.username != null) username = split.username!.trim();
       if (password.isEmpty && split.password != null) password = split.password!;
     }
 
@@ -1990,15 +1995,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   }
   
   Future<void> _triggerSync() async {
-    // First save the current settings
-    if (!await _saveSettings() || !mounted) return;
-    
+    // A completed back swipe may dispose Settings during the save. The
+    // service can still finish the request without consulting this context.
+    final photoService = context.read<PhotoService>();
     try {
-      final photoService = context.read<PhotoService>();
-      
-      // Use centralized sync via PhotoService
-      // This handles cancellation of running syncs and uses current config
-      await photoService.triggerSync();
+      await photoService.triggerSyncAfterSave(() => _saveSettings(manualSync: true));
     } catch (_) {
       // PhotoService already exposes the sync result for the UI.
     } finally {
