@@ -108,6 +108,49 @@ void main() {
     service.dispose();
   });
 
+  testWidgets(
+    'a daytime source save fetches once even with periodic sync off',
+    (tester) async {
+      await start(tester, DateTime(2026, 12, 29, 7));
+      config.syncIntervalMinutes = 0;
+      await config.save();
+      await advance(tester, const Duration(hours: 1));
+      expect(sync.count, 0);
+      service.sourceConfigured();
+      await advance(tester, const Duration(hours: 1));
+      expect(sync.count, 1);
+      service.dispose();
+    },
+  );
+
+  for (final success in [true, false]) {
+    testWidgets(
+      'manual save holds overdue timer until ${success ? 'success' : 'retry'}',
+      (tester) async {
+        await start(tester, DateTime(2026, 12, 29, 12));
+        expect(sync.count, 1);
+        final pending = Completer<bool>();
+        final manual = service.triggerSyncAfterSave(() => pending.future);
+        await advance(tester, const Duration(minutes: 15));
+        // A listener recheck while the manual save is pending.
+        await config.save();
+        await advance(tester, const Duration(minutes: 1));
+        expect(sync.count, 1);
+        pending.complete(success);
+        await manual;
+        await advance(tester, Duration.zero);
+        if (!success) {
+          expect(sync.count, 1);
+          await service.triggerSyncAfterSave(() async => true);
+        }
+        expect(sync.count, 2);
+        await advance(tester, const Duration(minutes: 15));
+        expect(sync.count, 3);
+        service.dispose();
+      },
+    );
+  }
+
   testWidgets('a source change waiting on an old sync rechecks bedtime', (
     tester,
   ) async {

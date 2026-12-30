@@ -172,6 +172,7 @@ class PhotoService extends ChangeNotifier {
   /// Use wall time after resume: a timer alone can be delayed by deep sleep.
   /// One outstanding timer, never a queue of missed intervals.
   void recheckAutoSync() {
+    if (_savingForManualSync) return;
     _autoSyncTimer?.cancel();
     if (!_isInitialized || _disposed || _isSyncing) return;
     final minutes = _configProvider.syncIntervalMinutes;
@@ -224,6 +225,28 @@ class PhotoService extends ChangeNotifier {
     unawaited(_restartSync(automatic: true).catchError((Object error, StackTrace stack) {
       _log.warning('Initial sync failed', error, stack);
     }));
+  }
+
+  bool _savingForManualSync = false;
+
+  /// Settings publishes the source before its asynchronous save finishes.
+  /// Reserve that interval for the button, including config listener rechecks.
+  Future<void> triggerSyncAfterSave(Future<bool> Function() save) async {
+    if (_disposed || _savingForManualSync) return;
+    _savingForManualSync = true;
+    final generation = _sourceGeneration;
+    _autoSyncTimer?.cancel();
+    var saved = false;
+    try {
+      saved = await save();
+      if (saved) await triggerSync();
+    } finally {
+      _savingForManualSync = false;
+      // An overdue timer must not immediately fetch a failed save. A button
+      // retry or ordinary source save can still request a fetch right away.
+      if (!saved && generation == _sourceGeneration) _lastAttemptFinished = _now();
+      recheckAutoSync();
+    }
   }
 
   /// Triggers a manual sync. If a sync is already running, it will be cancelled first.

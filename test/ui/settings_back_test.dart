@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
+import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
@@ -24,8 +25,13 @@ class _RecordingConfig extends JsonConfigService {
   }
 }
 
+class _Storage extends Fake implements StorageProvider {}
+
 class _Photos extends Fake with ChangeNotifier implements PhotoService {
   int syncs = 0;
+  int automatic = 0;
+  @override
+  void sourceConfigured() => automatic++;
   @override
   bool get isSyncing => false;
   @override
@@ -33,12 +39,15 @@ class _Photos extends Fake with ChangeNotifier implements PhotoService {
   @override
   SyncStatus? get syncStatus => null;
   @override
-  Future<void> triggerSync() async => syncs++;
+  Future<void> triggerSyncAfterSave(Future<bool> Function() save) async {
+    if (await save()) syncs++;
+  }
 }
 
 Future<_RecordingConfig> _editSettings(
   WidgetTester tester, {
   _Photos? photos,
+  bool userPassword = false,
 }) async {
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     const MethodChannel('plugins.flutter.io/path_provider'),
@@ -54,10 +63,14 @@ Future<_RecordingConfig> _editSettings(
   SharedPreferences.setMockInitialValues({});
   final config = _RecordingConfig()..slideBackground = SlideBackground.black;
   if (photos != null) config.activeSourceType = 'nextcloud_link';
+  if (userPassword) {
+    config.setSourceConfig('nextcloud_link', {'auth_mode': 'user_password'});
+  }
   await tester.pumpWidget(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<ConfigProvider>.value(value: config),
+        Provider<StorageProvider>.value(value: _Storage()),
         if (photos != null)
           ChangeNotifierProvider<PhotoService>.value(value: photos),
       ],
@@ -111,9 +124,24 @@ void main() {
     );
   }
 
-  testWidgets('Sync Now stops after a failed settings save', (tester) async {
-    final photos = _Photos();
-    final config = await _editSettings(tester, photos: photos);
+  Future<void> editSource(
+    WidgetTester tester, {
+    String url = 'https://example.org/s/photos',
+  }) async {
+    final field = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.keyboardType == TextInputType.url,
+    );
+    await tester.scrollUntilVisible(
+      field,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(field, url);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> syncNow(WidgetTester tester) async {
     final sync = find.text('Sync Now');
     await tester.scrollUntilVisible(
       sync,
@@ -122,10 +150,96 @@ void main() {
     );
     await tester.tap(sync);
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('Sync Now then back requests only one manual sync', (
+    tester,
+  ) async {
+    final photos = _Photos();
+    final config = await _editSettings(tester, photos: photos);
+    await editSource(tester);
+    await syncNow(tester);
+    expect(photos.syncs, 0);
+    config.pending.complete();
+    await tester.pumpAndSettle();
+    expect(photos.syncs, 1);
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('Slideshow'), findsOneWidget);
+    expect(photos.syncs, 1);
+    expect(photos.automatic, 0);
+  });
+
+  testWidgets(
+    'Sync Now survives a completed swipe while saving',
+    (tester) async {
+      final photos = _Photos();
+      final config = await _editSettings(tester, photos: photos);
+      await editSource(tester);
+      await syncNow(tester);
+      await tester.dragFrom(const Offset(1, 200), const Offset(700, 0));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsNothing);
+      expect(photos.syncs, 0);
+      config.pending.complete();
+      await tester.pumpAndSettle();
+      expect(photos.syncs, 1);
+      expect(photos.automatic, 0);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets('inline username whitespace does not block saving and leaving', (
+    tester,
+  ) async {
+    final photos = _Photos();
+    final config = await _editSettings(
+      tester,
+      photos: photos,
+      userPassword: true,
+    );
+    await editSource(tester, url: 'https://%20alice:pw@example.org/dav');
+    config.pending.complete();
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('Slideshow'), findsOneWidget);
+    expect(config.getSourceConfig('nextcloud_link')['username'], 'alice');
+    expect(photos.automatic, 1);
+  });
+
+  testWidgets('a stale manual save cannot sync a replacement source', (
+    tester,
+  ) async {
+    final photos = _Photos();
+    final config = await _editSettings(tester, photos: photos);
+    await editSource(tester);
+    await syncNow(tester);
+    config.setSourceConfig('nextcloud_link', {
+      'url': 'https://example.org/s/new',
+    });
+    config.pending.complete();
+    await tester.pumpAndSettle();
+    expect(photos.syncs, 0);
+    expect(photos.automatic, 0);
+  });
+
+  testWidgets('failed Sync Now leaves the initial fetch due on exit', (
+    tester,
+  ) async {
+    final photos = _Photos();
+    final config = await _editSettings(tester, photos: photos);
+    await editSource(tester);
+    await syncNow(tester);
     expect(config.saves, [SlideBackground.softPhoto]);
     config.pending.completeError(StateError('write failed'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not save settings'), findsOneWidget);
+    expect(photos.syncs, 0);
+    expect(photos.automatic, 0);
+    config.pending = Completer<void>()..complete();
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(photos.automatic, 1);
     expect(photos.syncs, 0);
   });
 
