@@ -18,6 +18,7 @@
   "startupErrorAdvice": "Check that your device has enough free storage, then restart the app.",
 
   "settings": "Settings",
+  "settingsSaveFailed": "Could not save settings. Please try again.",
   
   "sectionSlideshow": "Slideshow",
   "slideDuration": "Slide Duration",

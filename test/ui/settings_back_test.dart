@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
+import 'package:open_photo_frame/infrastructure/services/photo_service.dart';
 import 'package:open_photo_frame/l10n/app_localizations.dart';
 import 'package:open_photo_frame/ui/screens/settings_screen.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -14,7 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _RecordingConfig extends JsonConfigService {
   final saves = <SlideBackground>[];
-  final pending = Completer<void>();
+  var pending = Completer<void>();
 
   @override
   Future<void> save() {
@@ -23,7 +24,22 @@ class _RecordingConfig extends JsonConfigService {
   }
 }
 
-Future<_RecordingConfig> _editSettings(WidgetTester tester) async {
+class _Photos extends Fake with ChangeNotifier implements PhotoService {
+  int syncs = 0;
+  @override
+  bool get isSyncing => false;
+  @override
+  Null get syncProgress => null;
+  @override
+  SyncStatus? get syncStatus => null;
+  @override
+  Future<void> triggerSync() async => syncs++;
+}
+
+Future<_RecordingConfig> _editSettings(
+  WidgetTester tester, {
+  _Photos? photos,
+}) async {
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     const MethodChannel('plugins.flutter.io/path_provider'),
     (_) async => '/documents',
@@ -37,9 +53,14 @@ Future<_RecordingConfig> _editSettings(WidgetTester tester) async {
   );
   SharedPreferences.setMockInitialValues({});
   final config = _RecordingConfig()..slideBackground = SlideBackground.black;
+  if (photos != null) config.activeSourceType = 'nextcloud_link';
   await tester.pumpWidget(
-    ChangeNotifierProvider<ConfigProvider>.value(
-      value: config,
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<ConfigProvider>.value(value: config),
+        if (photos != null)
+          ChangeNotifierProvider<PhotoService>.value(value: photos),
+      ],
       child: const MaterialApp(
         locale: Locale('en'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -89,6 +110,58 @@ void main() {
       },
     );
   }
+
+  testWidgets('Sync Now stops after a failed settings save', (tester) async {
+    final photos = _Photos();
+    final config = await _editSettings(tester, photos: photos);
+    final sync = find.text('Sync Now');
+    await tester.scrollUntilVisible(
+      sync,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(sync);
+    await tester.pumpAndSettle();
+    expect(config.saves, [SlideBackground.softPhoto]);
+    config.pending.completeError(StateError('write failed'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not save settings'), findsOneWidget);
+    expect(photos.syncs, 0);
+  });
+
+  testWidgets('a failed exit stays open and allows retry', (tester) async {
+    final config = await _editSettings(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    config.pending.completeError(StateError('write failed'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not save settings'), findsOneWidget);
+    expect(find.byType(SettingsScreen), findsOneWidget);
+
+    config.pending = Completer<void>()..complete();
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(config.saves, [
+      SlideBackground.softPhoto,
+      SlideBackground.softPhoto,
+    ]);
+    expect(find.text('Slideshow'), findsOneWidget);
+  });
+
+  testWidgets(
+    'a failed save after a completed swipe is visible on the slideshow',
+    (tester) async {
+      final config = await _editSettings(tester);
+      await tester.dragFrom(const Offset(1, 200), const Offset(700, 0));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsNothing);
+      config.pending.completeError(StateError('write failed'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Could not save settings'), findsOneWidget);
+      expect(find.text('Slideshow'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   testWidgets(
     'A completed edge swipe saves once',

@@ -47,6 +47,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settings => 'Einstellungen';
 
   @override
+  String get settingsSaveFailed =>
+      'Einstellungen konnten nicht gespeichert werden. Bitte versuche es erneut.';
+
+  @override
   String get sectionSlideshow => 'Diashow';
 
   @override

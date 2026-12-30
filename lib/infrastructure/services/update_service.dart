@@ -204,9 +204,9 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Remembers [info] as skipped so it is not prompted again.
   Future<void> skip(UpdateInfo info) async {
-    _status = UpdateCheckStatus.skipped;
     _config.autoUpdateSkippedVersion = info.version;
     await _config.save();
+    _status = UpdateCheckStatus.skipped;
     if (!_disposed) notifyListeners();
   }
 

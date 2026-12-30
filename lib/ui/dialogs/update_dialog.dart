@@ -55,7 +55,16 @@ class _UpdateDialog extends StatelessWidget {
               : [
                   TextButton(
                     onPressed: () async {
-                      await service.skip(info);
+                      final messenger = ScaffoldMessenger.of(context);
+                      try {
+                        await service.skip(info);
+                      } catch (_) {
+                        if (messenger.mounted) {
+                          messenger.showSnackBar(
+                            SnackBar(content: Text(l10n.settingsSaveFailed)),
+                          );
+                        }
+                      }
                       if (context.mounted) Navigator.of(context).pop();
                     },
                     child: Text(l10n.updateSkip),

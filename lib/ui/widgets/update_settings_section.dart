@@ -34,7 +34,7 @@ class UpdateSettingsSection extends StatefulWidget {
   });
 
   final UpdateSettingsDraft draft;
-  final Future<void> Function() saveSettings;
+  final Future<bool> Function() saveSettings;
   final String installedVersion;
   final bool isDeviceOwner;
 
@@ -58,7 +58,7 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> {
         : null;
 
     Future<void> checkNow() async {
-      await widget.saveSettings();
+      if (!await widget.saveSettings()) return;
       await service.checkForUpdate(manual: true);
     }
 
