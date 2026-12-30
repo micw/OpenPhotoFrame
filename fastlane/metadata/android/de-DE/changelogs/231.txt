@@ -1,0 +1,3 @@
+• Optionaler Akkuschutz: Diashow und automatischen Fotoabgleich bei höchstens 20 % pausieren und ab 40 % fortsetzen. Auf Wunsch auch ohne Netzteil pausieren. Die Nachtruhe bleibt bestehen.
+• AM/PM für die Uhr und ein Offline-Versionsverlauf unter „Über“.
+• Update von einer Version vor 1.13.0 mit WebDAV: Rein lokale Fotos vorher sichern. Sie werden verschoben und können bei aktivierter Löschoption beim Sync entfernt werden.

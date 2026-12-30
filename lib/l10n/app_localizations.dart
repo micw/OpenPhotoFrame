@@ -212,6 +212,12 @@ abstract class AppLocalizations {
   /// **'Show Clock'**
   String get showClock;
 
+  /// No description provided for @clock12Hour.
+  ///
+  /// In en, this message translates to:
+  /// **'12-hour clock (AM/PM)'**
+  String get clock12Hour;
+
   /// No description provided for @showClockSubtitle.
   ///
   /// In en, this message translates to:

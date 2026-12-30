@@ -30,6 +30,7 @@
   
   "sectionClock": "Clock",
   "showClock": "Show Clock",
+  "clock12Hour": "12-hour clock (AM/PM)",
   "showClockSubtitle": "Display time on slideshow",
   "size": "Size",
   "position": "Position",

@@ -8,6 +8,9 @@ import 'package:open_photo_frame/infrastructure/services/app_initializer.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 
 class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
+  @override
+  bool clock12Hour = false;
+
   FakeConfigProvider({
     this.autostartOnBoot = false,
     this.keepAliveEnabled = false,

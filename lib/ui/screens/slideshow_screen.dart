@@ -702,6 +702,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
             ClockOverlay(
               key: ValueKey('clock_${config.clockSize}_${config.clockPosition}'),
               size: config.clockSize,
+              twelveHour: config.clock12Hour,
               position: config.clockPosition,
             ),
 
