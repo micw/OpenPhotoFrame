@@ -69,19 +69,6 @@ class PhotoDao implements PhotoCatalog {
         WHERE source = NEW.source AND source_key = NEW.source_key;
       END
     ''');
-
-    // Legacy catalogs have no initialization marker. A shared earliest time
-    // suggests one initial scan, but could also be a later batch after an
-    // empty scan or deletions. Never guess for singletons or later groups.
-    _db.execute('''
-      UPDATE photos SET first_seen_ms = modified_ms
-      WHERE (source, first_seen_ms) IN (
-        SELECT source, MIN(first_seen_ms) FROM photos GROUP BY source
-        INTERSECT
-        SELECT source, first_seen_ms FROM photos
-        GROUP BY source, first_seen_ms HAVING COUNT(*) >= 2
-      )
-    ''');
   }
 
   final Database _db;

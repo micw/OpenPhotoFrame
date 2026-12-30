@@ -179,8 +179,14 @@ void main() {
         '${manual.path}/local.jpg',
       ).writeAsString('image');
       await local.setLastModified(time);
+      final older = DateTime.utc(2010);
+      final nested = File('${manual.path}/archive/old.jpg');
+      await nested.parent.create();
+      await nested.writeAsString('old');
+      await nested.setLastModified(older);
       await upgrade();
       await repository.initialize();
+      expect(dao.firstSeenAt(storage.sourceKey, 'archive/old.jpg'), older);
       expect(dao.firstSeenAt(storage.sourceKey, 'local.jpg'), time);
       expect(remote.readDirCalls, isEmpty);
       config.deleteOrphanedFiles = false;
