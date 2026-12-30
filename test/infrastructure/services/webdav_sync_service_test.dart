@@ -131,6 +131,42 @@ void main() {
       expect(target.user, 'abc123');
       expect(target.password, '');
     });
+
+    for (final suffix in ['/s/AbC123/', '/index.php/s/AbC123']) {
+      test('resolveTarget preserves the installation URL before $suffix', () {
+        const installation = 'https://cloud.example.com:8443/apps/my%20cloud';
+        final target = WebDavSyncService.resolveTarget(
+          WebDavSourceConfig(url: '$installation$suffix?path=/photos#preview'),
+        );
+        expect(target.webDavUrl, '$installation/public.php/webdav');
+        expect(target.user, 'AbC123');
+        expect(target.password, '');
+      });
+    }
+
+    test('resolveTarget keeps the root endpoint for legacy proxy links', () {
+      for (final origin in ['https://host', 'https://host:8443']) {
+        for (final suffix in ['/share/TOKEN', '/share/TOKEN//']) {
+          final target = WebDavSyncService.resolveTarget(
+            WebDavSourceConfig(url: '$origin$suffix'),
+          );
+          expect(target.webDavUrl, '$origin/public.php/webdav');
+          expect(target.user, 'TOKEN');
+          expect(target.password, '');
+        }
+      }
+    });
+
+    test('resolveTarget rejects missing tokens and malformed share routes', () {
+      for (final path in ['/', '/s/', '/s/token/download', '/nc/index.php/s']) {
+        expect(
+          () => WebDavSyncService.resolveTarget(
+            WebDavSourceConfig(url: 'https://cloud.example.com$path'),
+          ),
+          throwsFormatException,
+        );
+      }
+    });
   });
 
   group('WebDavSyncService', () {

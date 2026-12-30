@@ -23,16 +23,27 @@ class NextcloudPublicShare {
     }
 
     final uri = Uri.parse(link);
-    if (uri.pathSegments.isEmpty) {
-      throw ArgumentError('Invalid Nextcloud public link: no path segments');
+    final path = uri.path.replaceFirst(RegExp(r'/+$'), '');
+    final share = RegExp(r'/(?:index\.php/)?s/[^/]+$').firstMatch(path);
+    if (path.isEmpty ||
+        uri.host.isEmpty ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        (share == null && uri.pathSegments.contains('s'))) {
+      throw const FormatException('Invalid Nextcloud public share link');
     }
 
-    final token = uri.pathSegments.last;
-    final baseUrl = '${uri.scheme}://${uri.host}/public.php/webdav';
-
+    // Only a standard share route identifies the installation path. Custom
+    // proxy links historically use the root endpoint and the last token.
+    final installation = share == null ? '' : path.substring(0, share.start);
+    final endpoint = Uri(
+      scheme: uri.scheme,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: '$installation/public.php/webdav',
+    );
     return NextcloudPublicShare(
-      webDavUrl: baseUrl,
-      user: token,
+      webDavUrl: endpoint.toString(),
+      user: Uri.decodeComponent(path.substring(path.lastIndexOf('/') + 1)),
     );
   }
 }
