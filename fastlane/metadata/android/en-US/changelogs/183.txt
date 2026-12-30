@@ -1,0 +1,4 @@
+• If WebDAV is active, the first launch moves all photos from the previous app folder into the WebDAV collection. This may take several minutes. If orphan removal is enabled, the next sync may delete local-only photos too. Back them up before updating.
+• Changed WebDAV photos are refreshed and broken images skipped.
+• The slideshow and automatic photo syncs pause at night.
+• GitHub updates: choose Stable or Development (master).
