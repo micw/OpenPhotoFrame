@@ -75,6 +75,11 @@ class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
   bool keepAliveEnabled;
 
   @override
+  bool batteryProtection = false;
+  @override
+  bool pauseUnplugged = false;
+
+  @override
   UpdateChannel autoUpdateChannel = UpdateChannel.stable;
   @override
   bool get autoUpdateEnabled => false;

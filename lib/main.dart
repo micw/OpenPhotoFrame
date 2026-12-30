@@ -28,6 +28,7 @@ import 'infrastructure/services/webdav_source_config.dart';
 import 'infrastructure/services/webdav_sync_service.dart';
 import 'infrastructure/services/noop_sync_service.dart';
 import 'infrastructure/services/photo_service.dart';
+import 'infrastructure/services/power_pause.dart';
 import 'infrastructure/services/local_storage_provider.dart';
 import 'infrastructure/services/native_display_controller.dart';
 import 'infrastructure/services/update_service.dart';
@@ -176,6 +177,9 @@ class OpenPhotoFrameApp extends StatelessWidget {
         // 2. Application Services (Dependent on Infrastructure)
         // Note: SyncProvider is created dynamically via factory to pick up config changes
         // REUSE existing PhotoService instance
+        ChangeNotifierProvider<PowerPause>(
+          create: (_) => PowerPause(configProvider),
+        ),
         ChangeNotifierProvider<PhotoService>(
           create: (context) {
             final storage = context.read<StorageProvider>();
@@ -207,6 +211,8 @@ class OpenPhotoFrameApp extends StatelessWidget {
             }
 
             return PhotoService(
+              powerPause: context.read<PowerPause>(),
+              sourceKey: () => configProvider.syncRequestKey(this.storage.sourceKey),
               syncProviderFactory: createSyncProvider,
               playlistStrategy: playlist,
               repository: repo,

@@ -253,6 +253,9 @@ class JsonConfigService extends ConfigProvider {
   int _syncRevision = 0;
   int get syncRevision => _syncRevision;
 
+  // Storage is shared across credential and folder edits; deferred requests are not.
+  String syncRequestKey(String sourceKey) => '$sourceKey:$syncRevision';
+
   @override
   String get activeSourceType => _config['active_source'] ?? '';
   
@@ -351,6 +354,18 @@ class JsonConfigService extends ConfigProvider {
   set keepAliveEnabled(bool value) {
     _config['keep_alive_enabled'] = value;
   }
+
+  @override
+  bool get batteryProtection => _config['battery_protection'] == true;
+
+  @override
+  set batteryProtection(bool value) => _config['battery_protection'] = value;
+
+  @override
+  bool get pauseUnplugged => _config['pause_unplugged'] == true;
+
+  @override
+  set pauseUnplugged(bool value) => _config['pause_unplugged'] = value;
 
   // Auto-update settings
   @override

@@ -49,6 +49,24 @@ void main() {
   File configFile() => File('${configDirectory().path}/config.json');
   File backupFile() => File('${configFile().path}.bak');
 
+  test('battery options default off and persist separately', () async {
+    final config = createService();
+    await config.load();
+    expect(config.batteryProtection, isFalse);
+    expect(config.pauseUnplugged, isFalse);
+    config.batteryProtection = true;
+    await config.save();
+    await config.load();
+    expect(config.batteryProtection, isTrue);
+    expect(config.pauseUnplugged, isFalse);
+    config.batteryProtection = false;
+    config.pauseUnplugged = true;
+    await config.save();
+    await config.load();
+    expect(config.batteryProtection, isFalse);
+    expect(config.pauseUnplugged, isTrue);
+  });
+
   test('missing background preference defaults to soft', () async {
     final service = JsonConfigService(
       defaultConfigLoader: () async => '{}',

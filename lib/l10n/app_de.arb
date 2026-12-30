@@ -198,6 +198,12 @@
   "startOnBootSubtitle": "App automatisch beim Gerätestart öffnen",
   "keepAppRunning": "App am Laufen halten",
   "keepAppRunningSubtitle": "Verhindern, dass die App bei wenig Speicher beendet wird",
+  "batteryProtection": "Akkuschutz",
+  "batteryProtectionSubtitle": "Bei 20 % oder weniger pausieren, auch am Ladegerät. Ab 40 % fortsetzen.",
+  "pauseUnplugged": "Ohne externe Stromversorgung pausieren",
+  "pauseUnpluggedSubtitle": "Beim Anschließen fortsetzen, sofern der Akkuschutz keine Pause mehr erfordert.",
+  "powerPauseHint": "Pausiert die Diashow und die automatische Synchronisierung. Die Diashow läuft nur im Tagmodus und bei geöffneter App weiter. Eventuell musst du den Bildschirm selbst einschalten.",
+  "powerPausedSettings": "Energiesparpause · Einstellungen öffnen",
   "notificationPermissionRequired": "Benachrichtigungs-Berechtigung wird für 'App am Laufen halten' benötigt",
 
   "autoUpdateTitle": "Automatische Updates",

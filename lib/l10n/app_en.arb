@@ -212,6 +212,12 @@
   "startOnBootSubtitle": "Automatically start app when device boots",
   "keepAppRunning": "Keep App Running",
   "keepAppRunningSubtitle": "Prevent app from being stopped on low memory",
+  "batteryProtection": "Battery protection",
+  "batteryProtectionSubtitle": "Pause at 20% or less, even when plugged in. Resume at 40% or more.",
+  "pauseUnplugged": "Pause when unplugged",
+  "pauseUnpluggedSubtitle": "Resume when power is connected, unless battery protection still applies.",
+  "powerPauseHint": "Pauses the slideshow and automatic sync. Playback resumes only during the day with the app in the foreground. You may need to wake the screen yourself.",
+  "powerPausedSettings": "Paused to save power · Open settings",
   "notificationPermissionRequired": "Notification permission is required for Keep App Running",
 
   "autoUpdateTitle": "Automatic updates",

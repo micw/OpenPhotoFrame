@@ -47,8 +47,16 @@ class PhotoService extends ChangeNotifier {
   Timer? _autoSyncTimer;
   DateTime? _lastAttemptFinished;
   int _sourceGeneration = 0;
+  final String Function() _sourceKey;
+  // A daytime source save requests one fetch independently of the interval.
+  // Keep it through a power interruption, but never transfer it to another source.
+  String? _initialSource;
+  bool get _hasInitialFetch => _initialSource != null && _initialSource == _sourceKey();
   
   // Sync state management
+  final ValueListenable<bool>? powerPause;
+  bool get _powerPaused => powerPause?.value ?? false;
+  bool _automatic = false;
   bool _isSyncing = false;
   bool _cancelRequested = false;
   ManagedPhotoSync? _activeSync;
@@ -70,13 +78,26 @@ class PhotoService extends ChangeNotifier {
     required PhotoRepository repository,
     required ConfigProvider configProvider,
     required StorageProvider storageProvider,
+    this.powerPause,
+    String Function()? sourceKey,
     DateTime Function()? now,
   })  : _now = now ?? DateTime.now,
         _syncProviderFactory = syncProviderFactory,
+        _sourceKey = sourceKey ?? (() => configProvider.activeSourceType),
         _playlistStrategy = playlistStrategy,
         _repository = repository,
         _configProvider = configProvider,
-        _storageProvider = storageProvider;
+        _storageProvider = storageProvider {
+    powerPause?.addListener(_onPowerChanged);
+  }
+
+  void _onPowerChanged() {
+    if (_powerPaused && _automatic && _isSyncing) {
+      _cancelRequested = true;
+      _activeSync?.cancel();
+    }
+    recheckAutoSync();
+  }
 
   Stream<void> get onPhotosChanged => _repository.onPhotosChanged;
   
@@ -176,7 +197,13 @@ class PhotoService extends ChangeNotifier {
     _autoSyncTimer?.cancel();
     if (!_isInitialized || _disposed || _isSyncing) return;
     final minutes = _configProvider.syncIntervalMinutes;
-    if (minutes <= 0 || _storageProvider.isReadOnly) return;
+    if (_initialSource != null && !_hasInitialFetch) {
+      // A replacement may still be saving. Do not turn the old source's
+      // immediate fetch into a due periodic run for the new draft.
+      _initialSource = null;
+      _lastAttemptFinished = _now();
+    }
+    if ((minutes <= 0 && _initialSource == null) || _powerPaused || _storageProvider.isReadOnly) return;
 
     final now = _now();
     final schedule = DisplaySchedule.at(_configProvider, now);
@@ -200,14 +227,16 @@ class PhotoService extends ChangeNotifier {
   }
 
   Future<void> _runAutoSync() async {
-    if (_disposed || _isSyncing) return;
-    if (_configProvider.syncIntervalMinutes <= 0 || _storageProvider.isReadOnly ||
+    if (_disposed || _isSyncing || _powerPaused) return;
+    if ((_initialSource != null && !_hasInitialFetch) ||
+        (_configProvider.syncIntervalMinutes <= 0 && !_hasInitialFetch) ||
+        _storageProvider.isReadOnly ||
         DisplaySchedule.at(_configProvider, _now()).isNight) {
       recheckAutoSync();
       return;
     }
     try {
-      await _executeSync();
+      await _executeSync(automatic: true);
     } catch (e, stackTrace) {
       _log.warning('Scheduled sync failed, will retry on next interval', e, stackTrace);
     }
@@ -217,7 +246,9 @@ class PhotoService extends ChangeNotifier {
   void sourceConfigured() {
     _sourceGeneration++;
     _lastAttemptFinished = null;
-    if (DisplaySchedule.at(_configProvider, _now()).isNight) {
+    final night = DisplaySchedule.at(_configProvider, _now()).isNight;
+    _initialSource = night ? null : _sourceKey();
+    if (_powerPaused || night) {
       recheckAutoSync();
       return;
     }
@@ -234,6 +265,7 @@ class PhotoService extends ChangeNotifier {
   Future<void> triggerSyncAfterSave(Future<bool> Function() save) async {
     if (_disposed || _savingForManualSync) return;
     _savingForManualSync = true;
+    _initialSource = null;
     final generation = _sourceGeneration;
     _autoSyncTimer?.cancel();
     var saved = false;
@@ -256,6 +288,8 @@ class PhotoService extends ChangeNotifier {
   Future<void> _restartSync({required bool automatic}) async {
     if (_disposed) return;
     
+    final generation = _sourceGeneration;
+    if (!automatic) _initialSource = null;
     // If a sync is already running, request cancellation and wait for it
     if (_isSyncing) {
       _log.info("Cancelling current sync...");
@@ -271,16 +305,18 @@ class PhotoService extends ChangeNotifier {
     // Cancelling a download can take us past bedtime. Only an explicit
     // button press is allowed to bypass the schedule after that wait.
     if (_disposed) return;
-    if (automatic && DisplaySchedule.at(_configProvider, _now()).isNight) {
+    if (automatic && (generation != _sourceGeneration || !_hasInitialFetch)) return;
+    if (automatic && (_powerPaused || DisplaySchedule.at(_configProvider, _now()).isNight)) {
+      if (!_powerPaused) _initialSource = null;
       _lastAttemptFinished = null;
       recheckAutoSync();
       return;
     }
-    await _executeSync();
+    await _executeSync(automatic: automatic);
   }
   
   /// Internal method that actually executes the sync
-  Future<void> _executeSync() async {
+  Future<void> _executeSync({required bool automatic}) async {
     // Skip sync if storage is read-only (external user folder)
     if (_storageProvider.isReadOnly) {
       _log.info("Storage is read-only (local folder mode), skipping sync");
@@ -289,6 +325,7 @@ class PhotoService extends ChangeNotifier {
     
     if (_isSyncing || _disposed) return;
     
+    _automatic = automatic;
     final generation = _sourceGeneration;
     _cancelRequested = false;
     _currentSyncCompleter = Completer<void>();
@@ -327,6 +364,8 @@ class PhotoService extends ChangeNotifier {
         return;
       }
       
+      // A power change during the settings write must not repeat a completed fetch.
+      _automatic = false;
       // Save timestamp of successful sync
       _configProvider.lastSuccessfulSync = _now();
       await _configProvider.save();
@@ -343,12 +382,17 @@ class PhotoService extends ChangeNotifier {
         rethrow;
       }
     } finally {
+      // An interrupted automatic run is still due once power permits it.
+      final interrupted = automatic && _cancelRequested;
       _activeSync = null;
       _cancelRequested = false;
       _currentSyncCompleter?.complete();
       _currentSyncCompleter = null;
       // Finishing a superseded request cannot delay the new source at dawn.
-      if (generation == _sourceGeneration) _lastAttemptFinished = _now();
+      if (generation == _sourceGeneration && !interrupted) {
+        _initialSource = null;
+        _lastAttemptFinished = _now();
+      }
       _updateSyncState(isSyncing: false, clearProgress: true);
       recheckAutoSync();
     }
@@ -420,6 +464,7 @@ class PhotoService extends ChangeNotifier {
     _disposed = true;
     _activeSync?.cancel();
     _autoSyncTimer?.cancel();
+    powerPause?.removeListener(_onPowerChanged);
     _configProvider.removeListener(recheckAutoSync);
     _directoryChangeSubscription?.cancel();
     _repository.dispose();

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/photo_repository.dart';
 import 'package:open_photo_frame/domain/interfaces/playlist_strategy.dart';
@@ -30,7 +31,12 @@ class _Photos extends Fake implements PhotoRepository {
 
 class _Strategy extends Fake implements PlaylistStrategy {}
 
-class _Sync extends Fake implements SyncProvider {
+class _Sync extends Fake implements ManagedPhotoSync {
+  int cancellations = 0;
+  @override
+  bool get invalidated => false;
+  @override
+  void cancel() => cancellations++;
   int count = 0;
   Completer<void>? running;
 
@@ -50,6 +56,8 @@ void main() {
   late _Sync sync;
   late _Storage storage;
   late DateTime now;
+  late ValueNotifier<bool> power;
+  setUp(() => power = ValueNotifier(false));
   Future<void> start(WidgetTester tester, DateTime initial) async {
     now = initial;
     config = _Config()
@@ -58,6 +66,10 @@ void main() {
     storage = _Storage();
     sync = _Sync();
     service = PhotoService(
+      powerPause: power,
+      sourceKey: () => config.syncRequestKey(
+        config.getSourceConfig('nextcloud_link')['url'] ?? '',
+      ),
       syncProviderFactory: () => sync,
       configProvider: config,
       storageProvider: storage,
@@ -74,6 +86,45 @@ void main() {
     await tester.pump(duration);
     await tester.pump(Duration.zero);
   }
+
+  testWidgets('power blocks startup and source fetch but not manual sync', (tester) async {
+    power.value = true;
+    await start(tester, DateTime(2026, 12, 29, 12));
+    service.sourceConfigured();
+    await advance(tester, const Duration(minutes: 15));
+    expect(sync.count, 0);
+    await service.triggerSync();
+    expect(sync.count, 1);
+    await advance(tester, const Duration(hours: 10));
+    power.value = false;
+    await tester.pump(Duration.zero);
+    expect(sync.count, 1);
+    await advance(tester, const Duration(hours: 10));
+    expect(sync.count, 2);
+    service.dispose();
+  });
+
+  testWidgets('power interrupts only automatic runs and retries when allowed', (tester) async {
+    await start(tester, DateTime(2026, 12, 29, 12));
+    sync.running = Completer<void>();
+    await advance(tester, const Duration(minutes: 15));
+    expect(sync.count, 2);
+    power.value = true;
+    expect(sync.cancellations, 1);
+    power.value = false;
+    sync.running!.complete();
+    await tester.pump();
+    await tester.pump(Duration.zero);
+    expect(sync.count, 3);
+    sync.running = Completer<void>();
+    final manual = service.triggerSync();
+    power.value = true;
+    expect(sync.cancellations, 1);
+    sync.running!.complete();
+    await manual;
+    expect(service.syncStatus?.kind, SyncStatusKind.success);
+    service.dispose();
+  });
 
   testWidgets('a night start waits until day; duplicate resume is harmless', (
     tester,
@@ -122,6 +173,129 @@ void main() {
       service.dispose();
     },
   );
+
+  testWidgets('a sticky power check defers a daytime one-shot exactly once', (tester) async {
+    power.value = true;
+    await start(tester, DateTime(2026, 12, 29, 12));
+    config.syncIntervalMinutes = 0;
+    service.sourceConfigured();
+    await advance(tester, const Duration(seconds: 1));
+    expect(sync.count, 0);
+    power.value = false;
+    service.recheckAutoSync();
+    await advance(tester, Duration.zero);
+    expect(sync.count, 1);
+    power.value = true;
+    power.value = false;
+    await advance(tester, const Duration(hours: 1));
+    expect(sync.count, 1);
+    service.dispose();
+  });
+
+  testWidgets('interrupted one-shot waits for morning with periodic sync off', (tester) async {
+    await start(tester, DateTime(2026, 12, 29, 21));
+    config.syncIntervalMinutes = 0;
+    sync.running = Completer<void>();
+    service.sourceConfigured();
+    expect(sync.count, 2);
+    power.value = true;
+    expect(sync.cancellations, 1);
+    await advance(tester, const Duration(hours: 1));
+    power.value = false;
+    sync.running!.complete();
+    await advance(tester, Duration.zero);
+    expect(sync.count, 2);
+    await advance(tester, const Duration(hours: 10));
+    expect(sync.count, 3);
+    await advance(tester, const Duration(hours: 1));
+    expect(sync.count, 3);
+    service.dispose();
+  });
+
+  testWidgets('manual sync takes over a deferred initial fetch', (tester) async {
+    power.value = true;
+    await start(tester, DateTime(2026, 12, 29, 12));
+    config.syncIntervalMinutes = 0;
+    service.sourceConfigured();
+    await service.triggerSyncAfterSave(() async => true);
+    power.value = false;
+    await advance(tester, const Duration(hours: 1));
+    expect(sync.count, 1);
+    service.dispose();
+  });
+
+  testWidgets('pending fetch cannot run against a changed source during save', (tester) async {
+    power.value = true;
+    await start(tester, DateTime(2026, 12, 29, 12));
+    config.syncIntervalMinutes = 0;
+    config.setSourceConfig('nextcloud_link', {'url': 'https://old.example'});
+    service.sourceConfigured();
+    config.setSourceConfig('nextcloud_link', {'url': 'https://new.example'});
+    power.value = false;
+    await advance(tester, Duration.zero);
+    expect(sync.count, 0);
+    service.sourceConfigured();
+    await advance(tester, Duration.zero);
+    expect(sync.count, 1);
+    service.dispose();
+  });
+
+  for (final interval in [0, 15]) {
+    for (final queued in [false, true]) {
+      testWidgets('power returning during a same-URL folder save cannot fetch the draft ($interval min, queued=$queued)', (tester) async {
+        power.value = true;
+        await start(tester, DateTime(2026, 12, 29, 12));
+        config.syncIntervalMinutes = interval;
+        final source = {
+          'url': 'https://photos.example',
+          'folder_sync_mode': 'selected',
+          'selected_folders': ['first'],
+        };
+        config.setSourceConfig('nextcloud_link', source);
+        service.sourceConfigured();
+        if (queued) power.value = false;
+        // Settings publishes the draft before awaiting persistence.
+        config.setSourceConfig('nextcloud_link', {
+          ...source,
+          'selected_folders': ['second'],
+        });
+        power.value = false;
+        await advance(tester, Duration.zero);
+        expect(sync.count, 0);
+        await config.save();
+        service.sourceConfigured();
+        await advance(tester, Duration.zero);
+        expect(sync.count, 1);
+        service.dispose();
+      });
+    }
+  }
+
+  testWidgets('unrelated saves preserve the pending one-shot', (tester) async {
+    power.value = true;
+    await start(tester, DateTime(2026, 12, 29, 12));
+    config.syncIntervalMinutes = 0;
+    service.sourceConfigured();
+    config.slideDurationSeconds = 15;
+    await config.save();
+    power.value = false;
+    await advance(tester, Duration.zero);
+    expect(sync.count, 1);
+    service.dispose();
+  });
+
+  testWidgets('a replacement saved at night does not inherit the one-shot', (tester) async {
+    power.value = true;
+    await start(tester, DateTime(2026, 12, 29, 21));
+    config.syncIntervalMinutes = 0;
+    service.sourceConfigured();
+    await advance(tester, const Duration(hours: 1));
+    service.sourceConfigured();
+    power.value = false;
+    await advance(tester, const Duration(hours: 10));
+    expect(sync.count, 0);
+    service.dispose();
+  });
 
   for (final success in [true, false]) {
     testWidgets(

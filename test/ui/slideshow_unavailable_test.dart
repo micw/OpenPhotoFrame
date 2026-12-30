@@ -100,8 +100,9 @@ class _Playlist extends Fake implements PlaylistStrategy {
 class _Storage extends Fake implements StorageProvider {}
 
 class _Service extends PhotoService {
-  _Service(_Repository repository, ConfigProvider config)
+  _Service(_Repository repository, ConfigProvider config, ValueNotifier<bool> power)
     : super(
+        powerPause: power,
         repository: repository,
         configProvider: config,
         playlistStrategy: _Playlist(),
@@ -172,6 +173,7 @@ Future<void> _cache(
 void main() {
   late _Repository repository;
   late _Service service;
+  late ValueNotifier<bool> power;
   late _Config config;
   late _Display display;
   late DateTime now;
@@ -187,7 +189,8 @@ void main() {
       ..showClock = false
       ..keepAliveEnabled = false;
     repository = _Repository();
-    service = _Service(repository, config);
+    power = ValueNotifier(false);
+    service = _Service(repository, config, power);
     a = _photo('a.jpg');
     b = _photo('b.jpg');
     c = _photo('c.jpg');
@@ -706,6 +709,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.arrow_back), findsOneWidget);
   }
+
+  testWidgets('cold power pause allows settings without starting playback', (tester) async {
+    power.value = true;
+    await start(tester);
+    expect(find.byIcon(Icons.battery_saver_outlined), findsOneWidget);
+    await openSettings(tester);
+    power.value = false;
+    await tester.pumpAndSettle();
+    expect((a.file as _File).attempts, 0);
+    expect(display.wakes, 0);
+  });
+
+  testWidgets('power recovery waits for the foreground and never wakes Android', (tester) async {
+    power.value = true;
+    await _cache(a);
+    await start(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    power.value = false;
+    await tester.pump(const Duration(minutes: 1));
+    expect((a.file as _File).attempts, 0);
+    expect(wakeToggles, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    visible(tester, a);
+    expect(wakeToggles, 2);
+    expect(display.wakes, 0);
+  });
+
+  testWidgets('power pause stops pending decode, releases lock and respects night', (tester) async {
+    config
+      ..scheduleEnabled = true
+      ..useNativeScreenOff = true;
+    await _cache(a);
+    await start(tester);
+    visible(tester, a);
+    final file = b.file as _File;
+    file.pendingExists = Completer<bool>();
+    await tester.tapAt(const Offset(750, 300));
+    await tester.pump();
+    expect(file.attempts, 1);
+    power.value = true;
+    file.pendingExists!.complete(true);
+    repository.changes.add(null);
+    await tester.pumpAndSettle();
+    expect(file.reads, 0);
+    expect(wakeToggles, 2);
+    expect(find.byType(PhotoSlide), findsNothing);
+    now = DateTime(2026, 1, 1, 22);
+    await tester.pump(const Duration(seconds: 5));
+    power.value = false;
+    await tester.pump(const Duration(minutes: 1));
+    expect(display.sleeps, [DateTime(2026, 1, 2, 8)]);
+    expect(display.wakes, 0);
+    expect(wakeToggles, 2);
+    expect(c.lastShown, isNull);
+  });
 
   for (final disable in [false, true]) {
     testWidgets(

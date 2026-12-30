@@ -64,6 +64,8 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   
   // App lifecycle state
   late final ConfigProvider _config;
+  late final ValueListenable<bool>? _powerPause;
+  bool get _powerPaused => _powerPause?.value ?? false;
   bool _foreground = false;
   bool _inSettings = false;
   bool _playing = false;
@@ -90,7 +92,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   bool get _isNight => _wakeAt != null;
 
   // A timer or a completed load can run before the boundary timer does.
-  bool get _canPlay => mounted && _playing &&
+  bool get _canPlay => mounted && _playing && !_powerPaused &&
       !DisplaySchedule.at(_config, widget.now()).isNight;
 
   // Current photo location name (from geocoding)
@@ -105,6 +107,8 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     // Apply configured screen orientation
     _config = context.read<ConfigProvider>();
     SystemChrome.setPreferredOrientations(_getDeviceOrientations(_config.screenOrientation));
+    _powerPause = context.read<PhotoService>().powerPause;
+    _powerPause?.addListener(_onPowerChanged);
     _config.addListener(_onConfigChanged);
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
@@ -183,10 +187,27 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
         _applyDisplay(schedule.isNight ? next : null);
       }
     }
+    _refreshPlayback();
+  }
+
+  void _onPowerChanged() {
+    // Never call a physical wake or override an armed sleep from a battery event.
+    setState(() {
+      if (_powerPaused) {
+        _clearSlides();
+        _currentPhoto = null;
+        _isLoading = true;
+      }
+    });
+    _refreshPlayback();
+  }
+
+  void _refreshPlayback() {
     _updateWakelock();
-    final play = _foreground && !_inSettings && !_isNight && _photosSubscription != null;
+    final play = _foreground && !_inSettings && !_isNight && !_powerPaused &&
+        !DisplaySchedule.at(_config, widget.now()).isNight && _photosSubscription != null;
     // A cold start may finish scanning while playback is still suspended.
-    if (!play && (_isNight || !_foreground || _inSettings) &&
+    if (!play && (_isNight || !_foreground || _inSettings || _powerPaused) &&
         _config.activeSourceType == 'device_photos') {
       _recheckDeviceAlbum = true;
     }
@@ -249,7 +270,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
       }).catchError((Object error, StackTrace stack) {
         _log.warning('Display update failed', error, stack);
       });
-    } else if (!_isNight && _config.scheduleEnabled && NativeScreenControlService.isSupported) {
+    } else if (!_isNight && !_powerPaused && _config.scheduleEnabled && NativeScreenControlService.isSupported) {
       _checkPhysicalDisplay();
     }
   }
@@ -257,7 +278,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   Future<void> _checkPhysicalDisplay() async {
     // On restart after a crash, the physical screen may still be off.
     if (await NativeScreenControlService.isScreenOn()) return;
-    if (!mounted || !_foreground || _inSettings || _isNight || !_config.scheduleEnabled) return;
+    if (!mounted || !_foreground || _inSettings || _isNight || _powerPaused || !_config.scheduleEnabled) return;
     await _wakeDisplay(context.read<DisplayController>());
   }
 
@@ -271,7 +292,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
 
   Future<void> _updateWakelock() async {
     // A black/dim overlay has no alarm to wake the device after OS sleep.
-    final hold = _foreground && !_nativeLocked;
+    final hold = _foreground && !_nativeLocked && !_powerPaused;
     if (_wakeHeld == hold) return;
     _wakeHeld = hold;
     try {
@@ -545,6 +566,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     // Remove lifecycle observer
     WidgetsBinding.instance.removeObserver(this);
     
+    _powerPause?.removeListener(_onPowerChanged);
     _config.removeListener(_onConfigChanged);
 
     // Stop Keep Alive service if it was running
@@ -585,6 +607,20 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
             final x = details.globalPosition.dx / mediaQuerySize.width;
             if (x >= 0.25 && x <= 0.75) _openSettings();
           },
+        ),
+      );
+    }
+
+    if (_powerPaused) {
+      final strings = AppLocalizations.of(context)!;
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: Center(
+          child: TextButton.icon(
+            onPressed: _openSettings,
+            icon: const Icon(Icons.battery_saver_outlined),
+            label: Text(strings.powerPausedSettings),
+          ),
         ),
       );
     }
