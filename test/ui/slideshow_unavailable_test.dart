@@ -225,7 +225,11 @@ void main() {
     },
   );
 
-  Future<void> start(WidgetTester tester, {_Metadata? metadata}) async {
+  Future<void> start(
+    WidgetTester tester, {
+    _Metadata? metadata,
+    bool settle = true,
+  }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(800, 600);
     addTearDown(tester.view.reset);
@@ -255,7 +259,11 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+    }
   }
 
   void visible(WidgetTester tester, PhotoEntry photo) {
@@ -267,6 +275,47 @@ void main() {
       isTrue,
     );
   }
+
+  Iterable<PhotoEntry> liveSlides(WidgetTester tester) => tester
+      .widgetList<PhotoSlide>(find.byType(PhotoSlide))
+      .map((slide) => slide.photo);
+
+  testWidgets('rapid navigation keeps only the latest pair of slides', (tester) async {
+    for (final photo in repository.photos) {
+      await _cache(photo);
+    }
+    await start(tester);
+    var outgoing = a;
+    for (final incoming in [b, c, b, c, b, c]) {
+      final back = outgoing == c;
+      await tester.tapAt(Offset(back ? 50 : 750, 300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(liveSlides(tester), [outgoing, incoming]);
+      outgoing = incoming;
+    }
+    await tester.pumpAndSettle();
+    visible(tester, c);
+  });
+
+  testWidgets('five-second fades stay bounded at five-second intervals', (tester) async {
+    config
+      ..slideDurationSeconds = 5
+      ..transitionDurationMs = 5000;
+    for (final photo in repository.photos) {
+      await _cache(photo);
+    }
+    await start(tester, settle: false);
+    await tester.pump(const Duration(seconds: 5));
+    expect(liveSlides(tester), [a, b]);
+    await tester.pump(const Duration(seconds: 5));
+    expect(liveSlides(tester), [b, c]);
+    await tester.pump(const Duration(seconds: 4));
+    expect(liveSlides(tester), [b, c]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
+  });
 
   test('history resolves replacements in both directions', () {
     expect(service.nextPhoto(), a);
