@@ -1,0 +1,3 @@
+• Newly added photos receive the freshness boost even if the files are old. The initial collection uses file dates. The weighting formula is unchanged.
+• Upgrading from 1.13.0 corrects the catalog without moving photos again.
+• Upgrading from before 1.13.0 with WebDAV active moves all photos from the app folder into the WebDAV collection. Back up local-only photos first: the next sync may delete them if orphan removal is enabled.

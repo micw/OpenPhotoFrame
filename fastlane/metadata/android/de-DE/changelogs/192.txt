@@ -1,0 +1,3 @@
+• Neu hinzugefügte Fotos werden auch bei altem Dateidatum als neu gewichtet. Für den Erstbestand zählt das Dateidatum. Die Gewichtungsformel bleibt gleich.
+• Ab 1.13.0 wird nur der Fotokatalog korrigiert, ohne erneutes Verschieben.
+• Beim Update von vor 1.13.0 mit aktivem WebDAV werden alle Fotos aus dem App-Ordner in den WebDAV-Bestand verschoben. Sichere rein lokale Fotos vorher: Bei aktivierter Löschoption kann der nächste Sync sie entfernen.
