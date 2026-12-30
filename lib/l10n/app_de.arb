@@ -261,6 +261,8 @@
   "enable": "Aktivieren",
   
   "about": "Über",
+  "releaseHistory": "Versionsverlauf",
+  "releaseHistoryUnavailable": "Der Versionsverlauf konnte nicht geladen werden.",
   "aboutSubtitle": "Open Photo Frame v{version}",
   "@aboutSubtitle": {
     "placeholders": {

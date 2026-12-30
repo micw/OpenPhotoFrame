@@ -1100,6 +1100,18 @@ abstract class AppLocalizations {
   /// **'About'**
   String get about;
 
+  /// No description provided for @releaseHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Version history'**
+  String get releaseHistory;
+
+  /// No description provided for @releaseHistoryUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the version history.'**
+  String get releaseHistoryUnavailable;
+
   /// No description provided for @aboutSubtitle.
   ///
   /// In en, this message translates to:

@@ -275,6 +275,8 @@
   "enable": "Enable",
   
   "about": "About",
+  "releaseHistory": "Version history",
+  "releaseHistoryUnavailable": "Could not load the version history.",
   "aboutSubtitle": "Open Photo Frame v{version}",
   "@aboutSubtitle": {
     "placeholders": {

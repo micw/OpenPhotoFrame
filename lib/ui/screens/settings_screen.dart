@@ -25,6 +25,7 @@ import '../../infrastructure/services/native_screen_control_service.dart';
 import '../../infrastructure/services/keep_alive_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../infrastructure/services/device_photo_access.dart';
+import 'release_history_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, this.supportsDevicePhotos});
@@ -731,6 +732,17 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 applicationName: 'Open Photo Frame',
                 applicationVersion: _appVersion.isEmpty ? '...' : _appVersion,
                 applicationLegalese: '© 2026 Michael Wyraz',
+                children: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.history),
+                    label: Text(AppLocalizations.of(context)!.releaseHistory),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ReleaseHistoryScreen(),
+                      ),
+                    ),
+                  ),
+                ],
               );
             },
           ),

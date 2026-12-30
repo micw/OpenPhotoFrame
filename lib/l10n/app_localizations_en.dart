@@ -595,6 +595,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get about => 'About';
 
   @override
+  String get releaseHistory => 'Version history';
+
+  @override
+  String get releaseHistoryUnavailable => 'Could not load the version history.';
+
+  @override
   String aboutSubtitle(String version) {
     return 'Open Photo Frame v$version';
   }

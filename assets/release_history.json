@@ -1,0 +1,107 @@
+[
+  {
+    "version": "1.15.0",
+    "en": "You can enable battery protection and choose to pause the slideshow when power is disconnected. When power returns, playback resumes only if the schedule allows it.\n\nThe clock now offers a 12-hour display with AM/PM. You can read this version history offline in About.",
+    "de": "Du kannst den Akkuschutz aktivieren und die Diashow beim Trennen vom Strom pausieren lassen. Ist wieder Strom da, läuft die Diashow nur weiter, wenn der Zeitplan es erlaubt.\n\nDie Uhr bietet jetzt auch das 12-Stunden-Format mit AM/PM. Diesen Versionsverlauf findest du offline unter „Über“."
+  },
+  {
+    "version": "1.14.1",
+    "en": "Public Nextcloud share links work more reliably. Saving changed WebDAV settings no longer restarts sync twice.\n\nInterrupted transitions keep fewer slides in memory, and blurred backgrounds use less memory. Logs in release builds omit sensitive photo, location and connection details.",
+    "de": "Öffentliche Nextcloud-Freigabelinks funktionieren zuverlässiger. Beim Speichern geänderter WebDAV-Einstellungen startet der Abgleich nicht mehr doppelt.\n\nBei unterbrochenen Übergängen bleiben weniger Bilder im Speicher. Unscharfe Hintergründe brauchen weniger Speicher. In veröffentlichten Versionen enthalten die Protokolle keine sensiblen Foto-, Standort- und Verbindungsdetails mehr."
+  },
+  {
+    "version": "1.14.0",
+    "en": "Choose a slide duration from 5 seconds to 30 minutes. Existing settings are preserved. If the selected album is unavailable, the frame won’t show other photos. Android Back saves settings and lets you retry if saving fails.",
+    "de": "Wähle eine Anzeigedauer von 5 Sekunden bis 30 Minuten. Bisherige Werte bleiben erhalten. Ist das gewählte Album nicht verfügbar, zeigt der Rahmen keine anderen Fotos an. Android-Zurück speichert deine Einstellungen. Bei Fehlern kannst du es erneut versuchen."
+  },
+  {
+    "version": "1.13.2",
+    "en": "Updates preserve the dates when photos were first seen. The initial import uses file dates. Photos added later count as new when the frame first finds them, even if the files are old.",
+    "de": "Beim Update bleiben die gespeicherten Erstfunddaten erhalten. Beim Erstimport zählt das Änderungsdatum der Datei. Später hinzugefügte Fotos gelten ab der ersten Erfassung als neu, auch wenn die Dateien alt sind."
+  },
+  {
+    "version": "1.13.0",
+    "en": "Upgrading from an earlier version with WebDAV active? Back up local-only photos first. On first launch, all photos in the old app folder move into the WebDAV collection. If orphan removal is enabled, a later sync can delete photos missing from the server.\n\nWebDAV refreshes changed photos. The slideshow skips unreadable files. Playback and automatic photo sync pause at night. GitHub installations can choose stable or development updates.",
+    "de": "Update von einer älteren Version mit aktivem WebDAV? Sichere rein lokale Fotos vorher. Beim ersten Start verschiebt die App alle Fotos aus dem bisherigen App-Ordner in den WebDAV-Bestand. Ist die Löschoption aktiv, kann ein späterer Abgleich Fotos löschen, die auf dem Server fehlen.\n\nWebDAV aktualisiert geänderte Fotos. Die Diashow überspringt unlesbare Dateien. Nachts pausieren Diashow und automatischer Fotoabgleich. Bei GitHub-Installationen kannst du zwischen stabilen und Entwicklungsversionen wählen."
+  },
+  {
+    "version": "1.12.1",
+    "en": "Automatic updates also check for new versions when the frame wakes up.",
+    "de": "Bei aktivierten automatischen Updates sucht der Rahmen auch beim Aufwachen nach neuen Versionen."
+  },
+  {
+    "version": "1.12.0",
+    "en": "Sign in to WebDAV with a username and password instead of a public link. Small photos now scale up to fit the screen.",
+    "de": "Statt eines öffentlichen Links kannst du für WebDAV auch Benutzername und Passwort verwenden. Kleine Fotos werden an den Bildschirm angepasst."
+  },
+  {
+    "version": "1.11.0",
+    "en": "You can opt in to automatic updates from GitHub. Nextcloud shows photo counts and sync progress by folder. Previously loaded folders remain available for selection offline.",
+    "de": "Du kannst automatische Updates von GitHub aktivieren. Nextcloud zeigt die Fotoanzahl und den Fortschritt pro Ordner. Bereits geladene Ordner lassen sich auch offline auswählen."
+  },
+  {
+    "version": "1.9.0",
+    "en": "You can set OpenPhotoFrame as your Android home app.",
+    "de": "Du kannst OpenPhotoFrame als Android-Startbildschirm festlegen."
+  },
+  {
+    "version": "1.8.1",
+    "en": "Nextcloud shows download progress. Device photo access works more reliably on newer Android versions. If settings are damaged, the app tries to restore a backup at startup.",
+    "de": "Nextcloud zeigt den Downloadfortschritt. Der Zugriff auf Gerätefotos funktioniert auf neueren Android-Versionen zuverlässiger. Bei beschädigten Einstellungen versucht die App beim Start, eine Sicherung wiederherzustellen."
+  },
+  {
+    "version": "1.8.0",
+    "en": "Sync all Nextcloud folders or select individual folders, including subfolders.",
+    "de": "Gleiche alle Nextcloud-Ordner ab oder wähle einzelne Ordner und Unterordner aus."
+  },
+  {
+    "version": "1.7.0",
+    "en": "Lock the screen orientation, fill photo borders with a blurred background and set a different bedtime for Fridays and Saturdays. The selected device album is now saved reliably.",
+    "de": "Lege die Bildschirmausrichtung fest, fülle Bildränder mit einem unscharfen Hintergrund oder wähle für Freitag und Samstag eine andere Nachtruhe. Die App merkt sich das gewählte Gerätealbum jetzt zuverlässig."
+  },
+  {
+    "version": "1.6.0",
+    "en": "The app is available in English and German. You can display photo details in handwriting and keep the app running on devices with little memory.",
+    "de": "Die App ist auf Deutsch und Englisch verfügbar. Du kannst Fotodetails in Handschrift anzeigen und die App auf Geräten mit wenig Speicher aktiv halten."
+  },
+  {
+    "version": "1.5.0",
+    "en": "Show the capture date and location on photos. New Nextcloud downloads no longer interrupt the current slide.",
+    "de": "Blende Aufnahmedatum und Ort auf Fotos ein. Neue Nextcloud-Downloads unterbrechen das aktuelle Bild nicht mehr."
+  },
+  {
+    "version": "1.4.1",
+    "en": "A shortcut to Android settings helps you disable device administrator access before uninstalling.",
+    "de": "Über einen direkten Link zu den Android-Einstellungen kannst du vor der Deinstallation die Geräteadministratorrechte deaktivieren."
+  },
+  {
+    "version": "1.4.0",
+    "en": "Choose a device album on Android or a local folder on desktop.",
+    "de": "Wähle auf Android ein Gerätealbum oder am Computer einen lokalen Ordner aus."
+  },
+  {
+    "version": "1.3.0",
+    "en": "Photos repeat less often and look sharper on high-resolution screens. Android devices wake up more reliably.",
+    "de": "Fotos wiederholen sich seltener und erscheinen auf hochauflösenden Bildschirmen schärfer. Android-Geräte wachen zuverlässiger auf."
+  },
+  {
+    "version": "1.2.1",
+    "en": "Android builds now use a consistent signing certificate so future versions can update the installed app.",
+    "de": "Android-Versionen verwenden jetzt ein einheitliches Signaturzertifikat, damit künftige Updates die installierte App aktualisieren können."
+  },
+  {
+    "version": "1.2.0",
+    "en": "Swipe between photos with an animated transition. The slideshow pauses when the app is in the background.",
+    "de": "Beim Wischen gleiten die Bilder ineinander über. Im Hintergrund pausiert die Diashow."
+  },
+  {
+    "version": "1.1.0",
+    "en": "Schedule when the screen wakes up and goes to sleep.",
+    "de": "Lege fest, wann sich der Bildschirm ein- und ausschaltet."
+  },
+  {
+    "version": "1.0.0",
+    "en": "The first slideshow supports local photos and public Nextcloud shares, with adjustable timing and crossfades.",
+    "de": "Die erste Diashow zeigt lokale Fotos und Bilder aus öffentlichen Nextcloud-Freigaben mit einstellbarer Anzeigedauer und Überblendung."
+  }
+]
