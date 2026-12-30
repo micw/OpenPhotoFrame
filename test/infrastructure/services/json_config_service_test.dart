@@ -70,6 +70,8 @@ void main() {
     await service.load();
 
     expect(service.playbackMode, PlaybackMode.smartShuffle);
+    expect(service.photoSort, PhotoSort.folderAndName);
+    expect(service.sortDescending, isFalse);
     expect(service.smartShuffle.timeBasis, ShuffleTimeBasis.firstSeen);
     expect(service.smartShuffle.strength, 20);
     expect(service.smartShuffle.durationDays, 30);
@@ -93,6 +95,7 @@ void main() {
     await service.load();
     service.smartShuffle = const SmartShuffle(strength: 5);
     for (final (mode, stored) in [
+      (PlaybackMode.sorted, 'sorted'),
       (PlaybackMode.shuffle, 'shuffle'),
       (PlaybackMode.smartShuffle, 'smart_shuffle'),
     ]) {
@@ -103,6 +106,44 @@ void main() {
       await service.load();
       expect(service.playbackMode, mode);
       expect(service.smartShuffle.strength, 5);
+    }
+  });
+
+  test('sort field and direction round trip', () async {
+    final service = createService();
+    await service.load();
+    service.playbackMode = PlaybackMode.sorted;
+    for (final sort in PhotoSort.values) {
+      for (final descending in [true, false]) {
+        service.photoSort = sort;
+        service.sortDescending = descending;
+        await service.save();
+        final reopened = createService();
+        await reopened.load();
+        expect(reopened.photoSort, sort);
+        expect(reopened.sortDescending, descending);
+      }
+    }
+  });
+
+  test('invalid sort settings fall back independently', () async {
+    await configDirectory().create(recursive: true);
+    for (final (field, direction, sort, descending) in [
+      ('unknown', true, PhotoSort.folderAndName, true),
+      (42, null, PhotoSort.folderAndName, false),
+      ('first_seen', 'true', PhotoSort.firstSeen, false),
+    ]) {
+      await configFile().writeAsString(jsonEncode({
+        'playback_mode': 'sorted',
+        'photo_sort': field,
+        'sort_descending': direction,
+      }));
+      final service = createService();
+      await service.load();
+      expect(service.lastLoadResult.state, ConfigLoadState.clean);
+      expect(service.playbackMode, PlaybackMode.sorted);
+      expect(service.photoSort, sort);
+      expect(service.sortDescending, descending);
     }
   });
 

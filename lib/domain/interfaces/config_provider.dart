@@ -28,6 +28,12 @@ abstract class ConfigProvider extends ChangeNotifier {
   PlaybackMode get playbackMode;
   set playbackMode(PlaybackMode value);
 
+  PhotoSort get photoSort;
+  set photoSort(PhotoSort value);
+
+  bool get sortDescending;
+  set sortDescending(bool value);
+
   SmartShuffle get smartShuffle;
   set smartShuffle(SmartShuffle value);
 

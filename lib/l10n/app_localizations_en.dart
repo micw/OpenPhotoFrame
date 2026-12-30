@@ -69,6 +69,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playbackMode => 'Playback mode';
 
   @override
+  String get sorted => 'Sorted';
+
+  @override
+  String get sortBy => 'Sort by';
+
+  @override
+  String get sortFileName => 'File name';
+
+  @override
+  String get sortFolderAndName => 'Folder and file name';
+
+  @override
+  String get sortFileType => 'File type';
+
+  @override
+  String get sortDirection => 'Direction';
+
+  @override
+  String get ascending => 'Ascending';
+
+  @override
+  String get descending => 'Descending';
+
+  @override
   String get shuffle => 'Shuffle';
 
   @override

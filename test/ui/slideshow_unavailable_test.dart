@@ -210,6 +210,37 @@ void main() {
     config.dispose();
   });
 
+  test('sorted mode follows the displayed photo, not a pending draw or old history', () {
+    service.confirmDisplay(service.nextPhoto()!);
+    service.confirmDisplay(service.nextPhoto()!);
+    service.confirmDisplay(service.previousPhoto()!);
+    config
+      ..playbackMode = PlaybackMode.sorted
+      ..sortDescending = true;
+    expect(service.nextPhoto(), c);
+    // No confirmation: the interrupted preload must not advance the cursor.
+    expect(service.nextPhoto(), c);
+    service.confirmDisplay(c);
+    expect(service.previousPhoto(), a);
+    config.sortDescending = false;
+    expect(service.nextPhoto(), a);
+    config.playbackMode = PlaybackMode.shuffle;
+    expect(service.nextPhoto(currentPath: c.file.path), a);
+  });
+
+  test('a replacement at the same path anchors the updated date order', () {
+    config
+      ..playbackMode = PlaybackMode.sorted
+      ..photoSort = PhotoSort.firstSeen;
+    a.firstSeen = DateTime.utc(2010);
+    b.firstSeen = DateTime.utc(2020);
+    c.firstSeen = DateTime.utc(2022);
+    service.confirmDisplay(service.nextPhoto()!);
+    repository.photos[0] = _photo('a.jpg')..firstSeen = DateTime.utc(2021);
+    expect(service.nextPhoto(), c);
+    expect(service.previousPhoto(), b);
+  });
+
   test('switching to Shuffle drops forward history and avoids the current photo', () {
     expect(service.nextPhoto(), a);
     expect(service.nextPhoto(), b);
@@ -337,6 +368,50 @@ void main() {
   Iterable<PhotoEntry> liveSlides(WidgetTester tester) => tester
       .widgetList<PhotoSlide>(find.byType(PhotoSlide))
       .map((slide) => slide.photo);
+
+  testWidgets('sorted playback uses live neighbors after additions and deletion', (tester) async {
+    config.playbackMode = PlaybackMode.sorted;
+    repository.photos
+      ..clear()
+      ..addAll([c, a]);
+    for (final photo in [a, b, c]) {
+      await _cache(photo);
+    }
+    await start(tester);
+    visible(tester, a);
+    repository.photos.add(b);
+    repository.changes.add(null);
+    await tester.pumpAndSettle();
+    visible(tester, a);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    visible(tester, b);
+    repository.photos.remove(b);
+    repository.changes.add(null);
+    await tester.pumpAndSettle();
+    visible(tester, c);
+    await tester.tapAt(const Offset(750, 300));
+    await tester.pumpAndSettle();
+    visible(tester, a);
+    await tester.tapAt(const Offset(50, 300));
+    await tester.pumpAndSettle();
+    visible(tester, c);
+  });
+
+  testWidgets('sorted mode skips a broken neighbor in either direction', (tester) async {
+    config.playbackMode = PlaybackMode.sorted;
+    await _cache(a);
+    await _cache(c);
+    await start(tester);
+    visible(tester, a);
+    await tester.tapAt(const Offset(750, 300));
+    await tester.pumpAndSettle();
+    visible(tester, c);
+    await tester.tapAt(const Offset(50, 300));
+    await tester.pumpAndSettle();
+    visible(tester, a);
+    expect((b.file as _File).attempts, 2);
+  });
 
   testWidgets('shuffle keeps round progress through history and collection changes', (tester) async {
     config.playbackMode = PlaybackMode.shuffle;

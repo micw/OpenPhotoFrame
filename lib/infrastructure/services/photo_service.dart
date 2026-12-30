@@ -9,6 +9,7 @@ import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/photo_repository.dart';
 import '../../domain/models/display_schedule.dart';
 import '../../domain/models/photo_entry.dart';
+import '../../domain/models/photo_order.dart';
 import '../../domain/models/playback_mode.dart';
 import '../../domain/models/shuffle_deck.dart';
 
@@ -72,6 +73,7 @@ class PhotoService extends ChangeNotifier {
   int _historyIndex = -1;
   final ShuffleDeck _deck;
   PhotoEntry? _pendingDraw;
+  PhotoEntry? _displayed;
   PlaybackMode? _mode;
   
   // Directory change subscription
@@ -126,6 +128,7 @@ class PhotoService extends ChangeNotifier {
       // A real source change starts a fresh round. Rechecking access to the
       // same device album on resume must not reset its progress.
       _deck.reset();
+      _displayed = null;
       _onDirectoryChanged();
     });
     
@@ -435,14 +438,42 @@ class PhotoService extends ChangeNotifier {
       _deck.reset();
       _mode = mode;
       // Do not play ahead through the old mode after changing the order.
-      _history.length = _historyIndex + 1;
+      if (mode == PlaybackMode.sorted) {
+        // Sorted navigation follows neighbors, not the old random history.
+        _history.clear();
+        _historyIndex = -1;
+      } else {
+        _history.length = _historyIndex + 1;
+      }
     }
   }
 
-  /// A fresh shuffle draw stays provisional until [confirmDisplay].
+  PhotoEntry? _sortedNeighbor(
+    List<PhotoEntry> photos,
+    Set<String> failedPaths, {
+    bool backwards = false,
+  }) {
+    final order = PhotoOrder(
+      _configProvider.photoSort,
+      descending: _configProvider.sortDescending,
+    );
+    final displayed = _displayed;
+    final anchor = displayed == null ? null : photos.where(
+      (photo) => photo.file.path == displayed.file.path,
+    ).firstOrNull ?? displayed;
+    return order.adjacent(
+      photos,
+      current: anchor,
+      backwards: backwards,
+      failedPaths: failedPaths,
+    );
+  }
+
+  /// Shuffle draws and sorted positions stay provisional until [confirmDisplay].
   PhotoEntry? nextPhoto({Set<String> failedPaths = const {}, String? currentPath}) {
     _beginSelection();
     final photos = _repository.photos;
+    if (_mode == PlaybackMode.sorted) return _sortedNeighbor(photos, failedPaths);
     _pruneHistory(photos, failedPaths);
     // 1. If we are in the past, move forward in history
     if (_historyIndex < _history.length - 1) {
@@ -471,6 +502,8 @@ class PhotoService extends ChangeNotifier {
 
   /// History navigation and replacements at the same path are not new draws.
   void confirmDisplay(PhotoEntry photo) {
+    _displayed = photo;
+    if (_mode == PlaybackMode.sorted) photo.lastShown = _now();
     if (_mode != PlaybackMode.shuffle) return;
     final newDraw = identical(_pendingDraw, photo);
     _pendingDraw = null;
@@ -487,6 +520,9 @@ class PhotoService extends ChangeNotifier {
 
   PhotoEntry? previousPhoto({Set<String> failedPaths = const {}}) {
     _beginSelection();
+    if (_mode == PlaybackMode.sorted) {
+      return _sortedNeighbor(_repository.photos, failedPaths, backwards: true);
+    }
     final removedCurrent = _pruneHistory(_repository.photos, failedPaths);
     if (!removedCurrent && _historyIndex > 0) _historyIndex--;
     return _historyIndex >= 0 ? _history[_historyIndex] : null;

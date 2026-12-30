@@ -194,6 +194,54 @@ abstract class AppLocalizations {
   /// **'Playback mode'**
   String get playbackMode;
 
+  /// No description provided for @sorted.
+  ///
+  /// In en, this message translates to:
+  /// **'Sorted'**
+  String get sorted;
+
+  /// No description provided for @sortBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort by'**
+  String get sortBy;
+
+  /// No description provided for @sortFileName.
+  ///
+  /// In en, this message translates to:
+  /// **'File name'**
+  String get sortFileName;
+
+  /// No description provided for @sortFolderAndName.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder and file name'**
+  String get sortFolderAndName;
+
+  /// No description provided for @sortFileType.
+  ///
+  /// In en, this message translates to:
+  /// **'File type'**
+  String get sortFileType;
+
+  /// No description provided for @sortDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Direction'**
+  String get sortDirection;
+
+  /// No description provided for @ascending.
+  ///
+  /// In en, this message translates to:
+  /// **'Ascending'**
+  String get ascending;
+
+  /// No description provided for @descending.
+  ///
+  /// In en, this message translates to:
+  /// **'Descending'**
+  String get descending;
+
   /// No description provided for @shuffle.
   ///
   /// In en, this message translates to:

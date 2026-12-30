@@ -312,16 +312,47 @@ class JsonConfigService extends ConfigProvider {
   }
 
   @override
-  PlaybackMode get playbackMode => _config['playback_mode'] == 'shuffle'
-      ? PlaybackMode.shuffle
-      : PlaybackMode.smartShuffle;
+  PlaybackMode get playbackMode => switch (_config['playback_mode']) {
+    'shuffle' => PlaybackMode.shuffle,
+    'sorted' => PlaybackMode.sorted,
+    _ => PlaybackMode.smartShuffle,
+  };
 
   @override
   set playbackMode(PlaybackMode value) {
     _config['playback_mode'] = switch (value) {
       PlaybackMode.smartShuffle => 'smart_shuffle',
       PlaybackMode.shuffle => 'shuffle',
+      PlaybackMode.sorted => 'sorted',
     };
+  }
+
+  @override
+  PhotoSort get photoSort => switch (_config['photo_sort']) {
+    'file_name' => PhotoSort.fileName,
+    'file_type' => PhotoSort.fileType,
+    'modified' => PhotoSort.modified,
+    'first_seen' => PhotoSort.firstSeen,
+    _ => PhotoSort.folderAndName,
+  };
+
+  @override
+  set photoSort(PhotoSort value) {
+    _config['photo_sort'] = switch (value) {
+      PhotoSort.fileName => 'file_name',
+      PhotoSort.folderAndName => 'folder_and_name',
+      PhotoSort.fileType => 'file_type',
+      PhotoSort.modified => 'modified',
+      PhotoSort.firstSeen => 'first_seen',
+    };
+  }
+
+  @override
+  bool get sortDescending => _config['sort_descending'] == true;
+
+  @override
+  set sortDescending(bool value) {
+    _config['sort_descending'] = value;
   }
 
   @override

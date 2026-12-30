@@ -70,6 +70,30 @@ class AppLocalizationsDe extends AppLocalizations {
   String get playbackMode => 'Wiedergabemodus';
 
   @override
+  String get sorted => 'Sortiert';
+
+  @override
+  String get sortBy => 'Sortieren nach';
+
+  @override
+  String get sortFileName => 'Dateiname';
+
+  @override
+  String get sortFolderAndName => 'Ordner und Dateiname';
+
+  @override
+  String get sortFileType => 'Dateityp';
+
+  @override
+  String get sortDirection => 'Reihenfolge';
+
+  @override
+  String get ascending => 'Aufsteigend';
+
+  @override
+  String get descending => 'Absteigend';
+
+  @override
   String get shuffle => 'Shuffle';
 
   @override

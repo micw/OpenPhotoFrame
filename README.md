@@ -113,7 +113,7 @@ Tap the center of the screen during slideshow to open settings:
 |---------|-------------|
 | Slide Duration | How long each photo is shown (5 seconds to 30 minutes) |
 | Transition Duration | Crossfade animation speed (0.5-5 sec) |
-| Playback mode | Tap Smart Shuffle (default) to adjust the age bonus or choose Shuffle to see each photo once per round in random order. |
+| Playback mode | Tap the current mode to choose Smart Shuffle (default), Shuffle (once per round) or Sorted. Sort by filename, folder and filename, file extension, date modified or date added, in either direction. |
 | Sync Source | None or Nextcloud public share link |
 | Sync Interval | Auto-sync frequency (disabled, or 5-60 min) |
 | Delete Orphaned Files | Remove local photos deleted from server |
