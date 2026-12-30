@@ -188,6 +188,102 @@ abstract class AppLocalizations {
   /// **'Fill empty space with a blurred copy of the photo instead of black.'**
   String get softPhotoBackgroundHint;
 
+  /// No description provided for @smartShuffle.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart Shuffle'**
+  String get smartShuffle;
+
+  /// No description provided for @smartShuffleBasis.
+  ///
+  /// In en, this message translates to:
+  /// **'Calculate age from'**
+  String get smartShuffleBasis;
+
+  /// No description provided for @smartShuffleAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Date added'**
+  String get smartShuffleAdded;
+
+  /// No description provided for @smartShuffleModified.
+  ///
+  /// In en, this message translates to:
+  /// **'File modified'**
+  String get smartShuffleModified;
+
+  /// No description provided for @smartShuffleTimeSinceModified.
+  ///
+  /// In en, this message translates to:
+  /// **'Time since modified'**
+  String get smartShuffleTimeSinceModified;
+
+  /// No description provided for @smartShuffleStrength.
+  ///
+  /// In en, this message translates to:
+  /// **'Strength'**
+  String get smartShuffleStrength;
+
+  /// No description provided for @smartShuffleDuration.
+  ///
+  /// In en, this message translates to:
+  /// **'Bonus duration'**
+  String get smartShuffleDuration;
+
+  /// No description provided for @smartShuffleDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{days, plural, =0{At start} =1{1 day} other{{days} days}}'**
+  String smartShuffleDays(num days);
+
+  /// No description provided for @smartShuffleWeeks.
+  ///
+  /// In en, this message translates to:
+  /// **'{weeks, plural, =1{1 week} other{{weeks} weeks}}'**
+  String smartShuffleWeeks(num weeks);
+
+  /// No description provided for @smartShuffleYears.
+  ///
+  /// In en, this message translates to:
+  /// **'{years, plural, =1{1 year} other{{years} years}}'**
+  String smartShuffleYears(num years);
+
+  /// No description provided for @smartShuffleExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'More recent dates get more weight. The bonus fades exponentially. After the selected duration, 99% of the bonus is gone.'**
+  String get smartShuffleExplanation;
+
+  /// No description provided for @smartShuffleWeightHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Weights are relative to the base weight (1×). A weight of 2× doesn’t mean a photo will appear twice as often. Repeat protection still applies.'**
+  String get smartShuffleWeightHint;
+
+  /// No description provided for @smartShuffleTimeSinceAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Time since added'**
+  String get smartShuffleTimeSinceAdded;
+
+  /// No description provided for @smartShuffleWeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Weight'**
+  String get smartShuffleWeight;
+
+  /// No description provided for @resetDefaults.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset to defaults'**
+  String get resetDefaults;
+
+  /// No description provided for @apply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply'**
+  String get apply;
+
   /// No description provided for @unitMinutes.
   ///
   /// In en, this message translates to:

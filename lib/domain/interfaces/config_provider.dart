@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/slide_background.dart';
+import '../models/smart_shuffle.dart';
 import '../models/update_channel.dart';
 
 abstract class ConfigProvider extends ChangeNotifier {
@@ -22,6 +23,9 @@ abstract class ConfigProvider extends ChangeNotifier {
 
   SlideBackground get slideBackground;
   set slideBackground(SlideBackground value);
+
+  SmartShuffle get smartShuffle;
+  set smartShuffle(SmartShuffle value);
 
   // Sync settings
   int get syncIntervalMinutes; // 0 = disabled, otherwise interval in minutes

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
+import 'package:open_photo_frame/domain/models/smart_shuffle.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 
 void main() {
@@ -59,6 +60,61 @@ void main() {
 
   File configFile() => File('${configDirectory().path}/config.json');
   File backupFile() => File('${configFile().path}.bak');
+
+  test('legacy config uses smart shuffle defaults without migration', () async {
+    await configDirectory().create(recursive: true);
+    const legacy = '{"slide_duration_seconds":42}';
+    await configFile().writeAsString(legacy);
+    final service = createService();
+    await service.load();
+
+    expect(service.smartShuffle.timeBasis, ShuffleTimeBasis.firstSeen);
+    expect(service.smartShuffle.strength, 20);
+    expect(service.smartShuffle.durationDays, 30);
+    expect(service.slideDurationSeconds, 42);
+    expect(await configFile().readAsString(), legacy);
+  });
+
+  test('invalid smart shuffle values fall back independently', () async {
+    await configDirectory().create(recursive: true);
+    for (final (stored, strength, days) in [
+      (false, 20, 30),
+      ({'strength': '5', 'duration_days': 7}, 20, 7),
+      ({'strength': 5, 'duration_days': -1, 'time_basis': 'other'}, 5, 30),
+    ]) {
+      await configFile().writeAsString(jsonEncode({'smart_shuffle': stored}));
+      final service = createService();
+      await service.load();
+
+      expect(service.lastLoadResult.state, ConfigLoadState.clean);
+      expect(service.smartShuffle.timeBasis, ShuffleTimeBasis.firstSeen);
+      expect(service.smartShuffle.strength, strength);
+      expect(service.smartShuffle.durationDays, days);
+    }
+  });
+
+  test('smart shuffle round trips as a nested object', () async {
+    final service = createService();
+    await service.load();
+    service.smartShuffle = const SmartShuffle(
+      strength: 50,
+      durationDays: 14,
+      timeBasis: ShuffleTimeBasis.modified,
+    );
+    await service.save();
+
+    final saved = jsonDecode(await configFile().readAsString());
+    expect(saved['smart_shuffle'], {
+      'strength': 50,
+      'duration_days': 14,
+      'time_basis': 'modified',
+    });
+    final reloaded = createService();
+    await reloaded.load();
+    expect(reloaded.smartShuffle.timeBasis, ShuffleTimeBasis.modified);
+    expect(reloaded.smartShuffle.strength, 50);
+    expect(reloaded.smartShuffle.durationDays, 14);
+  });
 
   test('battery options default off and persist separately', () async {
     final config = createService();

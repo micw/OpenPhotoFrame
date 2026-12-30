@@ -10,6 +10,7 @@ import 'package:open_photo_frame/domain/interfaces/photo_catalog.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/models/update_channel.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
+import 'package:open_photo_frame/domain/models/smart_shuffle.dart';
 import 'package:open_photo_frame/infrastructure/database/photo_dao.dart';
 import 'package:open_photo_frame/infrastructure/repositories/hybrid_photo_repository.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -53,6 +54,9 @@ class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
 
   @override
   SlideBackground slideBackground = SlideBackground.softPhoto;
+
+  @override
+  SmartShuffle smartShuffle = const SmartShuffle();
 
   @override
   int get syncIntervalMinutes => 0;

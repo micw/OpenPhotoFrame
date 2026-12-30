@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
 import 'package:open_photo_frame/domain/models/slide_background.dart';
+import 'package:open_photo_frame/domain/models/smart_shuffle.dart';
 import 'package:open_photo_frame/domain/models/update_channel.dart';
 import 'package:open_photo_frame/infrastructure/services/android_runtime_settings_sync.dart';
 import 'package:open_photo_frame/infrastructure/services/app_initializer.dart';
@@ -52,6 +53,9 @@ class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
 
   @override
   SlideBackground slideBackground = SlideBackground.softPhoto;
+
+  @override
+  SmartShuffle smartShuffle = const SmartShuffle();
 
   @override
   int get syncIntervalMinutes => 0;

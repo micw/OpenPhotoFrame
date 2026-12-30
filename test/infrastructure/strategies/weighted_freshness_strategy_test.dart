@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/models/photo_entry.dart';
+import 'package:open_photo_frame/domain/models/smart_shuffle.dart';
 import 'package:open_photo_frame/infrastructure/strategies/weighted_freshness_strategy.dart';
 
 class _TestRandom implements Random {
@@ -25,7 +26,7 @@ void main() {
 
   WeightedFreshnessStrategy makeStrategy({
     double? draw,
-    double factor = 50,
+    int strength = 20,
     int samples = 1,
   }) {
     // Sweep the midpoint of each equal-sized slice of the unit interval.
@@ -33,7 +34,7 @@ void main() {
     return WeightedFreshnessStrategy(
       now: () => now,
       random: _TestRandom(() => draw ?? ((index++ % samples) + 0.5) / samples),
-      factor: factor,
+      settings: () => SmartShuffle(strength: strength),
     );
   }
 
@@ -66,7 +67,7 @@ void main() {
         ..firstSeen = now.subtract(const Duration(days: 1));
       expect(strategy.nextPhoto([photo]), same(photo));
       expect(photo.lastShown, now);
-      expect(photo.weight, 26);
+      expect(photo.weight, closeTo(17.2962220732, 1e-8));
     });
 
     test('prefers a newly added old file over a recently modified one', () {
@@ -79,9 +80,29 @@ void main() {
       )..firstSeen = now;
 
       expect(makeStrategy(draw: 0.5).nextPhoto([existing, added]), same(added));
-      expect(existing.weight, 7.25);
-      expect(added.weight, 51);
+      expect(existing.weight, closeTo(7.48764286, 1e-8));
+      expect(added.weight, 20);
       expect(added.date, DateTime.utc(2000));
+    });
+
+    test('changing the time basis reverses the preference without rewriting dates', () {
+      final old = now.subtract(const Duration(days: 365));
+      final recentEdit = createPhotos(1).single..firstSeen = old;
+      final newArrival = createPhotos(1, dayOffset: 365).single..firstSeen = now;
+      final photos = [recentEdit, newArrival];
+      for (final basis in ShuffleTimeBasis.values) {
+        final active = WeightedFreshnessStrategy(
+          settings: () => SmartShuffle(timeBasis: basis),
+          now: () => now,
+          random: _TestRandom(() => 0.5),
+        );
+        final byArrival = basis == ShuffleTimeBasis.firstSeen;
+        expect(active.nextPhoto(photos), same(byArrival ? newArrival : recentEdit));
+        active.nextPhoto([newArrival]);
+        expect(newArrival.weight, closeTo(byArrival ? 20 : 1, 1e-8));
+      }
+      expect(newArrival.firstSeen, now);
+      expect(newArrival.date, old);
     });
 
     test('should prefer newer photos without excluding old ones', () {
@@ -89,10 +110,10 @@ void main() {
       final oldPhotos = createPhotos(5, dayOffset: 365);
       final allPhotos = [...photos, ...oldPhotos];
 
-      // The first five photos own about 95% of the weighted interval,
+      // The first five photos own about 94% of the weighted interval,
       // not the 50% they would receive under uniform selection.
-      expect(makeStrategy(draw: 0.94).nextPhoto(allPhotos), same(photos.last));
-      expect(makeStrategy(draw: 0.96).nextPhoto(allPhotos), same(oldPhotos.first));
+      expect(makeStrategy(draw: 0.93).nextPhoto(allPhotos), same(photos.last));
+      expect(makeStrategy(draw: 0.945).nextPhoto(allPhotos), same(oldPhotos.first));
     });
 
     test('should respect count-based cooldown', () {
@@ -134,11 +155,10 @@ void main() {
       // Trigger weight calculation by selecting
       strategy.nextPhoto(photos);
 
-      // Check weight formula: W(t) = 50/(t+1) + 1
-      expect(today.weight, closeTo(51.0, 0.1)); // 50/1 + 1
-      expect(yesterday.weight, closeTo(26.0, 0.1)); // 50/2 + 1
-      expect(oneWeekAgo.weight, closeTo(7.25, 0.1)); // 50/8 + 1
-      expect(oneYearAgo.weight, closeTo(1.14, 0.1)); // 50/366 + 1
+      expect(today.weight, 20);
+      expect(yesterday.weight, closeTo(17.2962220732, 1e-8));
+      expect(oneWeekAgo.weight, closeTo(7.48764286, 1e-8));
+      expect(oneYearAgo.weight, closeTo(1, 1e-8));
     });
 
     test('should handle edge case: only one photo', () {
@@ -174,24 +194,58 @@ void main() {
       }
     });
 
-    test('should use configured factor parameter', () {
+    test('uses the configured strength', () {
       final recent = createPhotos(1).single;
       final old = createPhotos(1, dayOffset: 100).single;
       final photos = [recent, old];
 
-      // The same draw falls inside the recent photo's share at factor 100
-      // (~98%), but outside it at factor 10 (~91%).
-      final high = makeStrategy(factor: 100, draw: 0.95);
-      final low = makeStrategy(factor: 10, draw: 0.95);
+      // The same draw falls inside the recent photo's share at strength 100
+      // (~99%), but outside it at strength 10 (~91%).
+      final high = makeStrategy(strength: 100, draw: 0.95);
+      final low = makeStrategy(strength: 10, draw: 0.95);
       expect(high.nextPhoto(photos), same(recent));
       expect(low.nextPhoto(photos), same(old));
+    });
+
+    test('changes take effect on the next draw without resetting history', () {
+      var settings = const SmartShuffle();
+      var reads = 0;
+      final active = WeightedFreshnessStrategy(
+        settings: () {
+          reads++;
+          return settings;
+        },
+        now: () => now,
+        random: _TestRandom(() => 0),
+      );
+      final photos = createPhotos(3);
+      expect(active.nextPhoto(photos), same(photos[0]));
+      expect(photos[0].weight, 20);
+      settings = const SmartShuffle(strength: 5, durationDays: 1);
+      expect(active.nextPhoto(photos), same(photos[1]));
+      expect(photos[1].weight, closeTo(1.04, 1e-9));
+      expect(reads, 2);
+    });
+
+    test('a one-day bonus decays within the day', () {
+      final photo = createPhotos(1).single;
+      var clock = now;
+      final active = WeightedFreshnessStrategy(
+        settings: () => const SmartShuffle(durationDays: 1),
+        now: () => clock,
+      );
+      active.nextPhoto([photo]);
+      expect(photo.weight, 20);
+      clock = now.add(const Duration(hours: 12));
+      active.nextPhoto([photo]);
+      expect(photo.weight, closeTo(2.9, 1e-9));
     });
 
     test('clamps a future first-seen date to age zero', () {
       final photo = createPhotos(1, dayOffset: 365).single
         ..firstSeen = now.add(const Duration(days: 10));
       strategy.nextPhoto([photo]);
-      expect(photo.weight, 51);
+      expect(photo.weight, 20);
     });
   });
 
@@ -341,8 +395,8 @@ void main() {
       // At history index 1 of 8 its share drops from 1/9 to about 4.6%.
       // The same 8% draw now skips it and the hard-excluded second photo.
       expect(strategy.nextPhoto(photos), same(photos[2]));
-      expect(photos[0].weight, closeTo(51 * 0.3875, 1e-9));
-      expect(photos[2].weight, 51);
+      expect(photos[0].weight, closeTo(20 * 0.3875, 1e-9));
+      expect(photos[2].weight, 20);
     });
 
     test('should balance equal-age photos even with cooldown', () {

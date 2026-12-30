@@ -1,25 +1,26 @@
 import 'dart:math';
 import '../../domain/interfaces/playlist_strategy.dart';
 import '../../domain/models/photo_entry.dart';
+import '../../domain/models/smart_shuffle.dart';
 
 class WeightedFreshnessStrategy implements PlaylistStrategy {
   final Random _random;
   final DateTime Function() _now;
   
-  // Configuration
-  final double factor;
-  final double baseWeight;
-  
+  final SmartShuffle Function() _settings;
+
   // Internal state for count-based cooldown
   final List<PhotoEntry> _recentlyShown = [];
 
   WeightedFreshnessStrategy({
-    this.factor = 50.0,
-    this.baseWeight = 1.0,
+    SmartShuffle Function()? settings,
     Random? random,
     DateTime Function()? now,
-  }) : _random = random ?? Random(),
+  }) : _settings = settings ?? _defaults,
+       _random = random ?? Random(),
        _now = now ?? DateTime.now;
+
+  static SmartShuffle _defaults() => const SmartShuffle();
 
   @override
   String get id => 'weighted_freshness';
@@ -30,9 +31,23 @@ class WeightedFreshnessStrategy implements PlaylistStrategy {
   @override
   PhotoEntry? nextPhoto(List<PhotoEntry> availablePhotos) {
     if (availablePhotos.isEmpty) return null;
+    // Read one consistent snapshot per draw, without resetting the cooldown
+    // when the user changes settings or the repository publishes new photos.
+    final settings = _settings();
+    final now = _now();
+    double weightFor(PhotoEntry photo) {
+      final date = switch (settings.timeBasis) {
+        ShuffleTimeBasis.firstSeen => photo.firstSeen,
+        ShuffleTimeBasis.modified => photo.date,
+      };
+      return settings.weightAt(
+        now.difference(date).inMicroseconds / Duration.microsecondsPerDay,
+      );
+    }
+
     if (availablePhotos.length == 1) {
       final photo = availablePhotos.first;
-      photo.weight = _calculateWeight(photo.firstSeen);
+      photo.weight = weightFor(photo);
       _trackSelection(photo);
       return photo;
     }
@@ -54,7 +69,7 @@ class WeightedFreshnessStrategy implements PlaylistStrategy {
     // 2. Calculate Weights with Soft Cooldown penalty
     double totalWeight = 0;
     for (var photo in candidates) {
-      double weight = _calculateWeight(photo.firstSeen);
+      double weight = weightFor(photo);
       
       // Apply soft cooldown penalty
       final posInHistory = _recentlyShown.indexOf(photo);
@@ -119,12 +134,5 @@ class WeightedFreshnessStrategy implements PlaylistStrategy {
     if (_recentlyShown.length > 100) {
       _recentlyShown.removeLast();
     }
-  }
-
-  double _calculateWeight(DateTime date) {
-    final ageInDays = _now().difference(date).inDays;
-    // Ensure age is non-negative (in case of future dates)
-    final age = max(0, ageInDays);
-    return (factor / (age + 1)) + baseWeight;
   }
 }

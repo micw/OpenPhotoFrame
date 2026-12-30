@@ -156,8 +156,8 @@ void main() {
       expect(late.firstSeen, discovered);
       expect(initial.firstSeen, time);
       WeightedFreshnessStrategy(now: () => discovered).nextPhoto(photos);
-      expect(late.weight, 51);
-      expect(initial.weight, closeTo(1 + 50 / 364, 1e-9));
+      expect(late.weight, 20);
+      expect(initial.weight, closeTo(1, 1e-9));
     },
   );
 
