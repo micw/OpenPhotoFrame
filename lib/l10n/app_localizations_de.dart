@@ -9,6 +9,41 @@ class AppLocalizationsDe extends AppLocalizations {
   AppLocalizationsDe([String locale = 'de']) : super(locale);
 
   @override
+  String get migrationTitle => 'Fotos werden vorbereitet';
+
+  @override
+  String get migrationExplanation =>
+      'Diese einmalige Aktualisierung deiner Fotosammlung kann einige Minuten dauern.';
+
+  @override
+  String get migrationSearching => 'Fotos werden gesucht…';
+
+  @override
+  String get migrationChecking => 'Fotos werden geprüft…';
+
+  @override
+  String get migrationMoving => 'Fotos werden neu geordnet…';
+
+  @override
+  String migrationProgress(int completed, int total, int percent) {
+    final intl.NumberFormat completedNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String completedString = completedNumberFormat.format(completed);
+    final intl.NumberFormat totalNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return '$completedString von $totalString verarbeitet · $percent %';
+  }
+
+  @override
+  String get startupErrorTitle => 'OpenPhotoFrame konnte nicht starten';
+
+  @override
+  String get startupErrorAdvice =>
+      'Prüfe, ob auf deinem Gerät genügend Speicherplatz frei ist, und starte die App neu.';
+
+  @override
   String get settings => 'Einstellungen';
 
   @override

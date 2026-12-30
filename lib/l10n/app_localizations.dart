@@ -98,6 +98,54 @@ abstract class AppLocalizations {
     Locale('en'),
   ];
 
+  /// No description provided for @migrationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing photos'**
+  String get migrationTitle;
+
+  /// No description provided for @migrationExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'This one-time update to your photo library may take a few minutes.'**
+  String get migrationExplanation;
+
+  /// No description provided for @migrationSearching.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for photos…'**
+  String get migrationSearching;
+
+  /// No description provided for @migrationChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking photos…'**
+  String get migrationChecking;
+
+  /// No description provided for @migrationMoving.
+  ///
+  /// In en, this message translates to:
+  /// **'Organizing photos…'**
+  String get migrationMoving;
+
+  /// No description provided for @migrationProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{completed} of {total} processed · {percent}%'**
+  String migrationProgress(int completed, int total, int percent);
+
+  /// No description provided for @startupErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'OpenPhotoFrame couldn’t start'**
+  String get startupErrorTitle;
+
+  /// No description provided for @startupErrorAdvice.
+  ///
+  /// In en, this message translates to:
+  /// **'Check that your device has enough free storage, then restart the app.'**
+  String get startupErrorAdvice;
+
   /// No description provided for @settings.
   ///
   /// In en, this message translates to:

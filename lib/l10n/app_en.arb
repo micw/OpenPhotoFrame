@@ -1,6 +1,22 @@
 {
   "@@locale": "en",
   
+  "migrationTitle": "Preparing photos",
+  "migrationExplanation": "This one-time update to your photo library may take a few minutes.",
+  "migrationSearching": "Looking for photos…",
+  "migrationChecking": "Checking photos…",
+  "migrationMoving": "Organizing photos…",
+  "migrationProgress": "{completed} of {total} processed · {percent}%",
+  "@migrationProgress": {
+    "placeholders": {
+      "completed": {"type": "int", "format": "decimalPattern"},
+      "total": {"type": "int", "format": "decimalPattern"},
+      "percent": {"type": "int"}
+    }
+  },
+  "startupErrorTitle": "OpenPhotoFrame couldn’t start",
+  "startupErrorAdvice": "Check that your device has enough free storage, then restart the app.",
+
   "settings": "Settings",
   
   "sectionSlideshow": "Slideshow",

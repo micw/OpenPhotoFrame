@@ -1,6 +1,15 @@
 {
   "@@locale": "de",
   
+  "migrationTitle": "Fotos werden vorbereitet",
+  "migrationExplanation": "Diese einmalige Aktualisierung deiner Fotosammlung kann einige Minuten dauern.",
+  "migrationSearching": "Fotos werden gesucht…",
+  "migrationChecking": "Fotos werden geprüft…",
+  "migrationMoving": "Fotos werden neu geordnet…",
+  "migrationProgress": "{completed} von {total} verarbeitet · {percent} %",
+  "startupErrorTitle": "OpenPhotoFrame konnte nicht starten",
+  "startupErrorAdvice": "Prüfe, ob auf deinem Gerät genügend Speicherplatz frei ist, und starte die App neu.",
+
   "settings": "Einstellungen",
   
   "sectionSlideshow": "Diashow",
