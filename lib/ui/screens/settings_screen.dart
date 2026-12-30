@@ -17,6 +17,7 @@ import '../../infrastructure/services/photo_service.dart';
 import '../../infrastructure/services/local_storage_provider.dart';
 import '../../infrastructure/services/native_updater_service.dart';
 import '../widgets/update_settings_section.dart';
+import '../widgets/device_album_picker.dart';
 import '../../infrastructure/services/webdav_source_config.dart';
 import '../../infrastructure/services/webdav_sync_service.dart';
 import '../../infrastructure/services/autostart_service.dart';
@@ -842,65 +843,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 Text(AppLocalizations.of(context)!.loadingAlbums),
               ],
             )
-          else if (_availableAlbums.isEmpty)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    AppLocalizations.of(context)!.tapToLoadAlbums,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: _loadDeviceAlbums,
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: Text(AppLocalizations.of(context)!.load),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-              ],
-            )
           else
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    value: _selectedAlbumId,
-                    decoration: InputDecoration(
-                      labelText: AppLocalizations.of(context)!.photoAlbum,
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    ),
-                    items: [
-                      DropdownMenuItem<String>(
-                        value: null,
-                        child: Text(AppLocalizations.of(context)!.allPhotos),
-                      ),
-                      ..._availableAlbums.map((album) => DropdownMenuItem<String>(
-                        value: album.id,
-                        child: Text(album.name),
-                      )),
-                    ],
-                    onChanged: (value) {
-                      setState(() => _selectedAlbumId = value);
-                      _onAlbumSelected(value);
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  onPressed: _loadDeviceAlbums,
-                  icon: const Icon(Icons.refresh, size: 20),
-                  tooltip: AppLocalizations.of(context)!.refreshAlbums,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                ),
-              ],
+            DeviceAlbumPicker(
+              albums: _availableAlbums,
+              selectedId: _selectedAlbumId,
+              reload: _loadDeviceAlbums,
+              onChanged: (id) {
+                setState(() => _selectedAlbumId = id);
+                _onAlbumSelected(id);
+              },
             ),
         ],
       ),

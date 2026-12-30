@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/metadata_provider.dart';
@@ -24,11 +25,15 @@ class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
   @override
   String activeSourceType = '';
 
-  @override
-  Map<String, dynamic> getSourceConfig(String type) => {};
+  Map<String, dynamic> sourceConfig = {};
 
   @override
-  void setSourceConfig(String type, Map<String, dynamic> config) {}
+  Map<String, dynamic> getSourceConfig(String type) => sourceConfig;
+
+  @override
+  void setSourceConfig(String type, Map<String, dynamic> config) {
+    sourceConfig = config;
+  }
 
   @override
   int get slideDurationSeconds => 600;
@@ -246,10 +251,30 @@ class _Asset extends AssetEntity {
         modifiedDateSecond: 123,
       );
 
-  File? localFile;
+  final File? localFile;
 
   @override
   Future<File?> get file async => localFile;
+}
+
+class _Album extends AssetPathEntity {
+  _Album(String id, this.asset, {this.pending}) : super(id: id, name: id);
+
+  final AssetEntity? asset;
+  final Completer<int>? pending;
+  final queried = Completer<void>();
+
+  @override
+  Future<int> get assetCountAsync async {
+    if (!queried.isCompleted) queried.complete();
+    return pending?.future ?? (asset == null ? 0 : 1);
+  }
+
+  @override
+  Future<List<AssetEntity>> getAssetListRange({
+    required int start,
+    required int end,
+  }) async => [asset!];
 }
 
 class _DeviceRepository extends HybridPhotoRepository {
@@ -259,15 +284,21 @@ class _DeviceRepository extends HybridPhotoRepository {
     required super.configProvider,
     required super.catalog,
     required super.sourceKey,
-    required this.asset,
+    required this.albums,
   });
 
-  AssetEntity? asset;
+  List<_Album>? albums;
 
   @override
-  Future<List<AssetEntity>> loadMediaStoreAssets() async => [
-    if (asset != null) asset!,
-  ];
+  bool supportsMediaStoreNotifications = false;
+
+  int scans = 0;
+
+  @override
+  Future<List<AssetPathEntity>?> loadMediaStoreAlbums() async {
+    scans++;
+    return albums;
+  }
 }
 
 void main() {
@@ -476,23 +507,189 @@ void main() {
       expect(catalog.find(source, 'a.jpg'), isNull);
     });
 
+    _DeviceRepository useDevice(List<_Album>? albums, {String? selected}) {
+      config.activeSourceType = 'device_photos';
+      config.setSourceConfig('device_photos', {'albumId': selected});
+      source = 'device';
+      repository.dispose();
+      final device = _DeviceRepository(
+        storageProvider: storageProvider,
+        metadataProvider: FakeMetadataProvider(),
+        configProvider: config,
+        catalog: catalog,
+        sourceKey: () => source,
+        albums: albums,
+      );
+      repository = device;
+      return device;
+    }
+
+    group('MediaStore notifications', () {
+      const channel = MethodChannel('com.fluttercandies/photo_manager');
+      const notifications = MethodChannel('com.fluttercandies/photo_manager/notify');
+      late TestDefaultBinaryMessenger messenger;
+      late List<bool> updates;
+
+      setUp(() {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        updates = [];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'notify');
+          updates.add(call.arguments['notify'] as bool);
+          return null;
+        });
+      });
+
+      tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      Future<void> change() async {
+        await messenger.handlePlatformMessage(
+          notifications.name,
+          notifications.codec.encodeMethodCall(const MethodCall('change')),
+          null,
+        );
+      }
+
+      test('native changes refresh once and drop cached photos on access loss', () async {
+        final file = await File('${tempDir.path}/cache.jpg').writeAsString('image');
+        final device = useDevice([_Album('family', _Asset(file))], selected: 'family')
+          ..supportsMediaStoreNotifications = true;
+        await device.initialize();
+        expect(device.photos, hasLength(1));
+        expect(updates, [true]);
+        final pending = Completer<int>();
+        final slow = _Album('family', _Asset(file), pending: pending);
+        device.albums = [slow];
+        final stale = device.refresh();
+        await slow.queried.future;
+        device.albums = null;
+        final changed = device.onPhotosChanged.first;
+        await change();
+        await change();
+        pending.complete(1);
+        await stale;
+        await changed.timeout(const Duration(seconds: 2));
+        expect(device.photos, isEmpty);
+        expect(device.scans, 3);
+
+        await change();
+        await device.reinitialize();
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        expect(device.scans, 4);
+        expect(updates, [true, false, true]);
+        final stopped = PhotoManager.notifyStream.first;
+        device.dispose();
+        expect(await stopped, isFalse);
+        expect(updates, [true, false, true, false]);
+      });
+
+      test('a late native start is stopped before the next start', () async {
+        final starting = Completer<void>();
+        final proceed = Completer<void>();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          updates.add(call.arguments['notify'] as bool);
+          if (updates.length == 1) {
+            starting.complete();
+            await proceed.future;
+          }
+          return null;
+        });
+        final device = useDevice([])..supportsMediaStoreNotifications = true;
+        final stale = device.initialize();
+        await starting.future;
+        final next = device.reinitialize();
+        await Future<void>.delayed(Duration.zero);
+        expect(updates, [true]);
+        proceed.complete();
+        await Future.wait([stale, next]);
+        expect(updates, [true, false, true]);
+        expect(device.scans, 1);
+        final stopped = PhotoManager.notifyStream.first;
+        device.dispose();
+        expect(await stopped, isFalse);
+      });
+
+      test('missing native channel does not block scans or break cleanup', () async {
+        messenger.setMockMethodCallHandler(channel, null);
+        final device = useDevice([])..supportsMediaStoreNotifications = true;
+        await device.initialize();
+        await device.reinitialize();
+        expect(device.scans, 2);
+        device.dispose();
+      });
+    });
+
+    for (final denied in [true, false]) {
+      test('inaccessible selection never initializes or widens (denied=$denied)', () async {
+        final file = await File('${tempDir.path}/cache.jpg').writeAsString('image');
+        final all = _Album('recent', _Asset(file));
+        final missing = denied ? null : [all];
+        final device = useDevice(missing, selected: 'family');
+        await device.initialize();
+        expect(device.photos, isEmpty);
+        expect(config.sourceConfig['albumId'], 'family');
+
+        device.albums = [all, _Album('family', _Asset(file))];
+        await device.refresh();
+        expect(device.photos.single.firstSeen, device.photos.single.date.toUtc());
+        expect(all.queried.isCompleted, isFalse);
+
+        device.albums = missing;
+        await device.refresh();
+        expect(device.photos, isEmpty);
+        expect(all.queried.isCompleted, isFalse);
+      });
+    }
+
+    test('a failed asset query clears cached device photos and notifies', () async {
+      final file = await File('${tempDir.path}/cache.jpg').writeAsString('image');
+      final album = _Album('family', _Asset(file));
+      final device = useDevice([album], selected: album.id);
+      await device.initialize();
+      expect(device.photos, hasLength(1));
+      final changed = device.onPhotosChanged.first;
+      final pending = Completer<int>();
+      final failed = _Album(album.id, album.asset, pending: pending);
+      device.albums = [failed];
+      final scan = device.refresh();
+      await failed.queried.future;
+      pending.completeError(StateError('lost access'));
+      await scan;
+      expect(device.photos, isEmpty);
+      await changed;
+    });
+
+    test('a stale all-photos scan cannot replace an empty selection', () async {
+      final file = await File('${tempDir.path}/cache.jpg').writeAsString('image');
+      final all = _Album('recent', _Asset(file));
+      final device = useDevice([all, _Album('family', null)]);
+      await device.initialize();
+      expect(device.photos, hasLength(1));
+      final pending = Completer<int>();
+      final slow = _Album(all.id, all.asset, pending: pending);
+      device.albums = [slow];
+      final stale = device.refresh();
+      await slow.queried.future;
+      final empty = _Album('family', null);
+      device.albums = [all, empty];
+      final changed = device.onPhotosChanged.take(2).toList();
+      device.setSelectedAlbum('family');
+      expect(device.photos, isEmpty);
+      await changed;
+      pending.complete(1);
+      await stale;
+      expect(device.photos, isEmpty);
+      expect(empty.queried.isCompleted, isTrue);
+    });
+
     test(
       'MediaStore observes the asset id and real bytes, not pixels',
       () async {
-        config.activeSourceType = 'device_photos';
-        source = 'device';
-        repository.dispose();
         final file = await File(
           '${tempDir.path}/cache.jpg',
         ).writeAsString('image');
-        repository = _DeviceRepository(
-          storageProvider: storageProvider,
-          metadataProvider: FakeMetadataProvider(),
-          configProvider: config,
-          catalog: catalog,
-          sourceKey: () => source,
-          asset: _Asset(file),
-        );
+        useDevice([_Album('recent', _Asset(file))]);
         await repository.initialize();
         expect(repository.photos.single.sizeBytes, 5);
         expect(catalog.find(source, '42')!.sizeBytes, 5);
@@ -506,28 +703,15 @@ void main() {
       test(
         'unavailable MediaStore ID vs genuinely empty album (listed=$listed)',
         () async {
-          config.activeSourceType = 'device_photos';
-          source = 'device';
-          repository.dispose();
           final file = await File(
             '${tempDir.path}/cache.jpg',
           ).writeAsString('image');
-          final asset = _Asset(file);
-          final device = _DeviceRepository(
-            storageProvider: storageProvider,
-            metadataProvider: FakeMetadataProvider(),
-            configProvider: config,
-            catalog: catalog,
-            sourceKey: () => source,
-            asset: asset,
-          );
-          repository = device;
-          asset.localFile = null;
-          if (!listed) device.asset = null;
+          final asset = _Asset(null);
+          final album = _Album('family', listed ? asset : null);
+          final device = useDevice([album], selected: album.id);
           await repository.initialize();
           expect(repository.photos, isEmpty);
-          asset.localFile = file;
-          device.asset = asset;
+          device.albums = [_Album(album.id, _Asset(file))];
           await repository.refresh();
           expect(
             catalog.firstSeenAt(source, '42'),

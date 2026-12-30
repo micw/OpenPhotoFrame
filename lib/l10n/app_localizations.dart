@@ -368,6 +368,12 @@ abstract class AppLocalizations {
   /// **'All Photos'**
   String get allPhotos;
 
+  /// No description provided for @albumUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected album unavailable'**
+  String get albumUnavailable;
+
   /// No description provided for @refreshAlbums.
   ///
   /// In en, this message translates to:

@@ -143,6 +143,12 @@ class PhotoService extends ChangeNotifier {
     }
   }
   
+  void recheckDeviceAlbum() {
+    if (!_disposed && _configProvider.activeSourceType == 'device_photos') {
+      unawaited(_onDirectoryChanged());
+    }
+  }
+
   /// Called when the photo directory changes (e.g., user selected different folder)
   Future<void> _onDirectoryChanged() async {
     _log.info("Photo directory changed, reinitializing...");

@@ -161,6 +161,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get allPhotos => 'Alle Fotos';
 
   @override
+  String get albumUnavailable => 'Gewähltes Album nicht verfügbar';
+
+  @override
   String get refreshAlbums => 'Alben aktualisieren';
 
   @override
