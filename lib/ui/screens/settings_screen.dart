@@ -362,6 +362,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       config.setSourceConfig('nextcloud_link', newWebDavSourceConfig.toMap());
     }
 
+    // A completed back gesture may dispose Settings while the save is pending.
+    final photoService = newSyncSourceConfigured ? context.read<PhotoService>() : null;
+
     // Sync autostart setting to SharedPreferences for BootReceiver
     await AutostartService.setEnabled(_autostartOnBoot);
     
@@ -371,23 +374,44 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     await config.save();
     
     // A configured source can fetch immediately during the day.
-    if (newSyncSourceConfigured) {
-      final photoService = context.read<PhotoService>();
-      photoService.sourceConfigured();
+    photoService?.sourceConfigured();
+  }
+
+  bool _savingOnExit = false;
+
+  Future<void> _saveAndClose({bool didPop = false}) async {
+    if (_savingOnExit) return;
+    final route = ModalRoute.of(context);
+    if (!didPop && route?.isCurrent != true) return;
+
+    _savingOnExit = true;
+    try {
+      await _saveSettings();
+      if (!didPop && mounted && route?.isCurrent == true) {
+        Navigator.of(context).pop();
+      }
+    } finally {
+      _savingOnExit = false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    return PopScope<void>(
+      // Cupertino's edge swipe requires canPop; Android back can wait for save.
+      canPop: Theme.of(context).platform == TargetPlatform.iOS,
+      onPopInvokedWithResult: (didPop, _) => _saveAndClose(didPop: didPop),
+      child: _buildScaffold(context),
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(AppLocalizations.of(context)!.settings),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () async {
-            await _saveSettings();
-            if (mounted) Navigator.of(context).pop();
-          },
+          onPressed: _saveAndClose,
         ),
       ),
       body: ListView(
