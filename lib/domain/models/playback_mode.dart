@@ -1,0 +1,1 @@
+enum PlaybackMode { smartShuffle, shuffle }

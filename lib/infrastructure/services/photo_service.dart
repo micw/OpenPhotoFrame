@@ -9,6 +9,8 @@ import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/photo_repository.dart';
 import '../../domain/models/display_schedule.dart';
 import '../../domain/models/photo_entry.dart';
+import '../../domain/models/playback_mode.dart';
+import '../../domain/models/shuffle_deck.dart';
 
 /// Factory function type that creates a SyncProvider from current config
 typedef SyncProviderFactory = SyncProvider Function();
@@ -68,6 +70,9 @@ class PhotoService extends ChangeNotifier {
   // History management
   final List<PhotoEntry> _history = [];
   int _historyIndex = -1;
+  final ShuffleDeck _deck;
+  PhotoEntry? _pendingDraw;
+  PlaybackMode? _mode;
   
   // Directory change subscription
   StreamSubscription? _directoryChangeSubscription;
@@ -79,12 +84,14 @@ class PhotoService extends ChangeNotifier {
     required ConfigProvider configProvider,
     required StorageProvider storageProvider,
     this.powerPause,
+    ShuffleDeck? shuffleDeck,
     String Function()? sourceKey,
     DateTime Function()? now,
   })  : _now = now ?? DateTime.now,
         _syncProviderFactory = syncProviderFactory,
         _sourceKey = sourceKey ?? (() => configProvider.activeSourceType),
         _playlistStrategy = playlistStrategy,
+        _deck = shuffleDeck ?? ShuffleDeck(),
         _repository = repository,
         _configProvider = configProvider,
         _storageProvider = storageProvider {
@@ -116,6 +123,9 @@ class PhotoService extends ChangeNotifier {
     
     // 2. Listen for directory changes
     _directoryChangeSubscription = _storageProvider.onDirectoryChanged.listen((_) {
+      // A real source change starts a fresh round. Rechecking access to the
+      // same device album on resume must not reset its progress.
+      _deck.reset();
       _onDirectoryChanged();
     });
     
@@ -185,6 +195,7 @@ class PhotoService extends ChangeNotifier {
   
   /// Resets slideshow state (history, current position)
   void _resetState() {
+    _pendingDraw = null;
     _history.clear();
     _historyIndex = -1;
     _log.info("Slideshow state reset");
@@ -416,13 +427,35 @@ class PhotoService extends ChangeNotifier {
     return removedCurrent;
   }
 
+  void _beginSelection() {
+    // Any earlier in-flight draw was superseded or failed to decode.
+    _pendingDraw = null;
+    final mode = _configProvider.playbackMode;
+    if (_mode != mode) {
+      _deck.reset();
+      _mode = mode;
+      // Do not play ahead through the old mode after changing the order.
+      _history.length = _historyIndex + 1;
+    }
+  }
+
+  /// A fresh shuffle draw stays provisional until [confirmDisplay].
   PhotoEntry? nextPhoto({Set<String> failedPaths = const {}, String? currentPath}) {
+    _beginSelection();
     final photos = _repository.photos;
     _pruneHistory(photos, failedPaths);
     // 1. If we are in the past, move forward in history
     if (_historyIndex < _history.length - 1) {
       _historyIndex++;
       return _history[_historyIndex];
+    }
+
+    if (_mode == PlaybackMode.shuffle) {
+      return _pendingDraw = _deck.pick(
+        photos,
+        currentPath: currentPath,
+        failedPaths: failedPaths,
+      );
     }
 
     // 2. Otherwise, generate new photo
@@ -432,21 +465,28 @@ class PhotoService extends ChangeNotifier {
     if (candidates.isEmpty) return null;
     final photo = _playlistStrategy.nextPhoto(candidates);
     
-    if (photo != null) {
-      photo.lastShown = DateTime.now();
-      _history.add(photo);
-      _historyIndex++;
-      
-      // Limit history size to prevent memory leaks (keep last 50)
-      if (_history.length > 50) {
-        _history.removeAt(0);
-        _historyIndex--;
-      }
-    }
+    if (photo != null) _remember(photo);
     return photo;
   }
 
+  /// History navigation and replacements at the same path are not new draws.
+  void confirmDisplay(PhotoEntry photo) {
+    if (_mode != PlaybackMode.shuffle) return;
+    final newDraw = identical(_pendingDraw, photo);
+    _pendingDraw = null;
+    _deck.shown(photo, newDraw: newDraw);
+    if (newDraw) _remember(photo);
+  }
+
+  void _remember(PhotoEntry photo) {
+    photo.lastShown = DateTime.now();
+    _history.add(photo);
+    if (_history.length > 50) _history.removeAt(0);
+    _historyIndex = _history.length - 1;
+  }
+
   PhotoEntry? previousPhoto({Set<String> failedPaths = const {}}) {
+    _beginSelection();
     final removedCurrent = _pruneHistory(_repository.photos, failedPaths);
     if (!removedCurrent && _historyIndex > 0) _historyIndex--;
     return _historyIndex >= 0 ? _history[_historyIndex] : null;

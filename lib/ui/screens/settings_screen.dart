@@ -11,6 +11,7 @@ import '../../domain/interfaces/config_provider.dart';
 import '../../domain/interfaces/photo_repository.dart';
 import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/sync_provider.dart';
+import '../../domain/models/playback_mode.dart';
 import '../../domain/models/slide_background.dart';
 import '../../domain/models/smart_shuffle.dart';
 import '../../infrastructure/repositories/hybrid_photo_repository.dart';
@@ -54,6 +55,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   late int _slideDurationSeconds;
   late double _transitionDurationSeconds;
   late SlideBackground _slideBackground;
+  late PlaybackMode _playbackMode;
   late SmartShuffle _smartShuffle;
   late String _syncType;
   late TextEditingController _nextcloudUrlController;
@@ -145,6 +147,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     _slideDurationSeconds = config.slideDurationSeconds;
     _transitionDurationSeconds = (config.transitionDurationMs / 1000.0).clamp(0.5, 5.0);
     _slideBackground = config.slideBackground;
+    _playbackMode = config.playbackMode;
     _smartShuffle = config.smartShuffle;
     // Default sync type: app_folder on Android, local_folder on Desktop
     final defaultSyncType = _supportsDevicePhotos ? 'app_folder' : 'local_folder';
@@ -331,6 +334,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     config.slideDurationSeconds = _slideDurationSeconds;
     config.transitionDurationMs = (_transitionDurationSeconds * 1000).round();
     config.slideBackground = _slideBackground;
+    config.playbackMode = _playbackMode;
     config.smartShuffle = _smartShuffle;
     // app_folder and local_folder both use empty activeSourceType (no sync)
     final isLocalMode = syncType == 'local_folder' || syncType == 'app_folder';
@@ -498,8 +502,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           const SizedBox(height: 16),
 
           SmartShuffleSettings(
+            mode: _playbackMode,
             value: _smartShuffle,
-            onChanged: (value) => setState(() => _smartShuffle = value),
+            onChanged: (mode, value) => setState(() {
+              _playbackMode = mode;
+              _smartShuffle = value;
+            }),
           ),
           const SizedBox(height: 16),
 

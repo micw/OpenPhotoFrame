@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../domain/models/playback_mode.dart';
 import '../../domain/models/smart_shuffle.dart';
 import '../../l10n/app_localizations.dart';
 
@@ -18,16 +19,19 @@ String _basis(AppLocalizations l10n, ShuffleTimeBasis basis) => switch (basis) {
 class SmartShuffleSettings extends StatelessWidget {
   const SmartShuffleSettings({
     super.key,
+    required this.mode,
     required this.value,
     required this.onChanged,
   });
 
+  final PlaybackMode mode;
   final SmartShuffle value;
-  final ValueChanged<SmartShuffle> onChanged;
+  final void Function(PlaybackMode, SmartShuffle) onChanged;
 
   Future<void> _preview(BuildContext context) async {
+    var draftMode = mode;
     var draft = value;
-    final result = await showDialog<SmartShuffle>(
+    final result = await showDialog<(PlaybackMode, SmartShuffle)>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) {
@@ -35,27 +39,47 @@ class SmartShuffleSettings extends StatelessWidget {
           return AlertDialog(
             insetPadding: const EdgeInsets.all(16),
             scrollable: true,
-            title: Text(l10n.smartShuffle),
+            title: Text(l10n.playbackMode),
             content: SizedBox(
               width: 440,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(l10n.smartShuffleExplanation),
-                  const SizedBox(height: 16),
-                  _Controls(
-                    value: draft,
-                    onChanged: (next) => setState(() => draft = next),
+                  SegmentedButton<PlaybackMode>(
+                    segments: [
+                      ButtonSegment(
+                        value: PlaybackMode.smartShuffle,
+                        label: Text(l10n.smartShuffle),
+                      ),
+                      ButtonSegment(
+                        value: PlaybackMode.shuffle,
+                        label: Text(l10n.shuffle),
+                      ),
+                    ],
+                    selected: {draftMode},
+                    onSelectionChanged: (selected) =>
+                        setState(() => draftMode = selected.single),
                   ),
-                  _WeightTable(draft),
                   const SizedBox(height: 12),
-                  Text(l10n.smartShuffleWeightHint),
-                  TextButton(
-                    onPressed: () =>
-                        setState(() => draft = const SmartShuffle()),
-                    child: Text(l10n.resetDefaults),
-                  ),
+                  if (draftMode == PlaybackMode.shuffle)
+                    Text(l10n.shuffleExplanation)
+                  else ...[
+                    Text(l10n.smartShuffleExplanation),
+                    const SizedBox(height: 16),
+                    _Controls(
+                      value: draft,
+                      onChanged: (next) => setState(() => draft = next),
+                    ),
+                    _WeightTable(draft),
+                    const SizedBox(height: 12),
+                    Text(l10n.smartShuffleWeightHint),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => draft = const SmartShuffle()),
+                      child: Text(l10n.resetDefaults),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -65,7 +89,7 @@ class SmartShuffleSettings extends StatelessWidget {
                 child: Text(l10n.cancel),
               ),
               FilledButton(
-                onPressed: () => Navigator.pop(context, draft),
+                onPressed: () => Navigator.pop(context, (draftMode, draft)),
                 child: Text(l10n.apply),
               ),
             ],
@@ -73,7 +97,7 @@ class SmartShuffleSettings extends StatelessWidget {
         },
       ),
     );
-    if (context.mounted && result != null) onChanged(result);
+    if (context.mounted && result != null) onChanged(result.$1, result.$2);
   }
 
   @override
@@ -81,10 +105,14 @@ class SmartShuffleSettings extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     return ListTile(
       leading: const Icon(Icons.shuffle),
-      title: Text(l10n.smartShuffle),
-      subtitle: Text(
-        '${value.strength}× · ${_interval(l10n, value.durationDays)} · ${_basis(l10n, value.timeBasis)}',
+      title: Text(
+        mode == PlaybackMode.smartShuffle ? l10n.smartShuffle : l10n.shuffle,
       ),
+      subtitle: mode == PlaybackMode.smartShuffle
+          ? Text(
+              '${value.strength}× · ${_interval(l10n, value.durationDays)} · ${_basis(l10n, value.timeBasis)}',
+            )
+          : null,
       trailing: const Icon(Icons.info_outline),
       onTap: () => _preview(context),
     );

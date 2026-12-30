@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
+import 'package:open_photo_frame/domain/models/playback_mode.dart';
 import 'package:open_photo_frame/domain/models/smart_shuffle.dart';
 import 'package:open_photo_frame/infrastructure/services/json_config_service.dart';
 import 'package:open_photo_frame/l10n/app_localizations.dart';
@@ -13,9 +14,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _Config extends JsonConfigService {
   SmartShuffle? saved;
+  PlaybackMode? savedMode;
 
   @override
-  Future<void> save() async => saved = smartShuffle;
+  Future<void> save() async {
+    saved = smartShuffle;
+    savedMode = playbackMode;
+  }
 }
 
 void main() {
@@ -60,6 +65,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(inline, findsNothing);
+      final mode = find.byType(SegmentedButton<PlaybackMode>);
+      expect(mode, findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.text('5× · 1 week · Date added'), findsOneWidget);
       final basis = find.byType(DropdownButtonFormField<ShuffleTimeBasis>);
       expect(basis, findsNothing);
@@ -78,10 +86,13 @@ void main() {
           SmartShuffle.durations.indexOf(7),
         );
         expect(find.text('Time since added'), findsOneWidget);
+        await tester.ensureVisible(find.text('1 day'));
+        await tester.pumpAndSettle();
         expect(find.text('1 day').hitTestable(), findsOneWidget);
       }
 
       Future<void> useModified() async {
+        await tester.ensureVisible(basis);
         await tester.tap(basis);
         await tester.pumpAndSettle();
         await tester.tap(find.text('File modified').last);
@@ -132,10 +143,44 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('100× · 1 day · File modified'), findsOneWidget);
       expect(inline, findsNothing);
+      Future<void> selectMode(String label) async {
+        final button = find.descendant(of: mode, matching: find.text(label));
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      void expectShuffle() {
+        expect(find.textContaining('once per round'), findsOneWidget);
+        expect(preview, findsNothing);
+        expect(basis, findsNothing);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(find.text('Reset to defaults'), findsNothing);
+      }
+
+      await tester.tap(find.text('Smart Shuffle'));
+      await tester.pumpAndSettle();
+      await selectMode('Shuffle');
+      expectShuffle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(find.text('Shuffle'), findsOneWidget);
+      expect(find.text('100× · 1 day · File modified'), findsNothing);
+      expect(mode, findsNothing);
+      await tester.tap(find.text('Shuffle'));
+      await tester.pumpAndSettle();
+      expectShuffle();
+      await selectMode('Smart Shuffle');
+      expect(find.text('Time since modified'), findsOneWidget);
+      expect(find.text('1.99×'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Shuffle'), findsOneWidget);
+      expect(config.playbackMode, PlaybackMode.smartShuffle);
       expect(config.smartShuffle.strength, 5);
       expect(config.saved, isNull);
       await tester.tap(find.byIcon(Icons.arrow_back));
       await tester.pumpAndSettle();
+      expect(config.savedMode, PlaybackMode.shuffle);
       expect(config.saved?.toJson(), expected.toJson());
     },
   );
@@ -153,14 +198,21 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: SmartShuffleSettings(
+            mode: PlaybackMode.smartShuffle,
             value: const SmartShuffle(),
-            onChanged: (value) => applied = value,
+            onChanged: (_, value) => applied = value,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.info_outline));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shuffle'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('einmal pro Runde'), findsOneWidget);
+    expect(preview, findsNothing);
+    await tester.tap(find.text('Smart Shuffle').last);
     await tester.pumpAndSettle();
     expect(find.text('Sofort'), findsOneWidget);
     expect(find.text('1,19×'), findsOneWidget);

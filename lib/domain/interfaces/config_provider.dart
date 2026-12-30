@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../models/playback_mode.dart';
 import '../models/slide_background.dart';
 import '../models/smart_shuffle.dart';
 import '../models/update_channel.dart';
@@ -23,6 +24,9 @@ abstract class ConfigProvider extends ChangeNotifier {
 
   SlideBackground get slideBackground;
   set slideBackground(SlideBackground value);
+
+  PlaybackMode get playbackMode;
+  set playbackMode(PlaybackMode value);
 
   SmartShuffle get smartShuffle;
   set smartShuffle(SmartShuffle value);

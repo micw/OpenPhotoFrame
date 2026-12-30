@@ -67,6 +67,16 @@ class AppLocalizationsDe extends AppLocalizations {
       'Freie Flächen mit einer unscharfen Kopie des Fotos statt mit Schwarz füllen.';
 
   @override
+  String get playbackMode => 'Wiedergabemodus';
+
+  @override
+  String get shuffle => 'Shuffle';
+
+  @override
+  String get shuffleExplanation =>
+      'Alle Fotos haben das gleiche Gewicht. Jedes Foto erscheint einmal pro Runde in zufälliger Reihenfolge. Nach jeder Runde wird neu gemischt.';
+
+  @override
   String get smartShuffle => 'Smart Shuffle';
 
   @override
