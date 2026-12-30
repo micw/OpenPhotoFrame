@@ -453,6 +453,13 @@ class WebDavSyncService implements ManagedPhotoSync {
       );
       remoteFiles.sort((left, right) => left.relativePath.compareTo(right.relativePath));
 
+      // An empty local cache is not evidence that the remote source is empty.
+      // Freeze the first complete listing before watchers can see downloads.
+      _checkCurrent();
+      catalog?.beginWebDavImport(
+        sourceKey!,
+        remoteFiles.where((file) => file.sizeBytes != 0).map((file) => file.relativePath),
+      );
       final pendingDownloads = <_RemoteImage>[];
       for (final remoteFile in remoteFiles) {
         _checkCurrent();

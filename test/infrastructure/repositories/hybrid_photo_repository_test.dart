@@ -246,7 +246,7 @@ class _Asset extends AssetEntity {
         modifiedDateSecond: 123,
       );
 
-  final File localFile;
+  File? localFile;
 
   @override
   Future<File?> get file async => localFile;
@@ -262,10 +262,12 @@ class _DeviceRepository extends HybridPhotoRepository {
     required this.asset,
   });
 
-  final AssetEntity asset;
+  AssetEntity? asset;
 
   @override
-  Future<List<AssetEntity>> loadMediaStoreAssets() async => [asset];
+  Future<List<AssetEntity>> loadMediaStoreAssets() async => [
+    if (asset != null) asset!,
+  ];
 }
 
 void main() {
@@ -324,7 +326,8 @@ void main() {
         await file.parent.create();
         await file.writeAsBytes([1, 2, 3]);
         await File('${tempDir.path}/pending.jpg.part').writeAsString('partial');
-        final first = now;
+        final first = DateTime.utc(2015, 1, 2);
+        await file.setLastModified(first);
         await repository.initialize();
         expect(catalog.firstSeenAt(source, key), first);
         expect(catalog.find(source, key)!.sizeBytes, 3);
@@ -352,6 +355,17 @@ void main() {
         expect(catalog.firstSeenAt(source, key), first);
       },
     );
+
+    test('an empty initial scan makes an older file added later new', () async {
+      await repository.initialize();
+      final file = await File(
+        '${tempDir.path}/later.jpg',
+      ).writeAsString('late');
+      await file.setLastModified(DateTime.utc(2010));
+      await repository.refresh();
+      expect(catalog.firstSeenAt(source, 'later.jpg'), now);
+      expect(repository.photos.single.date.toUtc(), DateTime.utc(2010));
+    });
 
     test('source change clears old entries before an empty scan finishes', () async {
       await File('${tempDir.path}/a.jpg').writeAsString('old');
@@ -460,10 +474,47 @@ void main() {
         await repository.initialize();
         expect(repository.photos.single.sizeBytes, 5);
         expect(catalog.find(source, '42')!.sizeBytes, 5);
-        expect(catalog.firstSeenAt(source, '42'), now);
+        expect(catalog.firstSeenAt(source, '42')!.millisecondsSinceEpoch, 123000);
         expect(catalog.find(source, 'cache.jpg'), isNull);
       },
     );
+
+    for (final listed in [true, false]) {
+      test(
+        'unavailable MediaStore ID vs genuinely empty album (listed=$listed)',
+        () async {
+          config.activeSourceType = 'device_photos';
+          source = 'device';
+          repository.dispose();
+          final file = await File(
+            '${tempDir.path}/cache.jpg',
+          ).writeAsString('image');
+          final asset = _Asset(file);
+          final device = _DeviceRepository(
+            storageProvider: storageProvider,
+            metadataProvider: FakeMetadataProvider(),
+            configProvider: config,
+            catalog: catalog,
+            sourceKey: () => source,
+            asset: asset,
+          );
+          repository = device;
+          asset.localFile = null;
+          if (!listed) device.asset = null;
+          await repository.initialize();
+          expect(repository.photos, isEmpty);
+          asset.localFile = file;
+          device.asset = asset;
+          await repository.refresh();
+          expect(
+            catalog.firstSeenAt(source, '42'),
+            listed
+                ? DateTime.fromMillisecondsSinceEpoch(123000, isUtc: true)
+                : now,
+          );
+        },
+      );
+    }
 
     test('recursive watcher picks up nested filesystem changes', () async {
       await repository.initialize();
