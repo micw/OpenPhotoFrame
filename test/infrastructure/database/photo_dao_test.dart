@@ -263,7 +263,7 @@ void main() {
 
   for (final version in [1, 2]) {
     test(
-      'v$version backdates only shared earliest cohorts per source once',
+      'v$version preserves even identical first-seen times across upgrade and reopen',
       () async {
         final dir = await Directory.systemTemp.createTemp('opf-legacy-');
         addTearDown(() => dir.delete(recursive: true));
@@ -308,14 +308,14 @@ void main() {
           reopened,
           source,
         ).map((key, date) => MapEntry(key, date.millisecondsSinceEpoch));
-        expect(times('a'), {'1': 20, '2': 21, '3': 15, '4': 15});
+        expect(times('a'), {'1': 10, '2': 10, '3': 15, '4': 15});
         expect(times('b'), {
           '1': 10,
           '2': 12,
           '3': 12,
           key: discovered.millisecondsSinceEpoch,
         });
-        expect(times('c'), {'1': 4, '2': 5});
+        expect(times('c'), {'1': 50, '2': 50});
       },
     );
   }
