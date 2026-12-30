@@ -398,16 +398,17 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     });
   }
 
-  void _transitionTo(PhotoEntry photo, {SlideDirection? slideDirection}) {
-    // Force all existing slides to 100% opacity immediately
-    // This ensures that if a slide is mid-animation, it becomes fully visible
-    // so the new slide can cleanly fade in over it.
-    for (var slide in _slides) {
-      if (slide.controller.isAnimating) {
-        slide.controller.stop();
-      }
-      slide.controller.value = 1.0;
+  void _keepLatestSlide() {
+    while (_slides.length > 1) {
+      _slides.removeAt(0).controller.dispose();
     }
+  }
+
+  void _transitionTo(PhotoEntry photo, {SlideDirection? slideDirection}) {
+    // Setting value cancels an interrupted animation and its completion
+    // callback. Retire the older slide now and fully reveal the outgoing one.
+    _keepLatestSlide();
+    if (_slides.isNotEmpty) _slides.last.controller.value = 1.0;
 
     // Create controller for new slide
     // Slide animation is faster (300ms) than fade (configurable)
@@ -437,15 +438,8 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
 
     // Start animation
     controller.forward().then((_) {
-      // When finished, remove all slides below this one to save memory
-      if (mounted && _slides.contains(newItem)) {
-        setState(() {
-          while (_slides.first != newItem) {
-            _slides.first.controller.dispose();
-            _slides.removeAt(0);
-          }
-        });
-      }
+      if (!mounted || _slides.length < 2 || _slides.last != newItem) return;
+      setState(_keepLatestSlide);
     });
   }
 
