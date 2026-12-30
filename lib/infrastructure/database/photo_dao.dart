@@ -51,7 +51,7 @@ class PhotoDao implements PhotoCatalog {
       CREATE TABLE initialized_sources (source TEXT PRIMARY KEY) WITHOUT ROWID;
       INSERT INTO initialized_sources SELECT DISTINCT source FROM photos;
       CREATE TABLE pending_initial_import (
-        source TEXT NOT NULL, source_key TEXT NOT NULL,
+        source TEXT NOT NULL, source_key TEXT NOT NULL, remote INTEGER NOT NULL,
         PRIMARY KEY (source, source_key)
       ) WITHOUT ROWID;
     ''');
@@ -157,11 +157,11 @@ class PhotoDao implements PhotoCatalog {
   void beginWebDavImport(String source, Iterable<String> keys) {
     _transaction(() {
       if (!_initialize(source)) {
-        _discardMissingKeys(source, keys);
+        _discardMissingKeys(source, keys, remote: true);
         return;
       }
       final insert = _db.prepare('''
-        INSERT INTO pending_initial_import VALUES (?, ?) ON CONFLICT DO NOTHING
+        INSERT INTO pending_initial_import VALUES (?, ?, 1) ON CONFLICT DO NOTHING
       ''');
       try {
         for (final key in keys) {
@@ -183,10 +183,14 @@ class PhotoDao implements PhotoCatalog {
 
   // Once a key disappears from a complete listing, a later file at that
   // path is a new discovery, even if the original was never downloaded.
-  void _discardMissingKeys(String source, Iterable<String> keys) {
+  void _discardMissingKeys(
+    String source,
+    Iterable<String> keys, {
+    required bool remote,
+  }) {
     final pending = _db.select(
-      'SELECT source_key FROM pending_initial_import WHERE source = ?',
-      [source],
+      'SELECT source_key FROM pending_initial_import WHERE source = ? AND remote = ?',
+      [source, remote ? 1 : 0],
     );
     if (pending.isEmpty) return;
     final missing = pending.map((row) => row['source_key'] as String).toSet()
@@ -259,11 +263,14 @@ class PhotoDao implements PhotoCatalog {
     final now = _now().millisecondsSinceEpoch;
     _transaction(() {
       final batch = photos.toList(growable: false);
-      if (webDav && batch.isEmpty && unavailable.isEmpty) return;
+      if (source != null && webDav && batch.isEmpty && unavailable.isEmpty) {
+        _discardMissingKeys(source, const [], remote: false);
+        return;
+      }
       final initial = source != null && _initialize(source);
       if (source != null && initial && unavailable.isNotEmpty) {
         final pending = _db.prepare(
-          'INSERT INTO pending_initial_import VALUES (?, ?)',
+          'INSERT INTO pending_initial_import VALUES (?, ?, 0)',
         );
         try {
           for (final key in unavailable) {
@@ -272,10 +279,11 @@ class PhotoDao implements PhotoCatalog {
         } finally {
           pending.close();
         }
-      } else if (source != null && !initial && !webDav) {
+      } else if (source != null && !initial) {
         _discardMissingKeys(
           source,
           batch.map((p) => p.key).followedBy(unavailable),
+          remote: false,
         );
       }
       if (batch.isEmpty) return;
