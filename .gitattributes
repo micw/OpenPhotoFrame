@@ -1,0 +1,2 @@
+# Keep the upstream amalgamation byte-identical; review it by source checksum.
+third_party/sqlite/sqlite3.c -text -diff linguist-vendored

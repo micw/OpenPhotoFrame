@@ -1,6 +1,6 @@
 # Pub and Flutter SDK license review
 
-[pubspec.lock](../../pubspec.lock) contains **101 packages**: 18 direct main, 3 direct dev and 80 transitive. All 96 hosted packages had a readable `LICENSE` in the exact version's pub.dev cache directory; each cached archive hash record matched the lock. The table links to the versioned license pages. These are package-level findings, not a list of files proven to ship in an APK or a replacement for the licenses themselves.
+[pubspec.lock](../../pubspec.lock) contains **108 packages**: 19 direct main, 3 direct dev and 86 transitive. All 103 hosted packages had a readable `LICENSE` in the exact version's pub.dev cache directory; each cached archive hash record matched the lock. The table links to the versioned license pages. These are package-level findings, not a list of files proven to ship in an APK or a replacement for the licenses themselves.
 
 ## Release checks
 
@@ -27,12 +27,12 @@ python3 tool/check_pub_licenses.py /path/to/flutter
 
 The [checker](../../tool/check_pub_licenses.py) compares names, versions, roles, sources, cached archive hash records and a combined digest of the reviewed license files, including the four supplementary files above. It does not rehash entire archives, infer legal terms or verify packaging. On drift, review the changed texts, update the rows and notes, then refresh the digests. No Flutter invocation or lockfile rewrite is needed.
 
-- Lock SHA-256: `6dd154ee416e32a7cd6663993f6cbf326db2f69bd630984ab96f13f76c26b7ed`
-- Licenses SHA-256: `c57f5a3a26642d68c3d178fec3dc3776eaf9e497e7b4b73c4086c2c9014dd9e7`
+- Lock SHA-256: `d3e7d083aab81acfb629131c549f0f5ca4717c909728b910e9d9d3be949b9b43`
+- Licenses SHA-256: `3af1009a7f368afe9064a572fe02f6bfa8be89232615d9bf685461c25a48ef78`
 
 ## Development-only dependencies
 
-With Flutter 3.41.6, **22 packages** (3 direct dev and 19 transitive, listed below) appear only in the full Pub graph. The other **79** are reachable without dev dependencies, including packages shared with tools or tests. Neither set determines APK contents.
+With Flutter 3.41.6, **20 packages** (3 direct dev and 17 transitive, listed below) appear only in the full Pub graph. The other **88** are reachable without dev dependencies, including packages shared with tools or tests. Neither set determines APK contents.
 
 Separately from the read-only check above, run from the project root with Flutter 3.41.6 on `PATH`. Compare the package rows of both compact graphs (excluding the project itself) against the reviewed sets:
 
@@ -42,10 +42,10 @@ import subprocess
 
 direct = {'flutter_launcher_icons', 'flutter_lints', 'flutter_test'}
 transitive = {
-    'archive', 'boolean_selector', 'checked_yaml', 'cli_util', 'crypto',
+    'archive', 'boolean_selector', 'checked_yaml', 'cli_util',
     'fake_async', 'image', 'json_annotation', 'leak_tracker',
     'leak_tracker_flutter_testing', 'leak_tracker_testing', 'lints', 'matcher',
-    'posix', 'stack_trace', 'stream_channel', 'test_api', 'vm_service', 'yaml',
+    'posix', 'stack_trace', 'stream_channel', 'test_api', 'vm_service',
 }
 
 def graph(*options):
@@ -54,11 +54,11 @@ def graph(*options):
     return {line.split()[1] for line in output.splitlines() if line.startswith('- ')}
 
 full, main = graph(), graph('--no-dev')
-if len(full) != 101 or len(main) != 79 or not main <= full:
+if len(full) != 108 or len(main) != 88 or not main <= full:
     raise SystemExit(f'Review Pub graphs: {len(full)} full, {len(main)} without dev')
 if full - main != direct | transitive:
     raise SystemExit(f'Review dev-only packages: {sorted(full - main)}')
-print('22 dev-only packages match.')
+print('20 dev-only packages match.')
 PY
 ```
 
@@ -84,6 +84,7 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `provider` | 6.1.5+1 | direct main | [pub.dev](https://pub.dev/packages/provider/versions/6.1.5+1/license) | MIT |
 | `screen_brightness` | 2.1.7 | direct main | [pub.dev](https://pub.dev/packages/screen_brightness/versions/2.1.7/license) | MIT |
 | `shared_preferences` | 2.5.4 | direct main | [pub.dev](https://pub.dev/packages/shared_preferences/versions/2.5.4/license) | BSD-3-Clause |
+| `sqlite3` | 3.5.2 | direct main | [pub.dev](https://pub.dev/packages/sqlite3/versions/3.5.2/license) | MIT |
 | `wakelock_plus` | 1.4.0 | direct main | [pub.dev](https://pub.dev/packages/wakelock_plus/versions/1.4.0/license) | BSD-3-Clause |
 | `webdav_client` | 1.2.2 | direct main | [pub.dev](https://pub.dev/packages/webdav_client/versions/1.2.2/license) | BSD-3-Clause |
 | `flutter_launcher_icons` | 0.14.4 | direct dev | [pub.dev](https://pub.dev/packages/flutter_launcher_icons/versions/0.14.4/license) | MIT |
@@ -98,6 +99,7 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `checked_yaml` | 2.0.4 | transitive | [pub.dev](https://pub.dev/packages/checked_yaml/versions/2.0.4/license) | BSD-3-Clause |
 | `cli_util` | 0.4.2 | transitive | [pub.dev](https://pub.dev/packages/cli_util/versions/0.4.2/license) | BSD-3-Clause |
 | `clock` | 1.1.2 | transitive | [pub.dev](https://pub.dev/packages/clock/versions/1.1.2/license) | Apache-2.0 |
+| `code_assets` | 1.2.1 | transitive | [pub.dev](https://pub.dev/packages/code_assets/versions/1.2.1/license) | BSD-3-Clause |
 | `collection` | 1.19.1 | transitive | [pub.dev](https://pub.dev/packages/collection/versions/1.19.1/license) | BSD-3-Clause |
 | `convert` | 3.1.2 | transitive | [pub.dev](https://pub.dev/packages/convert/versions/3.1.2/license) | BSD-3-Clause |
 | `cross_file` | 0.3.5+1 | transitive | [pub.dev](https://pub.dev/packages/cross_file/versions/0.3.5+1/license) | BSD-3-Clause |
@@ -109,6 +111,8 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `file` | 7.0.1 | transitive | [pub.dev](https://pub.dev/packages/file/versions/7.0.1/license) | BSD-3-Clause |
 | `flutter_plugin_android_lifecycle` | 2.0.33 | transitive | [pub.dev](https://pub.dev/packages/flutter_plugin_android_lifecycle/versions/2.0.33/license) | BSD-3-Clause |
 | `flutter_web_plugins` | 0.0.0 | transitive | Flutter SDK | BSD-3-Clause |
+| `glob` | 2.2.0 | transitive | [pub.dev](https://pub.dev/packages/glob/versions/2.2.0/license) | BSD-3-Clause |
+| `hooks` | 2.0.2 | transitive | [pub.dev](https://pub.dev/packages/hooks/versions/2.0.2/license) | BSD-3-Clause |
 | `http_parser` | 4.1.2 | transitive | [pub.dev](https://pub.dev/packages/http_parser/versions/4.1.2/license) | BSD-3-Clause |
 | `image` | 4.6.0 | transitive | [pub.dev](https://pub.dev/packages/image/versions/4.6.0/license) | MIT |
 | `iso_base_media` | 6.3.0 | transitive | [pub.dev](https://pub.dev/packages/iso_base_media/versions/6.3.0/license) | BSD-3-Clause |
@@ -122,6 +126,7 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `material_color_utilities` | 0.13.0 | transitive | [pub.dev](https://pub.dev/packages/material_color_utilities/versions/0.13.0/license) | Apache-2.0 |
 | `meta` | 1.17.0 | transitive | [pub.dev](https://pub.dev/packages/meta/versions/1.17.0/license) | BSD-3-Clause |
 | `mime` | 2.0.0 | transitive | [pub.dev](https://pub.dev/packages/mime/versions/2.0.0/license) | BSD-3-Clause |
+| `native_toolchain_c` | 0.19.2 | transitive | [pub.dev](https://pub.dev/packages/native_toolchain_c/versions/0.19.2/license) | BSD-3-Clause |
 | `nested` | 1.0.0 | transitive | [pub.dev](https://pub.dev/packages/nested/versions/1.0.0/license) | MIT |
 | `package_info_plus_platform_interface` | 3.2.1 | transitive | [pub.dev](https://pub.dev/packages/package_info_plus_platform_interface/versions/3.2.1/license) | BSD-3-Clause |
 | `path` | 1.9.1 | transitive | [pub.dev](https://pub.dev/packages/path/versions/1.9.1/license) | BSD-3-Clause |
@@ -139,7 +144,9 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `platform` | 3.1.6 | transitive | [pub.dev](https://pub.dev/packages/platform/versions/3.1.6/license) | BSD-3-Clause |
 | `plugin_platform_interface` | 2.1.8 | transitive | [pub.dev](https://pub.dev/packages/plugin_platform_interface/versions/2.1.8/license) | BSD-3-Clause |
 | `posix` | 6.0.3 | transitive | [pub.dev](https://pub.dev/packages/posix/versions/6.0.3/license) | MIT |
+| `pub_semver` | 2.2.1 | transitive | [pub.dev](https://pub.dev/packages/pub_semver/versions/2.2.1/license) | BSD-3-Clause |
 | `random_access_source` | 4.2.1 | transitive | [pub.dev](https://pub.dev/packages/random_access_source/versions/4.2.1/license) | BSD-3-Clause |
+| `record_use` | 0.6.0 | transitive | [pub.dev](https://pub.dev/packages/record_use/versions/0.6.0/license) | BSD-3-Clause |
 | `screen_brightness_android` | 2.1.3 | transitive | [pub.dev](https://pub.dev/packages/screen_brightness_android/versions/2.1.3/license) | MIT |
 | `screen_brightness_ios` | 2.1.2 | transitive | [pub.dev](https://pub.dev/packages/screen_brightness_ios/versions/2.1.2/license) | MIT |
 | `screen_brightness_macos` | 2.1.1 | transitive | [pub.dev](https://pub.dev/packages/screen_brightness_macos/versions/2.1.1/license) | MIT |
