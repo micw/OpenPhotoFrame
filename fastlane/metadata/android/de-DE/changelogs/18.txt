@@ -1,0 +1,4 @@
+• Bei aktivem WebDAV verschiebt die App beim ersten Start alle Fotos aus dem bisherigen App-Ordner in den WebDAV-Bestand. Das kann einige Minuten dauern. Ist die Löschoption aktiv, kann der nächste Sync auch rein lokale Fotos entfernen. Sichere sie vor dem Update.
+• Geänderte WebDAV-Fotos werden aktualisiert, defekte Bilder übersprungen.
+• Nachts pausieren Diashow und automatische Foto-Syncs.
+• GitHub-Updates: Wahl zwischen Stabil und Entwicklung (master).
