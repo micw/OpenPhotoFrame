@@ -50,7 +50,7 @@ class PhotoDao implements PhotoCatalog {
     _db.execute('''
       CREATE TABLE initialized_sources (source TEXT PRIMARY KEY) WITHOUT ROWID;
       INSERT INTO initialized_sources SELECT DISTINCT source FROM photos;
-      CREATE TABLE pending_webdav_import (
+      CREATE TABLE pending_initial_import (
         source TEXT NOT NULL, source_key TEXT NOT NULL,
         PRIMARY KEY (source, source_key)
       ) WITHOUT ROWID;
@@ -59,13 +59,13 @@ class PhotoDao implements PhotoCatalog {
     // Whichever inserts first (sync or the file watcher) consumes the key in
     // the same statement. Rescans and replacements never fire this trigger.
     _db.execute('''
-      CREATE TRIGGER initial_download AFTER INSERT ON photos
-      WHEN EXISTS (SELECT 1 FROM pending_webdav_import
+      CREATE TRIGGER initial_photo AFTER INSERT ON photos
+      WHEN EXISTS (SELECT 1 FROM pending_initial_import
                    WHERE source = NEW.source AND source_key = NEW.source_key)
       BEGIN
         UPDATE photos SET first_seen_ms = NEW.modified_ms
         WHERE source = NEW.source AND source_key = NEW.source_key;
-        DELETE FROM pending_webdav_import
+        DELETE FROM pending_initial_import
         WHERE source = NEW.source AND source_key = NEW.source_key;
       END
     ''');
@@ -133,18 +133,6 @@ class PhotoDao implements PhotoCatalog {
     return rows.isEmpty ? null : _date(rows.single['first_seen_ms'] as int);
   }
 
-  @override
-  Map<String, DateTime> firstSeenForSource(String source) {
-    final rows = _db.select(
-      'SELECT source_key, first_seen_ms FROM photos WHERE source = ?',
-      [source],
-    );
-    return {
-      for (final row in rows)
-        row['source_key'] as String: _date(row['first_seen_ms'] as int),
-    };
-  }
-
   bool _initialize(String source) => _db
       .select(
         '''INSERT INTO initialized_sources VALUES (?)
@@ -161,7 +149,7 @@ class PhotoDao implements PhotoCatalog {
         return;
       }
       final insert = _db.prepare('''
-        INSERT INTO pending_webdav_import VALUES (?, ?) ON CONFLICT DO NOTHING
+        INSERT INTO pending_initial_import VALUES (?, ?) ON CONFLICT DO NOTHING
       ''');
       try {
         for (final key in keys) {
@@ -173,7 +161,7 @@ class PhotoDao implements PhotoCatalog {
       // Individual observations before initialization already have a date.
       _db.execute(
         '''
-        DELETE FROM pending_webdav_import WHERE source = ?1
+        DELETE FROM pending_initial_import WHERE source = ?1
         AND source_key IN (SELECT source_key FROM photos WHERE source = ?1)
       ''',
         [source],
@@ -185,7 +173,7 @@ class PhotoDao implements PhotoCatalog {
   // path is a new discovery, even if the original was never downloaded.
   void _discardMissingKeys(String source, Iterable<String> keys) {
     final pending = _db.select(
-      'SELECT source_key FROM pending_webdav_import WHERE source = ?',
+      'SELECT source_key FROM pending_initial_import WHERE source = ?',
       [source],
     );
     if (pending.isEmpty) return;
@@ -193,7 +181,7 @@ class PhotoDao implements PhotoCatalog {
       ..removeAll(keys);
     if (missing.isEmpty) return;
     final delete = _db.prepare(
-      'DELETE FROM pending_webdav_import WHERE source = ? AND source_key = ?',
+      'DELETE FROM pending_initial_import WHERE source = ? AND source_key = ?',
     );
     try {
       for (final key in missing) {
@@ -242,33 +230,54 @@ class PhotoDao implements PhotoCatalog {
     String source,
     Iterable<CatalogPhoto> photos, {
     required bool webDav,
-  }) => _observe(photos, source: source, webDav: webDav);
+    Set<String> unavailable = const {},
+  }) => _observe(
+    photos,
+    source: source,
+    webDav: webDav,
+    unavailable: unavailable,
+  );
 
   void _observe(
     Iterable<CatalogPhoto> photos, {
     String? source,
     bool webDav = false,
+    Set<String> unavailable = const {},
   }) {
     final now = _now().millisecondsSinceEpoch;
     _transaction(() {
-      final iterator = photos.iterator;
-      if (!iterator.moveNext()) {
-        if (source != null && !webDav) _initialize(source);
-        return;
-      }
+      final batch = photos.toList(growable: false);
+      if (webDav && batch.isEmpty && unavailable.isEmpty) return;
       final initial = source != null && _initialize(source);
+      if (source != null && initial && unavailable.isNotEmpty) {
+        final pending = _db.prepare(
+          'INSERT INTO pending_initial_import VALUES (?, ?)',
+        );
+        try {
+          for (final key in unavailable) {
+            pending.execute([source, key]);
+          }
+        } finally {
+          pending.close();
+        }
+      } else if (source != null && !initial && !webDav) {
+        _discardMissingKeys(
+          source,
+          batch.map((p) => p.key).followedBy(unavailable),
+        );
+      }
+      if (batch.isEmpty) return;
       final statement = _db.prepare('''$_upsert
         WHERE photos.size_bytes != excluded.size_bytes OR photos.modified_ms != excluded.modified_ms
       ''');
       try {
-        do {
-          final photo = iterator.current;
+        for (final photo in batch) {
           if (source != null && photo.source != source) {
             throw ArgumentError('Photo does not belong to collection');
           }
           final seen = initial ? photo.modifiedAt.millisecondsSinceEpoch : now;
           statement.execute(_values(photo, seen, remote: false));
-        } while (iterator.moveNext());
+        }
       } finally {
         statement.close();
       }

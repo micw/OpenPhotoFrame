@@ -29,17 +29,17 @@ abstract interface class PhotoCatalog {
   CatalogPhoto? find(String source, String key);
   DateTime? firstSeenAt(String source, String key);
 
-  Map<String, DateTime> firstSeenForSource(String source);
-
   /// Record individual discoveries without initializing a collection.
   void observe(Iterable<CatalogPhoto> photos);
 
   /// Record a complete local snapshot. Initial files use their modification
-  /// dates. An empty WebDAV cache waits for the first complete remote listing.
+  /// dates. Track listed but unreadable entries until they can be opened.
+  /// An empty WebDAV cache waits for the first complete remote listing.
   void observeCollection(
     String source,
     Iterable<CatalogPhoto> photos, {
     required bool webDav,
+    Set<String> unavailable = const {},
   });
 
   /// Pass each complete listing before publishing any downloads. The first

@@ -116,6 +116,7 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
       final webDav = _config.activeSourceType == 'nextcloud_link' &&
           (_config.customPhotoPath?.isEmpty ?? true);
       final bool accessible;
+      final unavailable = <String>{};
       if (_useMediaStore) {
         if (_mediaStoreListener == null) {
           void onChange(dynamic call) {
@@ -124,14 +125,14 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
           PhotoManager.addChangeCallback(onChange);
           _mediaStoreListener = onChange;
         }
-        final assets = await _scanMediaStore(scanId);
+        final assets = await _scanMediaStore(scanId, unavailable);
         accessible = assets != null;
         next = assets ?? {};
       } else {
         final directory = await _storageProvider.getPhotoDirectory();
         if (!current()) return;
         if (_dirWatcher == null) _setupFileWatcher(directory, active);
-        final files = await _scanFileSystem(directory, scanId);
+        final files = await _scanFileSystem(directory, scanId, unavailable);
         // A suspended WebDAV source may be only partly migrated. Wait for
         // the next successful startup before marking its initial collection.
         accessible = files != null && !(webDav && _storageProvider.isReadOnly);
@@ -149,6 +150,7 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
               modifiedAt: entry.value.date,
             )),
             webDav: webDav,
+            unavailable: unavailable,
           );
         }
       } catch (e) {
@@ -214,6 +216,7 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
   Future<Map<String, PhotoEntry>?> _scanFileSystem(
     Directory directory,
     int scanId,
+    Set<String> unavailable,
   ) async {
     if (!await directory.exists() || scanId != _scanId) return null;
     final files = directory
@@ -225,13 +228,16 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
     final photos = <String, PhotoEntry>{};
     for (final file in files) {
       if (scanId != _scanId) break;
-      final stat = await file.stat();
-      if (stat.type != FileSystemEntityType.file) continue;
       // Strip only the listing root and native separators, not characters
       // such as backslashes in a Unix filename.
       final relative = file.path.substring(directory.path.length);
       final key = relative.replaceAll(Platform.pathSeparator, '/');
       final name = key.startsWith('/') ? key.substring(1) : key;
+      final stat = await file.stat();
+      if (stat.type != FileSystemEntityType.file) {
+        unavailable.add(name);
+        continue;
+      }
       photos[name] = _unchanged(name, file, stat.modified, stat.size) ??
           PhotoEntry(file: file, date: stat.modified, sizeBytes: stat.size);
     }
@@ -311,7 +317,7 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
     return assets;
   }
 
-  Future<Map<String, PhotoEntry>?> _scanMediaStore(int scanId) async {
+  Future<Map<String, PhotoEntry>?> _scanMediaStore(int scanId, Set<String> unavailable) async {
     final assets = await loadMediaStoreAssets();
     if (assets == null) return null;
     // Convert AssetEntity to PhotoEntry
@@ -319,9 +325,15 @@ class HybridPhotoRepository implements RefreshablePhotoRepository {
     for (final asset in assets) {
       if (scanId != _scanId) break;
       final file = await asset.file;
-      if (file == null) continue;
+      if (file == null) {
+        unavailable.add(asset.id);
+        continue;
+      }
       final stat = await file.stat();
-      if (stat.type != FileSystemEntityType.file) continue;
+      if (stat.type != FileSystemEntityType.file) {
+        unavailable.add(asset.id);
+        continue;
+      }
       final cached = _unchanged(asset.id, file, asset.modifiedDateTime, stat.size);
       if (cached != null) {
         newPhotos[asset.id] = cached;

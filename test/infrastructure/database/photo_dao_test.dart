@@ -24,6 +24,24 @@ void main() {
     etag: 'etag',
   );
 
+  Map<String, DateTime> observations(PhotoDao dao, String source) => {
+    for (final name in [
+      key,
+      '1',
+      '2',
+      '3',
+      '4',
+      'a',
+      'b',
+      'c',
+      'watcher',
+      'pending',
+      'new',
+      'discarded',
+    ])
+      if (dao.firstSeenAt(source, name) case final stamp?) name: stamp,
+  };
+
   test('builds the bundled SQLite source rather than a host binary', () {
     expect(sqlite3.version.libVersion, '3.55.0');
   });
@@ -104,7 +122,7 @@ void main() {
         ], webDav: false),
         throwsArgumentError,
       );
-      expect(dao.firstSeenForSource('s'), isEmpty);
+      expect(observations(dao, 's'), isEmpty);
       dao.observeCollection('s', archive, webDav: false);
       dao.observeCollection('s', [
         photo('s', date: older),
@@ -112,7 +130,7 @@ void main() {
         photo('s', name: 'c'),
       ], webDav: false);
       expect(dao.find('s', key)!.modifiedAt, older);
-      expect(dao.firstSeenForSource('s'), {
+      expect(observations(dao, 's'), {
         key: modified,
         'b': older,
         'c': discovered,
@@ -163,7 +181,7 @@ void main() {
         throwsStateError,
       );
       initial.beginWebDavImport('s', [key, 'pending', 'watcher', 'pending']);
-      expect(initial.firstSeenForSource('s'), isEmpty);
+      expect(observations(initial, 's'), isEmpty);
       initial.synced(photo('s'));
       initial.close();
       final dao = PhotoDao(sqlite3.open(path), now: () => discovered);
@@ -177,7 +195,7 @@ void main() {
       dao.synced(photo('s', name: 'pending'));
       dao.synced(photo('s', name: 'new'));
       dao.synced(photo('s', name: 'discarded'));
-      expect(dao.firstSeenForSource('s'), {
+      expect(observations(dao, 's'), {
         key: modified,
         'watcher': modified,
         'pending': modified,
@@ -199,7 +217,7 @@ void main() {
     dao.beginWebDavImport('s', ['a', 'b']);
     dao.synced(photo('s', name: 'b'));
     dao.synced(photo('s', name: 'a'));
-    expect(dao.firstSeenForSource('s'), {'a': modified, 'b': discovered});
+    expect(observations(dao, 's'), {'a': modified, 'b': discovered});
     Iterable<String> unused() sync* {
       throw StateError('should not iterate after initial import');
     }
@@ -269,9 +287,10 @@ void main() {
         dao.close();
         final reopened = PhotoDao(sqlite3.open(path));
         addTearDown(reopened.close);
-        Map<String, int> times(String source) => reopened
-            .firstSeenForSource(source)
-            .map((key, date) => MapEntry(key, date.millisecondsSinceEpoch));
+        Map<String, int> times(String source) => observations(
+          reopened,
+          source,
+        ).map((key, date) => MapEntry(key, date.millisecondsSinceEpoch));
         expect(times('a'), {'1': 20, '2': 21, '3': 15, '4': 15});
         expect(times('b'), {
           '1': 10,
