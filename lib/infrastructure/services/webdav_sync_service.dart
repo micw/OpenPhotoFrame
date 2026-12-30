@@ -457,6 +457,13 @@ class WebDavSyncService implements ManagedPhotoSync {
       for (final remoteFile in remoteFiles) {
         _checkCurrent();
         final file = File(_checkedPath(localDir, remoteFile.relativePath));
+        // An explicitly empty resource is present, but not a usable image.
+        // Keep its path for cleanup without replacing or adopting a local copy.
+        // Unknown lengths still go through normal download validation.
+        if (remoteFile.sizeBytes == 0) {
+          _log.warning('Skipping a WebDAV image listed as zero bytes.');
+          continue;
+        }
         final stat = await file.stat();
         _checkCurrent();
         final known = catalog?.find(sourceKey!, remoteFile.relativePath);

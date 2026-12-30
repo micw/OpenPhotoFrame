@@ -524,6 +524,66 @@ void main() {
         );
       });
 
+      test('listed empty images do not block later downloads or repairs', () async {
+        await local.writeAsBytes([]);
+        root[0] = version(size: 0);
+        contents['/p.jpg'] = [];
+        root.add(const WebDavRemoteEntry(
+          path: '/q.jpg', name: 'q.jpg', isDirectory: false, sizeBytes: 0,
+        ));
+        contents['/q.jpg'] = [];
+        root.add(const WebDavRemoteEntry(
+          path: '/z.jpg', name: 'z.jpg', isDirectory: false, sizeBytes: 3,
+        ));
+        contents['/z.jpg'] = utf8.encode('end');
+        await service().sync(
+          deleteOrphanedFiles: true,
+          onProgress: (progress) => expect(progress.totalFiles, 1),
+        );
+        expect(client.downloadedPaths, ['/z.jpg']);
+        expect(await local.length(), 0);
+        expect(catalog.find('active', 'p.jpg'), isNull);
+        expect(File('${tempDir.path}/q.jpg').existsSync(), isFalse);
+        expect(File('${tempDir.path}/z.jpg').readAsStringSync(), 'end');
+        expect(orphan.existsSync(), isFalse);
+
+        root[0] = version(tag: 'fixed');
+        contents['/p.jpg'] = utf8.encode('new');
+        await service().sync();
+        expect(client.downloadedPaths, ['/z.jpg', '/p.jpg']);
+        expect(await local.readAsString(), 'new');
+        expect(catalog.find('active', 'p.jpg')!.etag, 'fixed');
+      });
+
+      test('a zero-byte listing protects a good copy during cleanup', () async {
+        await service().sync();
+        root[0] = version(tag: 'empty', size: 0);
+        contents['/p.jpg'] = [];
+        await service().sync(deleteOrphanedFiles: true);
+        expect(client.downloadedPaths, ['/p.jpg']);
+        expect(await local.readAsString(), 'new');
+        expect(catalog.find('active', 'p.jpg')!.etag, 'a');
+        expect(orphan.existsSync(), isFalse);
+      });
+
+      for (final size in <int?>[null, 3]) {
+        test('unexpected empty GET fails safely (listed size: $size)', () async {
+          await service().sync();
+          root[0] = WebDavRemoteEntry(
+            path: '/p.jpg', name: 'p.jpg', isDirectory: false,
+            sizeBytes: size, etag: 'b',
+          );
+          contents['/p.jpg'] = [];
+          await expectLater(
+            service().sync(deleteOrphanedFiles: true),
+            throwsA(isA<WebDavSyncException>()),
+          );
+          expect(await local.readAsString(), 'new');
+          expect(catalog.find('active', 'p.jpg')!.etag, 'a');
+          expect(orphan.existsSync(), isTrue);
+        });
+      }
+
       test('invalid replacements preserve the last decoded PNG and catalog', () async {
         WebDavRemoteEntry png(String tag, int? size) => WebDavRemoteEntry(
           path: '/p.png',
