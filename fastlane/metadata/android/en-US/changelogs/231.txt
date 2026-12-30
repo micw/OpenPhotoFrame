@@ -1,0 +1,3 @@
+• Optional battery protection pauses playback and automatic photo sync at 20% or less and resumes at 40%. You can also pause when unplugged. Scheduled sleep still takes priority.
+• Optional AM/PM clock and offline version history in About.
+• Upgrading from before 1.13.0 with WebDAV active? Back up local-only photos first. They move into the WebDAV collection and can be removed during sync if orphan removal is enabled.

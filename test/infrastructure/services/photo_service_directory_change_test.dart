@@ -49,6 +49,9 @@ class MockMetadataProvider implements MetadataProvider {
 }
 
 class MockConfigProvider extends ChangeNotifier implements ConfigProvider {
+  @override
+  bool clock12Hour = false;
+
   String? _customPhotoPath;
   int _syncIntervalMinutes = 0; // Disabled by default for tests
   

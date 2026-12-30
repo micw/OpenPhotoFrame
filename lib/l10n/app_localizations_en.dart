@@ -78,6 +78,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get showClock => 'Show Clock';
 
   @override
+  String get clock12Hour => '12-hour clock (AM/PM)';
+
+  @override
   String get showClockSubtitle => 'Display time on slideshow';
 
   @override

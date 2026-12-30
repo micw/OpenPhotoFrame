@@ -64,6 +64,9 @@ abstract class ConfigProvider extends ChangeNotifier {
   // Clock display settings
   bool get showClock; // Show clock overlay
   set showClock(bool value);
+
+  bool get clock12Hour;
+  set clock12Hour(bool value);
   
   String get clockSize; // 'small', 'medium', 'large'
   set clockSize(String value);

@@ -433,6 +433,12 @@ class JsonConfigService extends ConfigProvider {
   }
   
   @override
+  bool get clock12Hour => _config['clock_12_hour'] == true;
+
+  @override
+  set clock12Hour(bool value) => _config['clock_12_hour'] = value;
+
+  @override
   String get clockSize => _config['clock_size'] ?? 'large';
   
   @override

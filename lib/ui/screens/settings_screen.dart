@@ -69,6 +69,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   
   // Clock settings
   late bool _showClock;
+  late bool _clock12Hour;
   late String _clockSize;
   late String _clockPosition;
   
@@ -161,6 +162,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       });
     }
     _showClock = config.showClock;
+    _clock12Hour = config.clock12Hour;
     _clockSize = config.clockSize;
     _clockPosition = config.clockPosition;
     
@@ -344,6 +346,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     config.pauseUnplugged = _pauseUnplugged;
     _updateSettings.applyTo(config);
     config.showClock = _showClock;
+    config.clock12Hour = _clock12Hour;
     config.clockSize = _clockSize;
     config.clockPosition = _clockPosition;
     
@@ -511,6 +514,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           ),
           
           if (_showClock) ...[
+            SwitchListTile(
+              title: Text(AppLocalizations.of(context)!.clock12Hour),
+              value: _clock12Hour,
+              onChanged: (value) => setState(() => _clock12Hour = value),
+            ),
             const SizedBox(height: 8),
             _buildClockSizeSelector(),
             const SizedBox(height: 8),

@@ -23,6 +23,7 @@
   
   "sectionClock": "Uhr",
   "showClock": "Uhr anzeigen",
+  "clock12Hour": "12-Stunden-Uhr (AM/PM)",
   "showClockSubtitle": "Uhrzeit auf der Diashow anzeigen",
   "size": "Größe",
   "position": "Position",

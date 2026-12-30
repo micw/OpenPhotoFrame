@@ -18,6 +18,9 @@ import 'package:sqlite3/sqlite3.dart';
 
 class FakeConfigProvider extends ChangeNotifier implements ConfigProvider {
   @override
+  bool clock12Hour = false;
+
+  @override
   Future<void> load() async {}
 
   @override

@@ -39,6 +39,17 @@ void main() {
     );
   }
 
+  test('legacy clock stays 24-hour unless explicitly switched to AM/PM', () async {
+    final config = createService();
+    await config.load();
+    expect(config.clock12Hour, isFalse);
+    config.clock12Hour = true;
+    await config.save();
+    final reopened = createService();
+    await reopened.load();
+    expect(reopened.clock12Hour, isTrue);
+  });
+
   Directory configDirectory() {
     if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
       return Directory('${tempDir.path}/OpenPhotoFrame');

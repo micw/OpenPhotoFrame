@@ -79,6 +79,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get showClock => 'Uhr anzeigen';
 
   @override
+  String get clock12Hour => '12-Stunden-Uhr (AM/PM)';
+
+  @override
   String get showClockSubtitle => 'Uhrzeit auf der Diashow anzeigen';
 
   @override

@@ -6,10 +6,15 @@ class ClockOverlay extends StatefulWidget {
   final String size; // 'small', 'medium', 'large'
   final String position; // 'bottomRight', 'bottomLeft', 'topRight', 'topLeft'
 
+  final bool twelveHour;
+  final DateTime Function() now;
+
   const ClockOverlay({
     super.key,
     required this.size,
     required this.position,
+    this.twelveHour = false,
+    this.now = DateTime.now,
   });
 
   @override
@@ -18,14 +23,15 @@ class ClockOverlay extends StatefulWidget {
 
 class _ClockOverlayState extends State<ClockOverlay> {
   late Timer _timer;
-  DateTime _now = DateTime.now();
+  late DateTime _now;
 
   @override
   void initState() {
     super.initState();
+    _now = widget.now();
     // Update every second
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      setState(() => _now = DateTime.now());
+      setState(() => _now = widget.now());
     });
   }
 
@@ -78,31 +84,37 @@ class _ClockOverlayState extends State<ClockOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final timeString = '${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}';
-    
+    final minutes = _now.minute.toString().padLeft(2, '0');
+    final timeString = widget.twelveHour
+        ? '${(_now.hour + 11) % 12 + 1}:$minutes ${_now.hour < 12 ? 'AM' : 'PM'}'
+        : '${_now.hour.toString().padLeft(2, '0')}:$minutes';
+
     return Align(
       alignment: _alignment,
       child: Padding(
         padding: _padding,
-        child: Text(
-          timeString,
-          style: TextStyle(
-            fontSize: _fontSize,
-            fontWeight: FontWeight.w300, // Light weight for elegant look
-            color: Colors.white,
-            shadows: const [
-              // Shadow for readability on any background
-              Shadow(
-                offset: Offset(2, 2),
-                blurRadius: 8,
-                color: Colors.black54,
-              ),
-              Shadow(
-                offset: Offset(-1, -1),
-                blurRadius: 4,
-                color: Colors.black26,
-              ),
-            ],
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            timeString,
+            style: TextStyle(
+              fontSize: _fontSize,
+              fontWeight: FontWeight.w300, // Light weight for elegant look
+              color: Colors.white,
+              shadows: const [
+                // Shadow for readability on any background
+                Shadow(
+                  offset: Offset(2, 2),
+                  blurRadius: 8,
+                  color: Colors.black54,
+                ),
+                Shadow(
+                  offset: Offset(-1, -1),
+                  blurRadius: 4,
+                  color: Colors.black26,
+                ),
+              ],
+            ),
           ),
         ),
       ),
