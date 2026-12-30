@@ -74,7 +74,7 @@ class WakeReceiver : BroadcastReceiver() {
             }, CHECK_DELAY_MS)
             
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start MainActivity (attempt ${retryCount + 1})", e)
+            Log.e(TAG, "Failed to start MainActivity (attempt ${retryCount + 1})")
             
             if (retryCount < MAX_RETRIES) {
                 Log.w(TAG, "Retrying in ${CHECK_DELAY_MS}ms...")
@@ -122,7 +122,7 @@ class WakeReceiver : BroadcastReceiver() {
                 Log.d(TAG, "Wake lock released")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error releasing wake lock", e)
+            Log.e(TAG, "Error releasing wake lock")
         }
     }
     
@@ -150,7 +150,7 @@ class WakeReceiver : BroadcastReceiver() {
                 Log.d(TAG, "Keep Alive is disabled, skipping service start")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error checking/starting KeepAliveService", e)
+            Log.e(TAG, "Error checking/starting KeepAliveService")
             // Don't fail the wake-up if service start fails
         }
     }
