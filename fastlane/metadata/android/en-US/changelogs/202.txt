@@ -1,0 +1,2 @@
+• Updates preserve existing first-seen dates. Initial imports use each file’s modification date. Photos added later count as new when first discovered.
+• Upgrading from before 1.13.0 with WebDAV active moves all photos from the old app folder into the WebDAV collection. Back up local-only photos first: the next sync may delete them if orphan removal is enabled.

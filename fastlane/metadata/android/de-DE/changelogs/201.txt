@@ -1,0 +1,2 @@
+• Beim Update bleiben gespeicherte Erstfunddaten unverändert. Nur beim Erstimport zählt das Änderungsdatum der Datei. Später hinzugefügte Fotos gelten ab der ersten Erfassung als neu.
+• Update von einer Version vor 1.13.0: Bei aktivem WebDAV werden alle Fotos aus dem bisherigen App-Ordner in den WebDAV-Bestand verschoben. Sichere rein lokale Fotos vorher: Bei aktivierter Löschoption kann der nächste Sync sie entfernen.
