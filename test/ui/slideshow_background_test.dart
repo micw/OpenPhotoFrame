@@ -14,6 +14,21 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 void main() {
+  test('the shared decode fits the physical panel without oversampling', () {
+    final photo = PhotoEntry(
+      file: File('assets/icon.png'),
+      date: DateTime(2026),
+      sizeBytes: 0,
+    );
+    for (final size in [const Size(1920, 1080), const Size(1080, 1920)]) {
+      final provider =
+          PhotoSlide.createOptimizedProvider(photo, size) as ResizeImage;
+      expect(provider.width, 1920);
+      expect(provider.height, 1920);
+      expect(provider.policy, ResizeImagePolicy.fit);
+    }
+  });
+
   testWidgets('black replaces only the soft background on an existing slide', (
     tester,
   ) async {
@@ -41,7 +56,14 @@ void main() {
     }
 
     await show(PhotoSlide(photo: photo, screenSize: size));
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
+    final filtered = find.byType(ImageFiltered);
+    expect(filtered, findsOneWidget);
+    final filteredImage = find.descendant(
+      of: filtered,
+      matching: find.byType(Image),
+    );
+    expect(tester.widget<Image>(filteredImage).fit, BoxFit.cover);
     final cover = find.byWidgetPredicate(
       (w) => w is Image && w.fit == BoxFit.cover,
     );
@@ -55,6 +77,7 @@ void main() {
       ),
     );
     expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byType(ImageFiltered), findsNothing);
     expect(find.byType(Image), findsOneWidget);
     final background = find.byType(ColoredBox);
     expect(tester.widget<ColoredBox>(background).color, Colors.black);

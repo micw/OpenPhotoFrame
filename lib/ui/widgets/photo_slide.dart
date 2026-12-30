@@ -33,9 +33,9 @@ class PhotoSlide extends StatelessWidget {
   /// Creates a ResizeImage provider optimized for the screen size.
   /// This significantly speeds up decoding on slower devices.
   static ImageProvider createOptimizedProvider(PhotoEntry photo, Size screenSize) {
-    // Use the larger dimension to ensure the image covers the screen
-    // Adding some buffer for quality (1.2x)
-    final targetSize = (screenSize.longestSide * 1.2).toInt();
+    // Preload, foreground and background share one decode. The contained
+    // foreground never needs more than the panel's physical longest side.
+    final targetSize = screenSize.longestSide.ceil();
     return ResizeImage(
       _PhotoFileImage(photo),
       width: targetSize,
@@ -48,11 +48,14 @@ class PhotoSlide extends StatelessWidget {
     return switch (background) {
       SlideBackground.black => const [ColoredBox(color: Colors.black)],
       SlideBackground.softPhoto => [
-        Image(image: imageProvider, fit: BoxFit.cover, gaplessPlayback: true),
-        BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: const ColoredBox(color: Color(0x66000000)),
+        // Filter only this slide's cover, never the scene behind it during a fade.
+        ClipRect(
+          child: ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 20, sigmaY: 20, tileMode: TileMode.clamp),
+            child: Image(image: imageProvider, fit: BoxFit.cover, gaplessPlayback: true),
+          ),
         ),
+        const ColoredBox(color: Color(0x66000000)),
       ],
     };
   }
