@@ -467,10 +467,14 @@ void main() {
       expect(repository.photos, isEmpty);
 
       final nestedFile = File('${tempDir.path}/nested/new.png');
-      await nestedFile.parent.create(recursive: true);
-      await nestedFile.writeAsString('new image');
-
-      await Future.delayed(const Duration(seconds: 1));
+      final observed = repository.onPhotosChanged.firstWhere(
+        (_) => repository.photos.any((photo) => photo.file.path == nestedFile.path),
+      );
+      // Publish the subtree in one event-loop turn. Some platforms only
+      // report the new directory, not subsequent writes inside it.
+      nestedFile.parent.createSync();
+      nestedFile.writeAsStringSync('new image');
+      await observed.timeout(const Duration(seconds: 5));
 
       expect(repository.photos.length, 1);
       expect(repository.photos.first.file.path, nestedFile.path);
