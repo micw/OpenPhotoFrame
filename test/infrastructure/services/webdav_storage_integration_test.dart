@@ -149,6 +149,15 @@ void main() {
       await player.triggerSync();
       expect(dao.firstSeenAt(key, 'old.jpg'), discovered);
       expect(dao.firstSeenAt(key, 'p.jpg'), time);
+      final photos = repository.photos;
+      final late = photos.singleWhere((p) => p.file.path.endsWith('/old.jpg'));
+      final initial = photos.singleWhere((p) => p.file.path.endsWith('/p.jpg'));
+      expect(late.date.toUtc(), DateTime.utc(2010));
+      expect(late.firstSeen, discovered);
+      expect(initial.firstSeen, time);
+      WeightedFreshnessStrategy(now: () => discovered).nextPhoto(photos);
+      expect(late.weight, 51);
+      expect(initial.weight, closeTo(1 + 50 / 364, 1e-9));
     },
   );
 
@@ -310,6 +319,7 @@ void main() {
       await player.triggerSync();
       final updated = repository.photos.single;
       expect(updated, isNot(same(old)));
+      expect(updated.firstSeen, first);
       expect(updated.file.readAsBytesSync(), [4, 5, 6]);
       expect(dao.firstSeenAt(storage.sourceKey, 'p.jpg'), first);
       await player.triggerSync();

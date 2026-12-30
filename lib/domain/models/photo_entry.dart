@@ -2,9 +2,12 @@ import 'dart:io';
 
 class PhotoEntry {
   final File file;
-  /// File modification date - used for shuffle algorithm
+  /// File modification date.
   final DateTime date;
   final int sizeBytes;
+
+  /// When the frame first saw this photo, defaulting to its file date.
+  DateTime firstSeen;
   
   // EXIF metadata - loaded lazily when photo is displayed
   // null = not yet loaded, use _exifLoaded to check if loading was attempted
@@ -21,7 +24,7 @@ class PhotoEntry {
     required this.file,
     required this.date,
     required this.sizeBytes,
-  });
+  }) : firstSeen = date;
 
   /// Returns true if EXIF data has been loaded (or attempted to load)
   bool get exifLoaded => _exifLoaded;

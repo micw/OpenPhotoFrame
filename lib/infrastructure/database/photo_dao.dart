@@ -133,6 +133,18 @@ class PhotoDao implements PhotoCatalog {
     return rows.isEmpty ? null : _date(rows.single['first_seen_ms'] as int);
   }
 
+  @override
+  Map<String, DateTime> firstSeenForSource(String source) {
+    final rows = _db.select(
+      'SELECT source_key, first_seen_ms FROM photos WHERE source = ?',
+      [source],
+    );
+    return {
+      for (final row in rows)
+        row['source_key'] as String: _date(row['first_seen_ms'] as int),
+    };
+  }
+
   bool _initialize(String source) => _db
       .select(
         '''INSERT INTO initialized_sources VALUES (?)
