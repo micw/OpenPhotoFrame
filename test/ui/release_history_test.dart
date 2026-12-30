@@ -25,6 +25,7 @@ void main() {
       expect(entry['en'], isNot(entry['de']));
     }
     expect(versions, [
+      '1.16.0',
       '1.15.0',
       '1.14.1',
       '1.14.0',
@@ -54,14 +55,14 @@ void main() {
       'en',
       'About',
       'Version history',
-      'battery protection',
+      'every photo once per round',
       'Back up local-only photos',
     ),
     (
       'de',
       'Über',
       'Versionsverlauf',
-      'Akkuschutz',
+      'jedes Foto einmal pro Runde',
       'Sichere rein lokale Fotos',
     ),
   ]) {
@@ -102,7 +103,7 @@ void main() {
       // Let the real bundle read finish outside the widget test's fake clock.
       await tester.runAsync(() => rootBundle.loadString(asset));
       await tester.pumpAndSettle();
-      expect(find.text('1.15.0'), findsOneWidget);
+      expect(find.text('1.16.0'), findsOneWidget);
       expect(find.textContaining(first), findsOneWidget);
       await tester.scrollUntilVisible(find.textContaining(migration), 250);
       expect(find.text('1.13.0'), findsOneWidget);

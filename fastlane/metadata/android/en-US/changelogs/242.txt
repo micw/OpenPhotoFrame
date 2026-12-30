@@ -1,0 +1,3 @@
+• Smart Shuffle: adjust strength, duration and date source with a live preview. Shuffle shows each photo once per round.
+• Sorted playback: five criteria in either direction. Resume at the next photo after restarting.
+• Upgrading from before 1.13.0 with WebDAV active? Back up local-only photos first. They move into the WebDAV collection and can be removed during sync if orphan removal is enabled.
