@@ -45,7 +45,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     minute: 0,
   );
 
-  late int _slideDurationMinutes;
+  static final _slideDurations = <int>[
+    for (var seconds = 5; seconds <= 60; seconds += 5) seconds,
+    for (var seconds = 75; seconds <= 180; seconds += 15) seconds,
+    for (var minutes = 4; minutes <= 15; minutes++) minutes * 60,
+    20 * 60, 25 * 60, 30 * 60,
+  ];
+
+  late int _slideDurationSeconds;
   late double _transitionDurationSeconds;
   late SlideBackground _slideBackground;
   late String _syncType;
@@ -127,7 +134,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     
     final config = context.read<ConfigProvider>();
-    _slideDurationMinutes = (config.slideDurationSeconds / 60).round().clamp(1, 15);
+    _slideDurationSeconds = config.slideDurationSeconds;
     _transitionDurationSeconds = (config.transitionDurationMs / 1000.0).clamp(0.5, 5.0);
     _slideBackground = config.slideBackground;
     // Default sync type: app_folder on Android, local_folder on Desktop
@@ -314,7 +321,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         _syncType == 'nextcloud_link' && 
         newNextcloudUrl.isNotEmpty;
     
-    config.slideDurationSeconds = _slideDurationMinutes * 60;
+    config.slideDurationSeconds = _slideDurationSeconds;
     config.transitionDurationMs = (_transitionDurationSeconds * 1000).round();
     config.slideBackground = _slideBackground;
     // app_folder and local_folder both use empty activeSourceType (no sync)
@@ -399,19 +406,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           _buildSectionHeader(AppLocalizations.of(context)!.sectionSlideshow),
           const SizedBox(height: 8),
           
-          // Slide Duration
-          _buildSliderSetting(
-            icon: Icons.timer,
-            title: AppLocalizations.of(context)!.slideDuration,
-            value: _slideDurationMinutes.toDouble(),
-            min: 1,
-            max: 15,
-            divisions: 14,
-            unit: AppLocalizations.of(context)!.unitMinutes,
-            onChanged: (value) {
-              setState(() => _slideDurationMinutes = value.round());
-            },
-          ),
+          _buildSlideDurationSlider(),
           
           const SizedBox(height: 16),
           
@@ -688,6 +683,39 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     );
   }
   
+  Widget _buildSlideDurationSlider() {
+    final l10n = AppLocalizations.of(context)!;
+    final minutes = _slideDurationSeconds ~/ 60;
+    final seconds = _slideDurationSeconds % 60;
+    final lastIndex = _slideDurations.length - 1;
+
+    // Snap only the thumb, not a custom duration loaded from the config.
+    var index = 0;
+    while (index < lastIndex &&
+        _slideDurationSeconds - _slideDurations[index] >
+            _slideDurations[index + 1] - _slideDurationSeconds) {
+      index++;
+    }
+
+    return _buildSliderSetting(
+      icon: Icons.timer,
+      title: l10n.slideDuration,
+      value: index.toDouble(),
+      min: 0,
+      max: lastIndex.toDouble(),
+      divisions: lastIndex,
+      unit: seconds == 0 ? l10n.unitMinutes : l10n.unitSeconds,
+      formatValue: (_) {
+        if (seconds == 0) return '$minutes';
+        if (minutes == 0) return '$seconds';
+        return '$minutes ${l10n.unitMinutes} $seconds';
+      },
+      onChanged: (value) {
+        setState(() => _slideDurationSeconds = _slideDurations[value.round()]);
+      },
+    );
+  }
+
   Widget _buildSliderSetting({
     required IconData icon,
     required String title,
