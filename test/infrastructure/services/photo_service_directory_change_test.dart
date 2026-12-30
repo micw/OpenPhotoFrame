@@ -116,6 +116,11 @@ class MockConfigProvider extends ChangeNotifier implements ConfigProvider {
   set keepAliveEnabled(bool value) {}
 
   @override
+  bool batteryProtection = false;
+  @override
+  bool pauseUnplugged = false;
+
+  @override
   UpdateChannel autoUpdateChannel = UpdateChannel.stable;
   @override
   bool get autoUpdateEnabled => false;

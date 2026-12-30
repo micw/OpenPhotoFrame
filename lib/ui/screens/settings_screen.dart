@@ -61,6 +61,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   late bool _deleteOrphanedFiles;
   late bool _autostartOnBoot;
   late bool _keepAliveEnabled;
+  late bool _batteryProtection;
+  late bool _pauseUnplugged;
   late final UpdateSettingsDraft _updateSettings;
   bool _isDeviceOwner = false;
   
@@ -146,6 +148,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     _deleteOrphanedFiles = config.deleteOrphanedFiles;
     _autostartOnBoot = config.autostartOnBoot;
     _keepAliveEnabled = config.keepAliveEnabled;
+    _batteryProtection = config.batteryProtection;
+    _pauseUnplugged = config.pauseUnplugged;
     _updateSettings = UpdateSettingsDraft(config);
     if (Platform.isAndroid) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -335,6 +339,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     config.deleteOrphanedFiles = _deleteOrphanedFiles;
     config.autostartOnBoot = _autostartOnBoot;
     config.keepAliveEnabled = _keepAliveEnabled;
+    config.batteryProtection = _batteryProtection;
+    config.pauseUnplugged = _pauseUnplugged;
     _updateSettings.applyTo(config);
     config.showClock = _showClock;
     config.clockSize = _clockSize;
@@ -678,6 +684,24 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 setState(() => _keepAliveEnabled = value);
               },
             ),
+
+            const SizedBox(height: 8),
+            SwitchListTile(
+              title: Text(AppLocalizations.of(context)!.batteryProtection),
+              subtitle: Text(AppLocalizations.of(context)!.batteryProtectionSubtitle),
+              secondary: const Icon(Icons.battery_saver_outlined),
+              value: _batteryProtection,
+              onChanged: (value) => setState(() => _batteryProtection = value),
+            ),
+            SwitchListTile(
+              title: Text(AppLocalizations.of(context)!.pauseUnplugged),
+              subtitle: Text(AppLocalizations.of(context)!.pauseUnpluggedSubtitle),
+              secondary: const Icon(Icons.power_off_outlined),
+              value: _pauseUnplugged,
+              onChanged: (value) => setState(() => _pauseUnplugged = value),
+            ),
+            if (_batteryProtection || _pauseUnplugged)
+              ListTile(subtitle: Text(AppLocalizations.of(context)!.powerPauseHint)),
 
             const SizedBox(height: 8),
             UpdateSettingsSection(

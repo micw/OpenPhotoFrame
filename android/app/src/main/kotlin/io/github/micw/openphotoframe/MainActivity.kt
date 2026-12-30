@@ -14,6 +14,7 @@ class MainActivity : FlutterActivity() {
 
     private lateinit var screenControlHandler: ScreenControlHandler
     private lateinit var keepAliveHandler: KeepAliveHandler
+    private lateinit var batteryMonitor: BatteryMonitor
     private lateinit var updaterHandler: UpdaterHandler
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,8 +46,15 @@ class MainActivity : FlutterActivity() {
         keepAliveHandler = KeepAliveHandler(this)
         keepAliveHandler.configureChannel(flutterEngine)
 
+        batteryMonitor = BatteryMonitor(this, flutterEngine.dartExecutor.binaryMessenger)
+
         updaterHandler = UpdaterHandler(this)
         updaterHandler.configureChannel(flutterEngine)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        batteryMonitor.dispose()
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onStart() {

@@ -40,6 +40,11 @@ abstract class ConfigProvider extends ChangeNotifier {
   bool get keepAliveEnabled; // Keep app running with foreground service (Android only)
   set keepAliveEnabled(bool value);
 
+  bool get batteryProtection;
+  set batteryProtection(bool value);
+  bool get pauseUnplugged;
+  set pauseUnplugged(bool value);
+
   // Auto-update settings (GitHub releases; opt-in, not for Play Store)
   UpdateChannel get autoUpdateChannel;
   set autoUpdateChannel(UpdateChannel value);

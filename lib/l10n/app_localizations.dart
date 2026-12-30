@@ -842,6 +842,42 @@ abstract class AppLocalizations {
   /// **'Prevent app from being stopped on low memory'**
   String get keepAppRunningSubtitle;
 
+  /// No description provided for @batteryProtection.
+  ///
+  /// In en, this message translates to:
+  /// **'Battery protection'**
+  String get batteryProtection;
+
+  /// No description provided for @batteryProtectionSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause at 20% or less, even when plugged in. Resume at 40% or more.'**
+  String get batteryProtectionSubtitle;
+
+  /// No description provided for @pauseUnplugged.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause when unplugged'**
+  String get pauseUnplugged;
+
+  /// No description provided for @pauseUnpluggedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume when power is connected, unless battery protection still applies.'**
+  String get pauseUnpluggedSubtitle;
+
+  /// No description provided for @powerPauseHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pauses the slideshow and automatic sync. Playback resumes only during the day with the app in the foreground. You may need to wake the screen yourself.'**
+  String get powerPauseHint;
+
+  /// No description provided for @powerPausedSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused to save power · Open settings'**
+  String get powerPausedSettings;
+
   /// No description provided for @notificationPermissionRequired.
   ///
   /// In en, this message translates to:

@@ -445,6 +445,27 @@ class AppLocalizationsEn extends AppLocalizations {
       'Prevent app from being stopped on low memory';
 
   @override
+  String get batteryProtection => 'Battery protection';
+
+  @override
+  String get batteryProtectionSubtitle =>
+      'Pause at 20% or less, even when plugged in. Resume at 40% or more.';
+
+  @override
+  String get pauseUnplugged => 'Pause when unplugged';
+
+  @override
+  String get pauseUnpluggedSubtitle =>
+      'Resume when power is connected, unless battery protection still applies.';
+
+  @override
+  String get powerPauseHint =>
+      'Pauses the slideshow and automatic sync. Playback resumes only during the day with the app in the foreground. You may need to wake the screen yourself.';
+
+  @override
+  String get powerPausedSettings => 'Paused to save power · Open settings';
+
+  @override
   String get notificationPermissionRequired =>
       'Notification permission is required for Keep App Running';
 

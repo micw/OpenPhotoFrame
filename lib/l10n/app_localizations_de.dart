@@ -449,6 +449,27 @@ class AppLocalizationsDe extends AppLocalizations {
       'Verhindern, dass die App bei wenig Speicher beendet wird';
 
   @override
+  String get batteryProtection => 'Akkuschutz';
+
+  @override
+  String get batteryProtectionSubtitle =>
+      'Bei 20 % oder weniger pausieren, auch am Ladegerät. Ab 40 % fortsetzen.';
+
+  @override
+  String get pauseUnplugged => 'Ohne externe Stromversorgung pausieren';
+
+  @override
+  String get pauseUnpluggedSubtitle =>
+      'Beim Anschließen fortsetzen, sofern der Akkuschutz keine Pause mehr erfordert.';
+
+  @override
+  String get powerPauseHint =>
+      'Pausiert die Diashow und die automatische Synchronisierung. Die Diashow läuft nur im Tagmodus und bei geöffneter App weiter. Eventuell musst du den Bildschirm selbst einschalten.';
+
+  @override
+  String get powerPausedSettings => 'Energiesparpause · Einstellungen öffnen';
+
+  @override
   String get notificationPermissionRequired =>
       'Benachrichtigungs-Berechtigung wird für \'App am Laufen halten\' benötigt';
 
