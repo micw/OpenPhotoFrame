@@ -33,9 +33,10 @@ OpenPhotoFrame is different:
 ## 📦 Installation
 
 ### Android
-*Coming soon to F-Droid*
+- **[F-Droid](https://f-droid.org/packages/io.github.micw.openphotoframe/):** Install and update through the F-Droid client. New releases can take longer to appear there.
+- **[GitHub releases](https://github.com/micw/OpenPhotoFrame/releases/latest):** Download the APK matching your device (`arm64-v8a`, `armeabi-v7a` or `x86_64`). You can also build from source (see Development below).
 
-For now, build from source (see Development section).
+**Deutsch:** Über [F-Droid](https://f-droid.org/de/packages/io.github.micw.openphotoframe/) installierte Apps bitte dort aktualisieren. Neue Versionen können später erscheinen. Bei einer Installation über GitHub kannst du die automatischen Updates in den Einstellungen aktivieren. Sie sind standardmäßig aus.
 
 ### Linux (for Development/Testing)
 ```bash
@@ -46,7 +47,7 @@ flutter run -d linux
 
 OpenPhotoFrame can update itself from GitHub releases. It is **opt-in** and **off by default** — enable it at the bottom of **Settings → Automatic updates**. This is only for installs from GitHub; if you installed via F-Droid, leave it off and update through F-Droid instead.
 
-When enabled, the app checks the latest GitHub release roughly every 8 hours:
+When enabled, the app checks the selected GitHub channel every eight hours while running. At startup or when resuming, it also checks if at least four hours have passed since the last check or if there has been no check yet. **Stable** is the default. **Development** follows `master` and may be less reliable. If no development build is published, the app checks stable instead.
 
 - **Default:** when a newer version is found you get a prompt to *Skip* or *Download & install*. Android then shows its install confirmation (you may need to allow "Install unknown apps" once).
 - **Silent:** if the app is the device's **Device Owner**, updates download and install silently in the background with no prompt — ideal for a wall-mounted frame you never touch.
@@ -65,7 +66,9 @@ Then enable **Settings → Automatic updates → Install without confirmation**.
 adb shell dpm remove-active-admin io.github.micw.openphotoframe/.ScreenAdminReceiver
 ```
 
-> Updates only install over an existing app when signed with the same key. The project's reproducible builds ensure the GitHub APKs match the F-Droid signing key, so switching between them keeps your data.
+> The [F-Droid build recipe](https://gitlab.com/fdroid/fdroiddata/-/blob/master/metadata/io.github.micw.openphotoframe.yml) currently checks the developer-signed GitHub APK against a rebuild. A reproducible build alone does not guarantee that Android will accept an update: the package, signing certificate and version code must be compatible. Back up local photos before uninstalling.
+>
+> **Deutsch:** Für ein Update müssen Paketname, Signatur und Versionscode kompatibel sein. Sichere lokale Fotos, bevor du die App deinstallierst.
 
 ## 🛠️ Development
 
