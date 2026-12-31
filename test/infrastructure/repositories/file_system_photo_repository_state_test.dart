@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_photo_frame/domain/interfaces/metadata_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/infrastructure/repositories/file_system_photo_repository.dart';
 
@@ -21,14 +20,6 @@ class MockStorageProvider implements StorageProvider {
   Stream<void> get onDirectoryChanged => const Stream.empty();
 }
 
-class MockMetadataProvider implements MetadataProvider {
-  @override
-  Future<ExifMetadata> getExifMetadata(File file) async {
-    // Return empty EXIF data for testing
-    return const ExifMetadata();
-  }
-}
-
 void main() {
   group('FileSystemPhotoRepository - State Preservation', () {
     late Directory tempDir;
@@ -39,11 +30,9 @@ void main() {
       tempDir = await Directory.systemTemp.createTemp('photo_repo_test_');
       
       final storageProvider = MockStorageProvider(tempDir);
-      final metadataProvider = MockMetadataProvider();
       
       repository = FileSystemPhotoRepository(
         storageProvider: storageProvider,
-        metadataProvider: metadataProvider,
       );
     });
 

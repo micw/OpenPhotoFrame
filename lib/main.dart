@@ -163,14 +163,13 @@ class OpenPhotoFrameApp extends StatelessWidget {
           dispose: (_, controller) => controller.dispose(),
         ),
         
-        // Repository needs Storage, Metadata, and Config - REUSE existing instance
-        ProxyProvider3<StorageProvider, MetadataProvider, ConfigProvider, PhotoRepository>(
-          update: (context, provider, metadata, config, previous) =>
+        // Repository needs Storage and Config - REUSE existing instance
+        ProxyProvider2<StorageProvider, ConfigProvider, PhotoRepository>(
+          update: (context, provider, config, previous) =>
               previous ?? HybridPhotoRepository(
                 storageProvider: provider,
                 sourceKey: () => storage.sourceKey,
                 catalog: context.read<PhotoCatalog>(),
-                metadataProvider: metadata,
                 configProvider: config,
               ),
           dispose: (_, repo) => repo.dispose(),

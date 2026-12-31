@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
-import 'package:open_photo_frame/domain/interfaces/metadata_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/playlist_strategy.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/sync_provider.dart';
@@ -43,11 +42,6 @@ class MockStorageProvider implements StorageProvider {
   void dispose() {
     _directoryChangedController.close();
   }
-}
-
-class MockMetadataProvider implements MetadataProvider {
-  @override
-  Future<ExifMetadata> getExifMetadata(File file) async => const ExifMetadata();
 }
 
 class MockConfigProvider extends ChangeNotifier implements ConfigProvider {
@@ -299,7 +293,6 @@ void main() {
     
     repository = FileSystemPhotoRepository(
       storageProvider: storageProvider,
-      metadataProvider: MockMetadataProvider(),
     );
     
     mockSyncProvider = MockSyncProvider();

@@ -173,7 +173,7 @@ class JsonConfigService extends ConfigProvider {
       throw FormatException('Config root must be an object: $source');
     }
 
-    return Map<String, dynamic>.from(decoded as Map);
+    return Map<String, dynamic>.from(decoded);
   }
   
   /// Recursively merges [overlay] into [base], modifying [base] in place.

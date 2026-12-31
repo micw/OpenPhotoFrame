@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_photo_frame/domain/interfaces/config_provider.dart';
-import 'package:open_photo_frame/domain/interfaces/metadata_provider.dart';
 import 'package:open_photo_frame/domain/interfaces/photo_catalog.dart';
 import 'package:open_photo_frame/domain/interfaces/storage_provider.dart';
 import 'package:open_photo_frame/domain/models/update_channel.dart';
@@ -258,11 +257,6 @@ class FakeStorageProvider implements StorageProvider {
   }
 }
 
-class FakeMetadataProvider implements MetadataProvider {
-  @override
-  Future<ExifMetadata> getExifMetadata(File file) async => const ExifMetadata();
-}
-
 // photo_manager cannot decode asset maps or resolve files on Linux.
 class _Asset extends AssetEntity {
   _Asset(this.localFile)
@@ -303,7 +297,6 @@ class _Album extends AssetPathEntity {
 class _DeviceRepository extends HybridPhotoRepository {
   _DeviceRepository({
     required super.storageProvider,
-    required super.metadataProvider,
     required super.configProvider,
     required super.catalog,
     required super.sourceKey,
@@ -345,7 +338,6 @@ void main() {
       catalog = PhotoDao(sqlite3.openInMemory(), now: () => now);
       repository = HybridPhotoRepository(
         storageProvider: storageProvider,
-        metadataProvider: FakeMetadataProvider(),
         configProvider: config,
         catalog: catalog,
         sourceKey: () => source,
@@ -569,7 +561,6 @@ void main() {
       repository.dispose();
       final device = _DeviceRepository(
         storageProvider: storageProvider,
-        metadataProvider: FakeMetadataProvider(),
         configProvider: config,
         catalog: catalog,
         sourceKey: () => source,
