@@ -1,0 +1,56 @@
+name: Pull request checks
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Android platform 37 and Flutter's NDK for sqlite3
+        env:
+          NDK_VERSION: '28.2.13676358'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # The APK workflow is also the SDK version source for F-Droid.
+      - name: Read the pinned release SDK
+        id: sdk
+        run: |
+          version=$(sed -nE "s/^[[:space:]]*flutter-version: '([0-9]+\.[0-9]+\.[0-9]+)'[[:space:]]*$/\1/p" .github/workflows/build-apk.yml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: ${{ steps.sdk.outputs.version }}
+
+      - name: Install locked dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analyze Dart code (fail on warnings and errors)
+        run: flutter analyze --no-pub --no-fatal-infos
+
+      - name: Run Flutter tests
+        run: flutter test --no-pub
+
+      - name: Generate the Gradle wrapper without building an APK
+        run: flutter build apk --debug --config-only --no-pub
+
+      - name: Run Android unit tests
+        run: android/gradlew -p android :app:testDebugUnitTest
