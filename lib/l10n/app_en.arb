@@ -288,6 +288,15 @@
     }
   },
   "updateDownloading": "Downloading…",
+  "updateDownloadPercent": "Downloading update… {percent}%",
+  "@updateDownloadPercent": {
+    "placeholders": {
+      "percent": {"type": "int"}
+    }
+  },
+  "updatePreparingInstall": "Preparing installation…",
+  "updateInstallStarted": "Installation requested from Android.",
+  "updateInstallFailed": "Could not download the update or start installation.",
   "updateSkip": "Skip",
   "updateDownloadInstall": "Download & install",
   

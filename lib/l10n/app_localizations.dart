@@ -1190,6 +1190,30 @@ abstract class AppLocalizations {
   /// **'Downloading…'**
   String get updateDownloading;
 
+  /// No description provided for @updateDownloadPercent.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading update… {percent}%'**
+  String updateDownloadPercent(int percent);
+
+  /// No description provided for @updatePreparingInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing installation…'**
+  String get updatePreparingInstall;
+
+  /// No description provided for @updateInstallStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Installation requested from Android.'**
+  String get updateInstallStarted;
+
+  /// No description provided for @updateInstallFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not download the update or start installation.'**
+  String get updateInstallFailed;
+
   /// No description provided for @updateSkip.
   ///
   /// In en, this message translates to:

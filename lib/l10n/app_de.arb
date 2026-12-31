@@ -274,6 +274,15 @@
     }
   },
   "updateDownloading": "Wird heruntergeladen…",
+  "updateDownloadPercent": "Update wird heruntergeladen … {percent} %",
+  "@updateDownloadPercent": {
+    "placeholders": {
+      "percent": {"type": "int"}
+    }
+  },
+  "updatePreparingInstall": "Installation wird vorbereitet …",
+  "updateInstallStarted": "Installation an Android übergeben.",
+  "updateInstallFailed": "Update konnte nicht heruntergeladen oder gestartet werden.",
   "updateSkip": "Überspringen",
   "updateDownloadInstall": "Herunterladen & installieren",
   

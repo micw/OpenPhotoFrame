@@ -28,6 +28,10 @@ class _Updates extends UpdateService {
 
   final _Config config;
   int manualChecks = 0;
+  @override
+  double? downloadProgress;
+  @override
+  bool isBusy = false;
 
   UpdateChannel? _channel;
   UpdateCheckStatus? _status;
@@ -235,6 +239,42 @@ void main() {
       expect(config.saves, isEmpty);
     },
   );
+
+  testWidgets('silent progress replaces availability in the status line', (
+    tester,
+  ) async {
+    config
+      ..autoUpdateEnabled = true
+      ..autoUpdateSilent = true;
+    await showSettings(tester, language: 'de', owner: true);
+    updates.isBusy = true;
+    updates.report(UpdateCheckStatus.downloading);
+    await tester.pump();
+    final button = find.widgetWithText(OutlinedButton, 'Jetzt prüfen');
+    expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
+    expect(find.text('Wird heruntergeladen…'), findsOneWidget);
+    expect(find.textContaining('%'), findsNothing);
+    updates.downloadProgress = 0.427;
+    updates.report(UpdateCheckStatus.downloading);
+    await tester.pump();
+    expect(find.text('Update wird heruntergeladen … 42 %'), findsOneWidget);
+    expect(find.text('Update verfügbar'), findsNothing);
+    updates.report(UpdateCheckStatus.preparingInstall);
+    await tester.pump();
+    expect(find.text('Installation wird vorbereitet …'), findsOneWidget);
+    expect(find.textContaining('42 %'), findsNothing);
+    updates.isBusy = false;
+    updates.report(UpdateCheckStatus.installStarted);
+    await tester.pump();
+    expect(tester.widget<OutlinedButton>(button).onPressed, isNotNull);
+    expect(find.text('Installation an Android übergeben.'), findsOneWidget);
+    updates.report(UpdateCheckStatus.installFailed);
+    await tester.pump();
+    expect(find.textContaining('Update konnte nicht'), findsOneWidget);
+    await tester.tap(find.text('Entwicklung (master)'));
+    await tester.pump();
+    expect(find.textContaining('Update konnte nicht'), findsNothing);
+  });
 
   testWidgets(
     'German status distinguishes a previous successful check from a later error',
