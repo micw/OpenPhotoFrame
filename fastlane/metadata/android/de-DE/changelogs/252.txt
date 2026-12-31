@@ -1,0 +1,2 @@
+• Dieses Wartungsupdate aktualisiert die Android-Unterstützung und die Netzwerkbibliotheken für den Fotoabgleich. Fotoquellen, Wiedergabe- und Update-Einstellungen bleiben unverändert. Die App unterstützt weiterhin Android ab Version 7.0.
+• Update von einer Version vor 1.13.0 mit WebDAV: Rein lokale Fotos vorher sichern. Sie werden verschoben und können bei aktivierter Löschoption beim Sync entfernt werden.
