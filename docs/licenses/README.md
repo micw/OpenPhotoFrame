@@ -12,6 +12,7 @@ Review baseline: `9af2875` and its committed lock. [Pub, tool and SDK licenses](
 | Cupertino Icons | `CupertinoIcons.ttf` from `cupertino_icons` 1.0.8 is present. Retain the package's [MIT attribution](https://pub.dev/packages/cupertino_icons/versions/1.0.8/license). |
 | [Icon](../../assets/icon.png) | Added in `ef824c6`. Identical SHA-256 to [store icon](../../fastlane/metadata/android/en-US/images/icon.png). The [generator configuration](../../pubspec.yaml) refers to this source for launcher variants across platforms. Git authorship alone does not establish artwork rights. Confirm the original design, any source artwork and permission for icons and derivative versions. |
 | [Store screenshots](../../fastlane/metadata/android/en-US/images/phoneScreenshots) | Distribution material, not Flutter assets. Verify rights to depicted photographs and any necessary permissions separately. Do not treat repository history as proof of consent. |
+| [Settings preview](../../assets/preview/bergsee.jpg) | Original landscape illustration generated for the settings prototype from gradients, polygons and seeded noise. No input photographs or third-party artwork. The preview uses a sample date and place, not user metadata. |
 | [Default settings](../../assets/config.json) | Application configuration, no separate media source identified. Review changes for newly embedded data. User-supplied photographs are not part of this inventory. |
 
 ## Released APK observations

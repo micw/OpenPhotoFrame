@@ -111,11 +111,16 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-slideshow')));
+    await tester.pumpAndSettle();
     final tile = find.widgetWithText(SwitchListTile, 'Soft photo background');
     expect(tester.widget<SwitchListTile>(tile).value, isFalse);
     await tester.tap(tile);
     await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(config.slideBackground, SlideBackground.black);
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     expect(config.slideBackground, SlideBackground.softPhoto);

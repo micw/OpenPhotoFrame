@@ -31,12 +31,14 @@ class UpdateSettingsSection extends StatefulWidget {
     required this.saveSettings,
     required this.installedVersion,
     required this.isDeviceOwner,
+    this.onDraftChanged,
   });
 
   final UpdateSettingsDraft draft;
   final Future<bool> Function() saveSettings;
   final String installedVersion;
   final bool isDeviceOwner;
+  final VoidCallback? onDraftChanged;
 
   @override
   State<UpdateSettingsSection> createState() => _UpdateSettingsSectionState();
@@ -84,10 +86,13 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> {
           subtitle: Text(l10n.autoUpdateSubtitle),
           secondary: const Icon(Icons.system_update),
           value: draft.enabled,
-          onChanged: (value) => setState(() {
-            draft.enabled = value;
-            if (!value) draft.silent = false;
-          }),
+          onChanged: (value) {
+            setState(() {
+              draft.enabled = value;
+              if (!value) draft.silent = false;
+            });
+            widget.onDraftChanged?.call();
+          },
         ),
         note(l10n.autoUpdateFdroidNote),
         if (widget.installedVersion.isNotEmpty)
@@ -103,7 +108,9 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> {
           RadioGroup<UpdateChannel>(
             groupValue: draft.channel,
             onChanged: (value) {
-              if (value != null) setState(() => draft.channel = value);
+              if (value == null) return;
+              setState(() => draft.channel = value);
+              widget.onDraftChanged?.call();
             },
             child: Column(
               children: [

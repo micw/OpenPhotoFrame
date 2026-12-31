@@ -44,6 +44,19 @@ class _Photos extends Fake with ChangeNotifier implements PhotoService {
   }
 }
 
+Future<void> _returnToOverview(
+  WidgetTester tester, {
+  bool appBar = true,
+}) async {
+  if (appBar) {
+    await tester.tap(find.byIcon(Icons.arrow_back));
+  } else {
+    await tester.binding.handlePopRoute();
+  }
+  await tester.pumpAndSettle();
+  expect(find.byKey(const ValueKey('settings-sources')), findsOneWidget);
+}
+
 Future<_RecordingConfig> _editSettings(
   WidgetTester tester, {
   _Photos? photos,
@@ -78,14 +91,16 @@ Future<_RecordingConfig> _editSettings(
         locale: Locale('en'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: Text('Slideshow')),
+        home: Scaffold(body: Text('Slideshow route')),
       ),
     ),
   );
   await tester.pumpAndSettle();
   Navigator.of(
-    tester.element(find.text('Slideshow')),
+    tester.element(find.text('Slideshow route')),
   ).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('settings-slideshow')));
   await tester.pumpAndSettle();
   await tester.tap(
     find.widgetWithText(SwitchListTile, 'Soft photo background'),
@@ -102,6 +117,8 @@ void main() {
       '${appBar ? 'App bar' : 'System'} back saves once before leaving Settings',
       (tester) async {
         final config = await _editSettings(tester);
+        await _returnToOverview(tester, appBar: appBar);
+        expect(config.saves, isEmpty);
         if (appBar) {
           await tester.tap(find.byIcon(Icons.arrow_back));
         } else {
@@ -118,7 +135,7 @@ void main() {
         expect(find.byType(SettingsScreen), findsOneWidget);
         config.pending.complete();
         await tester.pumpAndSettle();
-        expect(find.text('Slideshow'), findsOneWidget);
+        expect(find.text('Slideshow route'), findsOneWidget);
         expect(config.saves, [SlideBackground.softPhoto]);
       },
     );
@@ -128,6 +145,9 @@ void main() {
     WidgetTester tester, {
     String url = 'https://example.org/s/photos',
   }) async {
+    await _returnToOverview(tester);
+    await tester.tap(find.byKey(const ValueKey('settings-sources')));
+    await tester.pumpAndSettle();
     final field = find.byWidgetPredicate(
       (widget) =>
           widget is TextField && widget.keyboardType == TextInputType.url,
@@ -152,6 +172,30 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'switching pages keeps a WebDAV draft without exposing the URL in the menu',
+    (tester) async {
+      final photos = _Photos();
+      final config = await _editSettings(tester, photos: photos);
+      const link = 'https://example.org/s/private-share-token';
+      await editSource(tester, url: link);
+      await _returnToOverview(tester);
+      expect(find.textContaining('private-share-token'), findsNothing);
+      expect(config.saves, isEmpty);
+      expect(photos.automatic, 0);
+      await tester.tap(find.byKey(const ValueKey('settings-sources')));
+      await tester.pumpAndSettle();
+      expect(find.text(link), findsOneWidget);
+      await _returnToOverview(tester);
+      config.pending.complete();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(config.saves, [SlideBackground.softPhoto]);
+      expect(photos.automatic, 1);
+      expect(photos.syncs, 0);
+    },
+  );
+
   testWidgets('Sync Now then back requests only one manual sync', (
     tester,
   ) async {
@@ -163,31 +207,31 @@ void main() {
     config.pending.complete();
     await tester.pumpAndSettle();
     expect(photos.syncs, 1);
+    await _returnToOverview(tester);
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
-    expect(find.text('Slideshow'), findsOneWidget);
+    expect(find.text('Slideshow route'), findsOneWidget);
     expect(photos.syncs, 1);
     expect(photos.automatic, 0);
   });
 
-  testWidgets(
-    'Sync Now survives a completed swipe while saving',
-    (tester) async {
-      final photos = _Photos();
-      final config = await _editSettings(tester, photos: photos);
-      await editSource(tester);
-      await syncNow(tester);
-      await tester.dragFrom(const Offset(1, 200), const Offset(700, 0));
-      await tester.pumpAndSettle();
-      expect(find.byType(SettingsScreen), findsNothing);
-      expect(photos.syncs, 0);
-      config.pending.complete();
-      await tester.pumpAndSettle();
-      expect(photos.syncs, 1);
-      expect(photos.automatic, 0);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+  testWidgets('Sync Now survives a completed swipe while saving', (
+    tester,
+  ) async {
+    final photos = _Photos();
+    final config = await _editSettings(tester, photos: photos);
+    await editSource(tester);
+    await syncNow(tester);
+    await _returnToOverview(tester);
+    await tester.dragFrom(const Offset(1, 200), const Offset(700, 0));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsNothing);
+    expect(photos.syncs, 0);
+    config.pending.complete();
+    await tester.pumpAndSettle();
+    expect(photos.syncs, 1);
+    expect(photos.automatic, 0);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('inline username whitespace does not block saving and leaving', (
     tester,
@@ -200,9 +244,10 @@ void main() {
     );
     await editSource(tester, url: 'https://%20alice:pw@example.org/dav');
     config.pending.complete();
+    await _returnToOverview(tester);
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
-    expect(find.text('Slideshow'), findsOneWidget);
+    expect(find.text('Slideshow route'), findsOneWidget);
     expect(config.getSourceConfig('nextcloud_link')['username'], 'alice');
     expect(photos.automatic, 1);
   });
@@ -237,6 +282,7 @@ void main() {
     expect(photos.syncs, 0);
     expect(photos.automatic, 0);
     config.pending = Completer<void>()..complete();
+    await _returnToOverview(tester);
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     expect(photos.automatic, 1);
@@ -245,6 +291,7 @@ void main() {
 
   testWidgets('a failed exit stays open and allows retry', (tester) async {
     final config = await _editSettings(tester);
+    await _returnToOverview(tester, appBar: false);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     config.pending.completeError(StateError('write failed'));
@@ -259,37 +306,35 @@ void main() {
       SlideBackground.softPhoto,
       SlideBackground.softPhoto,
     ]);
-    expect(find.text('Slideshow'), findsOneWidget);
+    expect(find.text('Slideshow route'), findsOneWidget);
   });
 
   testWidgets(
     'a failed save after a completed swipe is visible on the slideshow',
     (tester) async {
       final config = await _editSettings(tester);
+      await _returnToOverview(tester);
       await tester.dragFrom(const Offset(1, 200), const Offset(700, 0));
       await tester.pumpAndSettle();
       expect(find.byType(SettingsScreen), findsNothing);
       config.pending.completeError(StateError('write failed'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Could not save settings'), findsOneWidget);
-      expect(find.text('Slideshow'), findsOneWidget);
+      expect(find.text('Slideshow route'), findsOneWidget);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
-  testWidgets(
-    'A completed edge swipe saves once',
-    (tester) async {
-      final config = await _editSettings(tester);
-      await tester.dragFrom(const Offset(1, 200), const Offset(700, 0));
-      await tester.pumpAndSettle();
-      expect(find.text('Slideshow'), findsOneWidget);
-      expect(config.saves, [SlideBackground.softPhoto]);
-      config.pending.complete();
-      await tester.pumpAndSettle();
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+  testWidgets('A completed edge swipe saves once', (tester) async {
+    final config = await _editSettings(tester);
+    await _returnToOverview(tester);
+    await tester.dragFrom(const Offset(1, 200), const Offset(700, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Slideshow route'), findsOneWidget);
+    expect(config.saves, [SlideBackground.softPhoto]);
+    config.pending.complete();
+    await tester.pumpAndSettle();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('Back dismisses a dialog without saving or leaving Settings', (
     tester,
@@ -305,11 +350,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Dialog'), findsNothing);
     expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.text('Soft photo background'), findsOneWidget);
+    await _returnToOverview(tester, appBar: false);
     expect(config.saves, isEmpty);
     config.pending.complete();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('Slideshow'), findsOneWidget);
+    expect(find.text('Slideshow route'), findsOneWidget);
     expect(config.saves, [SlideBackground.softPhoto]);
   });
 }

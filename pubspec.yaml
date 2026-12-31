@@ -119,6 +119,7 @@ flutter:
   assets:
     - assets/config.json
     - assets/release_history.json
+    - assets/preview/bergsee.jpg
 
   fonts:
     - family: RougeScript

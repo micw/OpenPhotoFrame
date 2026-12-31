@@ -158,6 +158,198 @@ abstract class AppLocalizations {
   /// **'Could not save settings. Please try again.'**
   String get settingsSaveFailed;
 
+  /// No description provided for @settingsSources.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo sources'**
+  String get settingsSources;
+
+  /// No description provided for @settingsOverlays.
+  ///
+  /// In en, this message translates to:
+  /// **'Overlays'**
+  String get settingsOverlays;
+
+  /// No description provided for @settingsSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule'**
+  String get settingsSchedule;
+
+  /// No description provided for @settingsSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'System & Energy'**
+  String get settingsSystem;
+
+  /// No description provided for @settingsUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates'**
+  String get settingsUpdates;
+
+  /// No description provided for @settingsMedia.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos & playback'**
+  String get settingsMedia;
+
+  /// No description provided for @settingsDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Device & app'**
+  String get settingsDevice;
+
+  /// No description provided for @settingsStartup.
+  ///
+  /// In en, this message translates to:
+  /// **'Startup & operation'**
+  String get settingsStartup;
+
+  /// No description provided for @settingsPower.
+  ///
+  /// In en, this message translates to:
+  /// **'Power saving'**
+  String get settingsPower;
+
+  /// No description provided for @settingsPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback'**
+  String get settingsPlayback;
+
+  /// No description provided for @settingsAppearance.
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance'**
+  String get settingsAppearance;
+
+  /// No description provided for @settingsSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync'**
+  String get settingsSync;
+
+  /// No description provided for @settingsPreviewLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Open photo preview'**
+  String get settingsPreviewLabel;
+
+  /// No description provided for @settingsOverlayConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Clock and photo info may overlap in the slideshow.'**
+  String get settingsOverlayConflict;
+
+  /// No description provided for @settingsNoOverlays.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden'**
+  String get settingsNoOverlays;
+
+  /// No description provided for @settingsClock12.
+  ///
+  /// In en, this message translates to:
+  /// **'12 h'**
+  String get settingsClock12;
+
+  /// No description provided for @settingsClock24.
+  ///
+  /// In en, this message translates to:
+  /// **'24 h'**
+  String get settingsClock24;
+
+  /// No description provided for @settingsDateLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Date & location'**
+  String get settingsDateLocation;
+
+  /// No description provided for @settingsPhotoDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Date'**
+  String get settingsPhotoDate;
+
+  /// No description provided for @settingsAutostart.
+  ///
+  /// In en, this message translates to:
+  /// **'Autostart'**
+  String get settingsAutostart;
+
+  /// No description provided for @settingsKeepAlive.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep alive'**
+  String get settingsKeepAlive;
+
+  /// No description provided for @settingsPluggedOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugged in only'**
+  String get settingsPluggedOnly;
+
+  /// No description provided for @settingsAllOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Autostart & battery protection off'**
+  String get settingsAllOff;
+
+  /// No description provided for @settingsSizeSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Small'**
+  String get settingsSizeSmall;
+
+  /// No description provided for @settingsSizeMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get settingsSizeMedium;
+
+  /// No description provided for @settingsSizeLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Large'**
+  String get settingsSizeLarge;
+
+  /// No description provided for @settingsTopLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Top left'**
+  String get settingsTopLeft;
+
+  /// No description provided for @settingsTopRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Top right'**
+  String get settingsTopRight;
+
+  /// No description provided for @settingsBottomLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom left'**
+  String get settingsBottomLeft;
+
+  /// No description provided for @settingsBottomRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom right'**
+  String get settingsBottomRight;
+
+  /// No description provided for @settingsClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Save and close settings'**
+  String get settingsClose;
+
+  /// No description provided for @settingsBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to overview'**
+  String get settingsBack;
+
   /// No description provided for @sectionSlideshow.
   ///
   /// In en, this message translates to:
@@ -437,13 +629,13 @@ abstract class AppLocalizations {
   /// No description provided for @resolveLocationNamesSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Use OpenStreetMap to show place names instead of coordinates'**
+  /// **'Use OpenStreetMap to convert GPS coordinates to place names'**
   String get resolveLocationNamesSubtitle;
 
   /// No description provided for @nominatimHint.
   ///
   /// In en, this message translates to:
-  /// **'Uses Nominatim (OpenStreetMap). No API key required.'**
+  /// **'This sends the photo’s GPS coordinates to Nominatim (OpenStreetMap).'**
   String get nominatimHint;
 
   /// No description provided for @sectionPhotoSource.

@@ -50,6 +50,103 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSaveFailed => 'Could not save settings. Please try again.';
 
   @override
+  String get settingsSources => 'Photo sources';
+
+  @override
+  String get settingsOverlays => 'Overlays';
+
+  @override
+  String get settingsSchedule => 'Schedule';
+
+  @override
+  String get settingsSystem => 'System & Energy';
+
+  @override
+  String get settingsUpdates => 'Updates';
+
+  @override
+  String get settingsMedia => 'Photos & playback';
+
+  @override
+  String get settingsDevice => 'Device & app';
+
+  @override
+  String get settingsStartup => 'Startup & operation';
+
+  @override
+  String get settingsPower => 'Power saving';
+
+  @override
+  String get settingsPlayback => 'Playback';
+
+  @override
+  String get settingsAppearance => 'Appearance';
+
+  @override
+  String get settingsSync => 'Sync';
+
+  @override
+  String get settingsPreviewLabel => 'Open photo preview';
+
+  @override
+  String get settingsOverlayConflict =>
+      'Clock and photo info may overlap in the slideshow.';
+
+  @override
+  String get settingsNoOverlays => 'Hidden';
+
+  @override
+  String get settingsClock12 => '12 h';
+
+  @override
+  String get settingsClock24 => '24 h';
+
+  @override
+  String get settingsDateLocation => 'Date & location';
+
+  @override
+  String get settingsPhotoDate => 'Date';
+
+  @override
+  String get settingsAutostart => 'Autostart';
+
+  @override
+  String get settingsKeepAlive => 'Keep alive';
+
+  @override
+  String get settingsPluggedOnly => 'Plugged in only';
+
+  @override
+  String get settingsAllOff => 'Autostart & battery protection off';
+
+  @override
+  String get settingsSizeSmall => 'Small';
+
+  @override
+  String get settingsSizeMedium => 'Medium';
+
+  @override
+  String get settingsSizeLarge => 'Large';
+
+  @override
+  String get settingsTopLeft => 'Top left';
+
+  @override
+  String get settingsTopRight => 'Top right';
+
+  @override
+  String get settingsBottomLeft => 'Bottom left';
+
+  @override
+  String get settingsBottomRight => 'Bottom right';
+
+  @override
+  String get settingsClose => 'Save and close settings';
+
+  @override
+  String get settingsBack => 'Back to overview';
+
+  @override
   String get sectionSlideshow => 'Slideshow';
 
   @override
@@ -219,11 +316,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get resolveLocationNamesSubtitle =>
-      'Use OpenStreetMap to show place names instead of coordinates';
+      'Use OpenStreetMap to convert GPS coordinates to place names';
 
   @override
   String get nominatimHint =>
-      'Uses Nominatim (OpenStreetMap). No API key required.';
+      'This sends the photo’s GPS coordinates to Nominatim (OpenStreetMap).';
 
   @override
   String get sectionPhotoSource => 'Photo Source';

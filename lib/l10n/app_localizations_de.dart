@@ -51,6 +51,103 @@ class AppLocalizationsDe extends AppLocalizations {
       'Einstellungen konnten nicht gespeichert werden. Bitte versuche es erneut.';
 
   @override
+  String get settingsSources => 'Fotoquellen';
+
+  @override
+  String get settingsOverlays => 'Einblendungen';
+
+  @override
+  String get settingsSchedule => 'Zeitplan';
+
+  @override
+  String get settingsSystem => 'System & Energie';
+
+  @override
+  String get settingsUpdates => 'Updates';
+
+  @override
+  String get settingsMedia => 'Bilder & Wiedergabe';
+
+  @override
+  String get settingsDevice => 'Gerät & App';
+
+  @override
+  String get settingsStartup => 'Start & Betrieb';
+
+  @override
+  String get settingsPower => 'Energiesparpause';
+
+  @override
+  String get settingsPlayback => 'Wiedergabe';
+
+  @override
+  String get settingsAppearance => 'Darstellung';
+
+  @override
+  String get settingsSync => 'Synchronisierung';
+
+  @override
+  String get settingsPreviewLabel => 'Bildvorschau öffnen';
+
+  @override
+  String get settingsOverlayConflict =>
+      'Uhr und Foto-Info können sich in der Diashow überdecken.';
+
+  @override
+  String get settingsNoOverlays => 'Ausgeblendet';
+
+  @override
+  String get settingsClock12 => '12 h';
+
+  @override
+  String get settingsClock24 => '24 h';
+
+  @override
+  String get settingsDateLocation => 'Datum & Ort';
+
+  @override
+  String get settingsPhotoDate => 'Datum';
+
+  @override
+  String get settingsAutostart => 'Autostart';
+
+  @override
+  String get settingsKeepAlive => 'Keep-alive';
+
+  @override
+  String get settingsPluggedOnly => 'Nur am Strom';
+
+  @override
+  String get settingsAllOff => 'Autostart & Akkuschutz aus';
+
+  @override
+  String get settingsSizeSmall => 'Klein';
+
+  @override
+  String get settingsSizeMedium => 'Mittel';
+
+  @override
+  String get settingsSizeLarge => 'Groß';
+
+  @override
+  String get settingsTopLeft => 'Oben links';
+
+  @override
+  String get settingsTopRight => 'Oben rechts';
+
+  @override
+  String get settingsBottomLeft => 'Unten links';
+
+  @override
+  String get settingsBottomRight => 'Unten rechts';
+
+  @override
+  String get settingsClose => 'Einstellungen speichern und schließen';
+
+  @override
+  String get settingsBack => 'Zur Übersicht';
+
+  @override
   String get sectionSlideshow => 'Diashow';
 
   @override
@@ -220,11 +317,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get resolveLocationNamesSubtitle =>
-      'OpenStreetMap nutzen um Ortsnamen statt Koordinaten anzuzeigen';
+      'GPS-Koordinaten mithilfe von OpenStreetMap in Ortsnamen umwandeln';
 
   @override
   String get nominatimHint =>
-      'Verwendet Nominatim (OpenStreetMap). Kein API-Schlüssel erforderlich.';
+      'Dazu werden die GPS-Koordinaten des Fotos an Nominatim (OpenStreetMap) gesendet.';
 
   @override
   String get sectionPhotoSource => 'Fotoquelle';
