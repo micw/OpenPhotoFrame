@@ -30,6 +30,19 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      # The Dart native asset hook selects its compiler separately from AGP.
+      # Keep the SQLite build in sync with the F-Droid recipe.
+      - name: Pin the Android NDK for native assets
+        env:
+          NDK_VERSION: '27.3.13750724'
+        run: |
+          ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if [[ ! -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          fi
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+
       - name: Cache Gradle downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
