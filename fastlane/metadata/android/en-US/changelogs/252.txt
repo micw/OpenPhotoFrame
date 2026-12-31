@@ -1,0 +1,2 @@
+• This maintenance update refreshes Android support and the network libraries used for photo sync. Your photo sources, playback settings and update preferences stay the same. Android 7.0 and newer remain supported.
+• Upgrading from before 1.13.0 with WebDAV active? Back up local-only photos first. They move into the WebDAV collection and can be removed during sync if orphan removal is enabled.
