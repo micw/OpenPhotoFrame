@@ -92,12 +92,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text(about).hitTestable(),
-        350,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text(about));
+      final category = find.byKey(const ValueKey('settings-about'));
+      await tester.scrollUntilVisible(category.hitTestable(), 350);
+      expect(find.text(about).hitTestable(), findsOneWidget);
+      await tester.tap(category);
       await tester.pumpAndSettle();
       await tester.tap(find.text(title));
       await tester.pump();
@@ -110,7 +108,8 @@ void main() {
       expect(find.text('1.13.0'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      expect(find.byType(AboutDialog), findsOneWidget);
+      expect(find.text(about), findsOneWidget);
+      expect(find.text(title).hitTestable(), findsOneWidget);
     });
   }
 }

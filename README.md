@@ -43,9 +43,15 @@ OpenPhotoFrame is different:
 flutter run -d linux
 ```
 
+## Settings
+
+Tap the center of the slideshow to open Settings. On wider screens, choose a category on the left. On smaller screens, Back returns from a category to the overview. Your edits stay with you when you change categories or rotate the device. Exit Settings to save and return to the slideshow. **Sync Now** and **Check now** also save before running.
+
+**Overlays** shows an offline sample image with your clock and photo information settings. Tap it to enlarge it, then tap again or go back to close it. The preview does not read your photos or send location requests.
+
 ## 🔄 Automatic Updates
 
-OpenPhotoFrame can update itself from GitHub releases. It is **opt-in** and **off by default** — enable it at the bottom of **Settings → Automatic updates**. This is only for installs from GitHub; if you installed via F-Droid, leave it off and update through F-Droid instead.
+OpenPhotoFrame can update itself from GitHub releases. It is **opt-in** and **off by default** — enable it under **Settings → Updates → Automatic updates**. This is only for installs from GitHub; if you installed via F-Droid, leave it off and update through F-Droid instead.
 
 When enabled, the app checks the selected GitHub channel every eight hours while running. At startup or when resuming, it also checks if at least four hours have passed since the last check or if there has been no check yet. **Stable** is the default. **Development** follows `master` and may be less reliable. If no development build is published, the app checks stable instead.
 
@@ -60,7 +66,7 @@ Device Owner is Android's device-management mode. It is what lets the app instal
 adb shell dpm set-device-owner io.github.micw.openphotoframe/.ScreenAdminReceiver
 ```
 
-Then enable **Settings → Automatic updates → Install without confirmation**. To remove it again later:
+Then enable **Settings → Updates → Install without confirmation**. To remove it again later:
 
 ```bash
 adb shell dpm remove-active-admin io.github.micw.openphotoframe/.ScreenAdminReceiver

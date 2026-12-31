@@ -64,6 +64,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-slideshow')));
+    await tester.pumpAndSettle();
   }
 
   final criterion = find.byType(DropdownButtonFormField<PhotoSort>);
@@ -125,6 +127,8 @@ void main() {
     expect(find.text('File type · Descending'), findsOneWidget);
     expect(config.photoSort, PhotoSort.fileName);
     expect(config.sortDescending, isFalse);
+    expect(config.savedMode, isNull);
+    await tap(find.byIcon(Icons.arrow_back));
     expect(config.savedMode, isNull);
     await tap(find.byIcon(Icons.arrow_back));
     expect(config.savedMode, PlaybackMode.sorted);
@@ -252,6 +256,9 @@ void main() {
       expect(find.text('Shuffle'), findsOneWidget);
       expect(config.playbackMode, PlaybackMode.smartShuffle);
       expect(config.smartShuffle.strength, 5);
+      expect(config.saved, isNull);
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
       expect(config.saved, isNull);
       await tester.tap(find.byIcon(Icons.arrow_back));
       await tester.pumpAndSettle();

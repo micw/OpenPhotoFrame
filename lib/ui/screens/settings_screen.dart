@@ -11,14 +11,13 @@ import '../../domain/interfaces/config_provider.dart';
 import '../../domain/interfaces/photo_repository.dart';
 import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/sync_provider.dart';
-import '../../domain/models/playback_mode.dart';
-import '../../domain/models/slide_background.dart';
-import '../../domain/models/smart_shuffle.dart';
+import '../../domain/models/update_channel.dart';
 import '../../infrastructure/repositories/hybrid_photo_repository.dart';
 import '../../infrastructure/services/photo_service.dart';
 import '../../infrastructure/services/local_storage_provider.dart';
 import '../../infrastructure/services/native_updater_service.dart';
-import '../widgets/smart_shuffle_settings.dart';
+import '../widgets/display_settings.dart';
+import '../widgets/settings_layout.dart';
 import '../widgets/update_settings_section.dart';
 import '../widgets/device_album_picker.dart';
 import '../../infrastructure/services/webdav_source_config.dart';
@@ -31,9 +30,10 @@ import '../../infrastructure/services/device_photo_access.dart';
 import 'release_history_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, this.supportsDevicePhotos});
+  const SettingsScreen({super.key, this.android});
 
-  final bool? supportsDevicePhotos;
+  /// Platform override for exercising the Android layout in widget tests.
+  final bool? android;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -45,20 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     minute: 0,
   );
 
-  static final _slideDurations = <int>[
-    for (var seconds = 5; seconds <= 60; seconds += 5) seconds,
-    for (var seconds = 75; seconds <= 180; seconds += 15) seconds,
-    for (var minutes = 4; minutes <= 15; minutes++) minutes * 60,
-    20 * 60, 25 * 60, 30 * 60,
-  ];
-
-  late int _slideDurationSeconds;
-  late double _transitionDurationSeconds;
-  late SlideBackground _slideBackground;
-  late PlaybackMode _playbackMode;
-  late SmartShuffle _smartShuffle;
-  late PhotoSort _photoSort;
-  late bool _sortDescending;
+  late final DisplaySettingsDraft _display;
   late String _syncType;
   late TextEditingController _nextcloudUrlController;
   late WebDavAuthMode _webdavAuthMode;
@@ -74,19 +61,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   late final UpdateSettingsDraft _updateSettings;
   bool _isDeviceOwner = false;
   
-  // Clock settings
-  late bool _showClock;
-  late bool _clock12Hour;
-  late String _clockSize;
-  late String _clockPosition;
-  
-  // Photo info settings
-  late bool _showPhotoInfo;
-  late String _photoInfoPosition;
-  late String _photoInfoSize;
-  late bool _geocodingEnabled;
-  late bool _useScriptFontForMetadata;
-  
   // Display schedule settings
   late bool _scheduleEnabled;
   late TimeOfDay _dayStartTime;
@@ -96,9 +70,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   late bool _useNativeScreenOff;
   bool _deviceAdminEnabled = false;
   
-  // Screen orientation setting
-  late String _screenOrientation;
-
   bool _isTestingConnection = false;
   String? _connectionTestResult;
   bool? _connectionTestSuccess;
@@ -120,7 +91,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   // Device photos album selection (Android only)
   List<AssetPathEntity> _availableAlbums = [];
   String? _selectedAlbumId;
-  bool get _supportsDevicePhotos => widget.supportsDevicePhotos ?? Platform.isAndroid;
+  bool get _android => widget.android ?? Platform.isAndroid;
   bool _isLoadingAlbums = false;
   bool _checkingAlbumAccess = false;
   bool _photoPermissionDenied = false;
@@ -146,15 +117,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     
     final config = context.read<ConfigProvider>();
-    _slideDurationSeconds = config.slideDurationSeconds;
-    _transitionDurationSeconds = (config.transitionDurationMs / 1000.0).clamp(0.5, 5.0);
-    _slideBackground = config.slideBackground;
-    _playbackMode = config.playbackMode;
-    _smartShuffle = config.smartShuffle;
-    _photoSort = config.photoSort;
-    _sortDescending = config.sortDescending;
+    _display = DisplaySettingsDraft(config);
     // Default sync type: app_folder on Android, local_folder on Desktop
-    final defaultSyncType = _supportsDevicePhotos ? 'app_folder' : 'local_folder';
+    final defaultSyncType = _android ? 'app_folder' : 'local_folder';
     _syncType = config.activeSourceType.isEmpty ? defaultSyncType : config.activeSourceType;
     _localFolderPath = config.customPhotoPath ?? '';
     _syncIntervalMinutes = config.syncIntervalMinutes;
@@ -172,18 +137,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         }
       });
     }
-    _showClock = config.showClock;
-    _clock12Hour = config.clock12Hour;
-    _clockSize = config.clockSize;
-    _clockPosition = config.clockPosition;
-    
-    // Photo info settings
-    _showPhotoInfo = config.showPhotoInfo;
-    _photoInfoPosition = config.photoInfoPosition;
-    _photoInfoSize = config.photoInfoSize;
-    _geocodingEnabled = config.geocodingEnabled;
-    _useScriptFontForMetadata = config.useScriptFontForMetadata;
-    
     // Display schedule settings
     _scheduleEnabled = config.scheduleEnabled;
     _dayStartTime = TimeOfDay(hour: config.dayStartHour, minute: config.dayStartMinute);
@@ -199,9 +152,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         : null;
     _lastFridaySaturdayNightStartTime = _fridaySaturdayNightStartTime;
     _useNativeScreenOff = config.useNativeScreenOff;
-    
-    // Screen orientation
-    _screenOrientation = config.screenOrientation;
     
     // Check Device Admin status
     _checkDeviceAdmin();
@@ -248,7 +198,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final devicePhotosConfig = config.getSourceConfig('device_photos');
     _selectedAlbumId = devicePhotosConfig['albumId'] as String?;
     
-    if (_supportsDevicePhotos && _syncType == 'device_photos') {
+    if (_android && _syncType == 'device_photos') {
       _loadDeviceAlbums();
     }
 
@@ -318,7 +268,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       _checkDeviceAdmin();
       // Returning from Android settings may change full or partial access.
       // The permission dialog can also cause a resume; never prompt here.
-      if (_supportsDevicePhotos && _syncType == 'device_photos' && !_checkingAlbumAccess) {
+      if (_android && _syncType == 'device_photos' && !_checkingAlbumAccess) {
         _loadDeviceAlbums();
       }
     }
@@ -335,13 +285,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       url: _nextcloudUrlController.text.trim(),
     );
     
-    config.slideDurationSeconds = _slideDurationSeconds;
-    config.transitionDurationMs = (_transitionDurationSeconds * 1000).round();
-    config.slideBackground = _slideBackground;
-    config.playbackMode = _playbackMode;
-    config.smartShuffle = _smartShuffle;
-    config.photoSort = _photoSort;
-    config.sortDescending = _sortDescending;
+    _display.applyTo(config);
     // app_folder and local_folder both use empty activeSourceType (no sync)
     final isLocalMode = syncType == 'local_folder' || syncType == 'app_folder';
     final activeSourceType = isLocalMode ? '' : syncType;
@@ -360,18 +304,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     config.batteryProtection = _batteryProtection;
     config.pauseUnplugged = _pauseUnplugged;
     _updateSettings.applyTo(config);
-    config.showClock = _showClock;
-    config.clock12Hour = _clock12Hour;
-    config.clockSize = _clockSize;
-    config.clockPosition = _clockPosition;
-    
-    // Photo info settings
-    config.showPhotoInfo = _showPhotoInfo;
-    config.photoInfoPosition = _photoInfoPosition;
-    config.photoInfoSize = _photoInfoSize;
-    config.geocodingEnabled = _geocodingEnabled;
-    config.useScriptFontForMetadata = _useScriptFontForMetadata;
-    
     // Display schedule settings
     config.scheduleEnabled = _scheduleEnabled;
     config.dayStartHour = _dayStartTime.hour;
@@ -381,9 +313,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     config.fridaySaturdayNightStartHour = _fridaySaturdayNightStartTime?.hour;
     config.fridaySaturdayNightStartMinute = _fridaySaturdayNightStartTime?.minute;
     config.useNativeScreenOff = _useNativeScreenOff;
-    
-    // Screen orientation
-    config.screenOrientation = _screenOrientation;
     
     // Publish the full source configuration before the first asynchronous gap.
     if (_syncType == 'nextcloud_link') {
@@ -446,486 +375,260 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
   @override
   Widget build(BuildContext context) {
-    return PopScope<void>(
-      // Cupertino's edge swipe requires canPop; Android back can wait for save.
-      canPop: Theme.of(context).platform == TargetPlatform.iOS,
-      onPopInvokedWithResult: (didPop, _) => _saveAndClose(didPop: didPop),
-      child: _buildScaffold(context),
-    );
-  }
-
-  Widget _buildScaffold(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(AppLocalizations.of(context)!.settings),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: _saveAndClose,
+    final text = AppLocalizations.of(context)!;
+    final version = _appVersion.isEmpty ? '…' : _appVersion;
+    return SettingsLayout(
+      onExit: _saveAndClose,
+      adminWarning: _android && _deviceAdminEnabled
+          ? Column(children: _buildDeviceAdminWarning())
+          : null,
+      preview: _display.preview(text),
+      summaries: {
+        SettingsPage.sources: switch (_syncType) {
+          'app_folder' => text.appFolder,
+          'device_photos' => text.devicePhotos,
+          'nextcloud_link' =>
+            _webdavAuthMode == WebDavAuthMode.publicShare
+                ? text.nextcloud
+                : text.webdavAuthLogin,
+          _ => text.localFolder,
+        },
+        SettingsPage.slideshow: _display.slideshowSummary(text),
+        SettingsPage.overlays: _display.overlaysSummary(text),
+        SettingsPage.schedule: _scheduleEnabled
+            ? '${_formatTimeOfDay(_dayStartTime)}–${_formatTimeOfDay(_nightStartTime)}'
+            : text.disabled,
+        if (_android) ...{
+          SettingsPage.system: _systemSummary(text),
+          SettingsPage.updates: !_updateSettings.enabled
+              ? text.disabled
+              : _updateSettings.channel == UpdateChannel.stable
+              ? text.autoUpdateStable
+              : text.autoUpdateDevelopment,
+        },
+        SettingsPage.about: text.aboutSubtitle(version),
+      },
+      detail: (page) => switch (page) {
+        SettingsPage.sources => _sourceSettings(text),
+        SettingsPage.slideshow => SlideshowSettings(
+          draft: _display,
+          change: setState,
         ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // === DEVICE ADMIN WARNING ===
-          if (Platform.isAndroid && _deviceAdminEnabled) ..._buildDeviceAdminWarning(),
-          
-          // === SLIDESHOW SETTINGS ===
-          _buildSectionHeader(AppLocalizations.of(context)!.sectionSlideshow),
-          const SizedBox(height: 8),
-          
-          _buildSlideDurationSlider(),
-          
-          const SizedBox(height: 16),
-          
-          // Transition Duration (0.5 - 5 seconds, 0.5s steps)
-          _buildSliderSetting(
-            icon: Icons.blur_on,
-            title: AppLocalizations.of(context)!.transitionDuration,
-            value: _transitionDurationSeconds,
-            min: 0.5,
-            max: 5.0,
-            divisions: 9,  // 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0
-            unit: AppLocalizations.of(context)!.unitSeconds,
-            formatValue: (v) => v.toStringAsFixed(1),
-            onChanged: (value) {
-              setState(() => _transitionDurationSeconds = value);
-            },
-          ),
-
-          const SizedBox(height: 16),
-
+        SettingsPage.overlays => OverlaySettings(
+          draft: _display,
+          change: setState,
+        ),
+        SettingsPage.schedule => SettingsGroup([
           SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.softPhotoBackground),
-            subtitle: Text(AppLocalizations.of(context)!.softPhotoBackgroundHint),
-            secondary: const Icon(Icons.wallpaper),
-            value: _slideBackground == SlideBackground.softPhoto,
-            onChanged: (enabled) => setState(() {
-              _slideBackground = enabled
-                  ? SlideBackground.softPhoto
-                  : SlideBackground.black;
-            }),
-          ),
-          const SizedBox(height: 16),
-
-          SmartShuffleSettings(
-            mode: _playbackMode,
-            value: _smartShuffle,
-            photoSort: _photoSort,
-            sortDescending: _sortDescending,
-            onChanged: (mode, value, sort, descending) => setState(() {
-              _playbackMode = mode;
-              _smartShuffle = value;
-              _photoSort = sort;
-              _sortDescending = descending;
-            }),
-          ),
-          const SizedBox(height: 16),
-
-          // Screen Orientation
-          _buildScreenOrientationSelector(),
-          
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 16),
-          
-          // === CLOCK SETTINGS ===
-          _buildSectionHeader(AppLocalizations.of(context)!.sectionClock),
-          const SizedBox(height: 8),
-          
-          SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.showClock),
-            subtitle: Text(AppLocalizations.of(context)!.showClockSubtitle),
-            secondary: const Icon(Icons.access_time),
-            value: _showClock,
-            onChanged: (value) {
-              setState(() => _showClock = value);
-            },
-          ),
-          
-          if (_showClock) ...[
-            SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.clock12Hour),
-              value: _clock12Hour,
-              onChanged: (value) => setState(() => _clock12Hour = value),
-            ),
-            const SizedBox(height: 8),
-            _buildClockSizeSelector(),
-            const SizedBox(height: 8),
-            _buildClockPositionSelector(),
-          ],
-          
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 16),
-          
-          // === PHOTO INFO SETTINGS ===
-          _buildSectionHeader(AppLocalizations.of(context)!.sectionPhotoInfo),
-          const SizedBox(height: 8),
-          
-          SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.showPhotoInfo),
-            subtitle: Text(AppLocalizations.of(context)!.showPhotoInfoSubtitle),
-            secondary: const Icon(Icons.info_outline),
-            value: _showPhotoInfo,
-            onChanged: (value) {
-              setState(() => _showPhotoInfo = value);
-            },
-          ),
-          
-          if (_showPhotoInfo) ...[
-            const SizedBox(height: 8),
-            _buildPhotoInfoPositionSelector(),
-            const SizedBox(height: 8),
-            _buildPhotoInfoSizeSelector(),
-            const SizedBox(height: 16),
-            SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.useScriptFont),
-              subtitle: Text(AppLocalizations.of(context)!.useScriptFontSubtitle),
-              secondary: const Icon(Icons.font_download),
-              value: _useScriptFontForMetadata,
-              onChanged: (value) {
-                setState(() => _useScriptFontForMetadata = value);
-              },
-            ),
-            const SizedBox(height: 16),
-            SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.resolveLocationNames),
-              subtitle: Text(AppLocalizations.of(context)!.resolveLocationNamesSubtitle),
-              secondary: const Icon(Icons.location_on),
-              value: _geocodingEnabled,
-              onChanged: (value) {
-                setState(() => _geocodingEnabled = value);
-              },
-            ),
-            if (_geocodingEnabled)
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  AppLocalizations.of(context)!.nominatimHint,
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-              ),
-          ],
-          
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 16),
-          
-          // === SYNC SETTINGS ===
-          _buildSectionHeader(AppLocalizations.of(context)!.sectionPhotoSource),
-          const SizedBox(height: 8),
-          
-          // Sync Type Selection (includes inline folder selector for local_folder)
-          _buildSyncTypeSelector(),
-          
-          // Nextcloud URL (only visible if nextcloud selected)
-          if (_syncType == 'nextcloud_link') ...[
-            const SizedBox(height: 16),
-            _buildNextcloudSettings(),
-          ],
-          
-          // Sync options (only visible if sync enabled - i.e. Nextcloud)
-          if (_syncType == 'nextcloud_link') ...[
-            const SizedBox(height: 16),
-            
-            // Sync Interval Slider
-            _buildSyncIntervalSlider(),
-            
-            const SizedBox(height: 8),
-            
-            // Delete orphaned files checkbox
-                SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.deleteOrphanedFiles),
-              subtitle: Text(AppLocalizations.of(context)!.deleteOrphanedFilesSubtitle),
-                  secondary: const Icon(Icons.delete_sweep),
-              value: _deleteOrphanedFiles,
-              onChanged: (value) {
-                    setState(() => _deleteOrphanedFiles = value);
-              },
-            ),
-            
-            const SizedBox(height: 16),
-            _buildSyncNowButton(),
-            
-            const SizedBox(height: 8),
-            _buildLastSyncInfo(),
-          ],
-          
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 16),
-          
-          // === DISPLAY SCHEDULE SETTINGS ===
-          _buildSectionHeader(AppLocalizations.of(context)!.sectionDisplaySchedule),
-          const SizedBox(height: 8),
-          
-          SwitchListTile(
-            title: Text(AppLocalizations.of(context)!.dayNightSchedule),
-            subtitle: Text(AppLocalizations.of(context)!.dayNightScheduleSubtitle),
+            title: Text(text.dayNightSchedule),
+            subtitle: Text(text.dayNightScheduleSubtitle),
             secondary: const Icon(Icons.nightlight_round),
             value: _scheduleEnabled,
-            onChanged: (value) {
-              setState(() => _scheduleEnabled = value);
-            },
+            onChanged: (value) => setState(() => _scheduleEnabled = value),
           ),
-          
           if (_scheduleEnabled) ..._buildScheduleSettings(),
-          
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 16),
-          
-          // === ANDROID SETTINGS (only on Android) ===
-          if (Platform.isAndroid) ...[
-            _buildSectionHeader(AppLocalizations.of(context)!.sectionAndroid),
-            const SizedBox(height: 8),
-            
-            SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.startOnBoot),
-              subtitle: Text(AppLocalizations.of(context)!.startOnBootSubtitle),
-              secondary: const Icon(Icons.power_settings_new),
-              value: _autostartOnBoot,
-              onChanged: (value) {
-                setState(() => _autostartOnBoot = value);
-              },
-            ),
-            
-            const SizedBox(height: 8),
-            
-            SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.keepAppRunning),
-              subtitle: Text(AppLocalizations.of(context)!.keepAppRunningSubtitle),
-              secondary: const Icon(Icons.memory),
-              value: _keepAliveEnabled,
-              onChanged: (value) async {
-                if (value) {
-                  // Show explanation dialog before enabling
-                  final confirmed = await _showKeepAliveExplanation();
-                  if (!confirmed) return;
-                  
-                  // Check if notification permission is needed
-                  if (await KeepAliveService.shouldRequestNotificationPermission()) {
-                    final permissionGranted = await _requestNotificationPermission();
-                    if (!permissionGranted) {
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(AppLocalizations.of(context)!.notificationPermissionRequired),
-                            duration: Duration(seconds: 4),
-                          ),
-                        );
-                      }
-                      return;
-                    }
-                  }
-                }
-                setState(() => _keepAliveEnabled = value);
-              },
-            ),
-
-            const SizedBox(height: 8),
-            SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.batteryProtection),
-              subtitle: Text(AppLocalizations.of(context)!.batteryProtectionSubtitle),
-              secondary: const Icon(Icons.battery_saver_outlined),
-              value: _batteryProtection,
-              onChanged: (value) => setState(() => _batteryProtection = value),
-            ),
-            SwitchListTile(
-              title: Text(AppLocalizations.of(context)!.pauseUnplugged),
-              subtitle: Text(AppLocalizations.of(context)!.pauseUnpluggedSubtitle),
-              secondary: const Icon(Icons.power_off_outlined),
-              value: _pauseUnplugged,
-              onChanged: (value) => setState(() => _pauseUnplugged = value),
-            ),
-            if (_batteryProtection || _pauseUnplugged)
-              ListTile(subtitle: Text(AppLocalizations.of(context)!.powerPauseHint)),
-
-            const SizedBox(height: 8),
-            UpdateSettingsSection(
+        ]),
+        SettingsPage.system => _systemSettings(text),
+        SettingsPage.updates => SettingsGroup([
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: UpdateSettingsSection(
               draft: _updateSettings,
               saveSettings: _saveSettings,
               installedVersion: _appVersion,
               isDeviceOwner: _isDeviceOwner,
+              onDraftChanged: () => setState(() {}),
             ),
+          ),
+        ]),
+        SettingsPage.about => _about(text, version),
+      },
+    );
+  }
 
-            const SizedBox(height: 24),
-            const Divider(),
-            const SizedBox(height: 16),
-          ],
-          
-          // === ABOUT ===
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: Text(AppLocalizations.of(context)!.about),
-            subtitle: Text(
-              AppLocalizations.of(context)!.aboutSubtitle(
-                _appVersion.isEmpty ? '...' : _appVersion,
+  Widget _sourceSettings(AppLocalizations text) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SettingsGroup([_buildSyncTypeSelector()]),
+      if (_syncType == 'nextcloud_link') ...[
+        SettingsHeading(
+          _webdavAuthMode == WebDavAuthMode.publicShare
+              ? text.nextcloud
+              : text.webdavAuthLogin,
+        ),
+        SettingsGroup([
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: _buildNextcloudSettings(),
+          ),
+        ]),
+        SettingsHeading(text.settingsSync),
+        SettingsGroup([
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: _buildSyncIntervalSlider(),
+          ),
+          SwitchListTile(
+            title: Text(text.deleteOrphanedFiles),
+            subtitle: Text(text.deleteOrphanedFilesSubtitle),
+            secondary: const Icon(Icons.delete_sweep),
+            value: _deleteOrphanedFiles,
+            onChanged: (value) => setState(() => _deleteOrphanedFiles = value),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              children: [
+                _buildSyncNowButton(),
+                const SizedBox(height: 8),
+                _buildLastSyncInfo(),
+              ],
+            ),
+          ),
+        ]),
+      ],
+    ],
+  );
+
+  String _systemSummary(AppLocalizations text) {
+    final active = [
+      if (_autostartOnBoot) text.settingsAutostart,
+      if (_keepAliveEnabled) text.settingsKeepAlive,
+      if (_batteryProtection) text.batteryProtection,
+      if (_pauseUnplugged) text.settingsPluggedOnly,
+    ];
+    return active.isEmpty ? text.settingsAllOff : active.join(' · ');
+  }
+
+  Widget _systemSettings(AppLocalizations text) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SettingsHeading(text.settingsStartup),
+      SettingsGroup([
+        SwitchListTile(
+          title: Text(text.startOnBoot),
+          subtitle: Text(text.startOnBootSubtitle),
+          value: _autostartOnBoot,
+          onChanged: (value) => setState(() => _autostartOnBoot = value),
+        ),
+        SwitchListTile(
+          title: Text(text.keepAppRunning),
+          subtitle: Text(text.keepAppRunningSubtitle),
+          value: _keepAliveEnabled,
+          onChanged: _setKeepAlive,
+        ),
+      ]),
+      SettingsHeading(text.settingsPower),
+      SettingsGroup([
+        SwitchListTile(
+          title: Text(text.batteryProtection),
+          subtitle: Text(text.batteryProtectionSubtitle),
+          value: _batteryProtection,
+          onChanged: (value) => setState(() => _batteryProtection = value),
+        ),
+        SwitchListTile(
+          title: Text(text.pauseUnplugged),
+          subtitle: Text(text.pauseUnpluggedSubtitle),
+          value: _pauseUnplugged,
+          onChanged: (value) => setState(() => _pauseUnplugged = value),
+        ),
+        if (_batteryProtection || _pauseUnplugged)
+          ListTile(subtitle: Text(text.powerPauseHint)),
+      ]),
+    ],
+  );
+
+  Future<void> _setKeepAlive(bool value) async {
+    if (value) {
+      if (!await _showKeepAliveExplanation() || !mounted) return;
+      if (await KeepAliveService.shouldRequestNotificationPermission()) {
+        if (!mounted) return;
+        final granted = await _requestNotificationPermission();
+        if (!mounted) return;
+        if (!granted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                AppLocalizations.of(context)!.notificationPermissionRequired,
               ),
             ),
-            onTap: () {
-              showAboutDialog(
-                context: context,
-                applicationName: 'Open Photo Frame',
-                applicationVersion: _appVersion.isEmpty ? '...' : _appVersion,
-                applicationLegalese: '© 2026 Michael Wyraz',
-                children: [
-                  TextButton.icon(
-                    icon: const Icon(Icons.history),
-                    label: Text(AppLocalizations.of(context)!.releaseHistory),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const ReleaseHistoryScreen(),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-  
-  Widget _buildSectionHeader(String title) {
-    return Text(
-      title,
-      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-        color: Theme.of(context).colorScheme.primary,
-        fontWeight: FontWeight.bold,
-      ),
-    );
-  }
-  
-  Widget _buildSlideDurationSlider() {
-    final l10n = AppLocalizations.of(context)!;
-    final minutes = _slideDurationSeconds ~/ 60;
-    final seconds = _slideDurationSeconds % 60;
-    final lastIndex = _slideDurations.length - 1;
-
-    // Snap only the thumb, not a custom duration loaded from the config.
-    var index = 0;
-    while (index < lastIndex &&
-        _slideDurationSeconds - _slideDurations[index] >
-            _slideDurations[index + 1] - _slideDurationSeconds) {
-      index++;
+          );
+          return;
+        }
+      }
     }
-
-    return _buildSliderSetting(
-      icon: Icons.timer,
-      title: l10n.slideDuration,
-      value: index.toDouble(),
-      min: 0,
-      max: lastIndex.toDouble(),
-      divisions: lastIndex,
-      unit: seconds == 0 ? l10n.unitMinutes : l10n.unitSeconds,
-      formatValue: (_) {
-        if (seconds == 0) return '$minutes';
-        if (minutes == 0) return '$seconds';
-        return '$minutes ${l10n.unitMinutes} $seconds';
-      },
-      onChanged: (value) {
-        setState(() => _slideDurationSeconds = _slideDurations[value.round()]);
-      },
-    );
+    if (mounted) setState(() => _keepAliveEnabled = value);
   }
 
-  Widget _buildSliderSetting({
-    required IconData icon,
-    required String title,
-    required double value,
-    required double min,
-    required double max,
-    required int divisions,
-    required String unit,
-    required ValueChanged<double> onChanged,
-    String Function(double)? formatValue,
-  }) {
-    final displayValue = formatValue != null ? formatValue(value) : '${value.round()}';
-    
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(icon, size: 20),
-            const SizedBox(width: 12),
-            Expanded(child: Text(title)),
-            Text(
-              '$displayValue $unit',
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        Slider(
-          value: value,
-          min: min,
-          max: max,
-          divisions: divisions,
-          onChanged: onChanged,
-        ),
-      ],
-    );
-  }
-  
+  Widget _about(AppLocalizations text, String version) => SettingsGroup([
+    ListTile(
+      title: Text(text.aboutSubtitle(version)),
+      subtitle: const Text('© 2026 Michael Wyraz'),
+    ),
+    ListTile(
+      leading: const Icon(Icons.history),
+      title: Text(text.releaseHistory),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const ReleaseHistoryScreen()),
+      ),
+    ),
+    ListTile(
+      leading: const Icon(Icons.article_outlined),
+      title: Text(MaterialLocalizations.of(context).viewLicensesButtonLabel),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => showLicensePage(
+        context: context,
+        applicationName: 'Open Photo Frame',
+        applicationVersion: version,
+        applicationLegalese: '© 2026 Michael Wyraz',
+      ),
+    ),
+  ]);
+
   Widget _buildSyncTypeSelector() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // On Android: "App Folder", on Desktop: "Local Folder"
-        if (_supportsDevicePhotos) ...[
+    final text = AppLocalizations.of(context)!;
+    return RadioGroup<String>(
+      groupValue: _syncType,
+      onChanged: (value) {
+        if (value == null) return;
+        setState(() => _syncType = value);
+        if (value == 'device_photos') _loadDeviceAlbums(request: true);
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_android) ...[
+            RadioListTile<String>(
+              value: 'app_folder',
+              title: Text(text.appFolder),
+              subtitle: Text(text.appFolderSubtitle),
+            ),
+            if (_syncType == 'app_folder') _buildAppFolderInfo(),
+            RadioListTile<String>(
+              value: 'device_photos',
+              title: Text(text.devicePhotos),
+              subtitle: Text(text.devicePhotosSubtitle),
+            ),
+            if (_syncType == 'device_photos') _buildDevicePhotosSelector(),
+          ] else ...[
+            RadioListTile<String>(
+              value: 'local_folder',
+              title: Text(text.localFolder),
+              subtitle: Text(text.localFolderSubtitle),
+            ),
+            if (_syncType == 'local_folder') _buildLocalFolderSelector(),
+          ],
           RadioListTile<String>(
-            title: Text(AppLocalizations.of(context)!.appFolder),
-            subtitle: Text(AppLocalizations.of(context)!.appFolderSubtitle),
-            value: 'app_folder',
-            groupValue: _syncType,
-            onChanged: (value) {
-              setState(() => _syncType = value!);
-            },
+            value: 'nextcloud_link',
+            title: Text(text.nextcloud),
+            subtitle: Text(text.nextcloudSubtitle),
           ),
-          if (_syncType == 'app_folder')
-            _buildAppFolderInfo(),
-          RadioListTile<String>(
-            title: Text(AppLocalizations.of(context)!.devicePhotos),
-            subtitle: Text(AppLocalizations.of(context)!.devicePhotosSubtitle),
-            value: 'device_photos',
-            groupValue: _syncType,
-            onChanged: (value) {
-              setState(() => _syncType = value!);
-              _loadDeviceAlbums(request: true);
-            },
-          ),
-          if (_syncType == 'device_photos')
-            _buildDevicePhotosSelector(),
-        ] else ...[
-          RadioListTile<String>(
-            title: Text(AppLocalizations.of(context)!.localFolder),
-            subtitle: Text(AppLocalizations.of(context)!.localFolderSubtitle),
-            value: 'local_folder',
-            groupValue: _syncType,
-            onChanged: (value) {
-              setState(() => _syncType = value!);
-            },
-          ),
-          if (_syncType == 'local_folder')
-            _buildLocalFolderSelector(),
         ],
-        RadioListTile<String>(
-          title: Text(AppLocalizations.of(context)!.nextcloud),
-          subtitle: Text(AppLocalizations.of(context)!.nextcloudSubtitle),
-          value: 'nextcloud_link',
-          groupValue: _syncType,
-          onChanged: (value) {
-            setState(() => _syncType = value!);
-          },
-        ),
-      ],
+      ),
     );
   }
-  
+
   /// Android only: Show app folder path with warning
   Widget _buildAppFolderInfo() {
     return Padding(
@@ -979,7 +682,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
                 SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.loadingAlbums),
+                Expanded(child: Text(AppLocalizations.of(context)!.loadingAlbums)),
               ],
             )
           else if (_photoPermissionDenied || _albumError != null) ...[
@@ -1133,7 +836,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         dialogTitle: 'Select Photo Folder',
       );
       
-      if (selectedDirectory != null) {
+      if (mounted && selectedDirectory != null) {
         setState(() {
           _localFolderPath = selectedDirectory;
         });
@@ -1861,212 +1564,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     );
   }
   
-  Widget _buildScreenOrientationSelector() {
-    String getOrientationLabel(String value) {
-      switch (value) {
-        case 'auto':
-          return AppLocalizations.of(context)!.screenOrientationAuto;
-        case 'portraitUp':
-          return AppLocalizations.of(context)!.screenOrientationPortraitUp;
-        case 'portraitDown':
-          return AppLocalizations.of(context)!.screenOrientationPortraitDown;
-        case 'landscapeLeft':
-          return AppLocalizations.of(context)!.screenOrientationLandscapeLeft;
-        case 'landscapeRight':
-          return AppLocalizations.of(context)!.screenOrientationLandscapeRight;
-        default:
-          return AppLocalizations.of(context)!.screenOrientationAuto;
-      }
-    }
-    
-    return ListTile(
-      leading: const Icon(Icons.screen_rotation),
-      title: Text(AppLocalizations.of(context)!.screenOrientation),
-      subtitle: Text(getOrientationLabel(_screenOrientation)),
-      trailing: DropdownButton<String>(
-        value: _screenOrientation,
-        underline: const SizedBox(),
-        items: [
-          DropdownMenuItem(
-            value: 'auto',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.screen_rotation, size: 20),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationAuto),
-              ],
-            ),
-          ),
-          DropdownMenuItem(
-            value: 'portraitUp',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.stay_current_portrait, size: 20),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationPortraitUp),
-              ],
-            ),
-          ),
-          DropdownMenuItem(
-            value: 'portraitDown',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Transform.rotate(
-                  angle: 3.14159, // 180 degrees
-                  child: const Icon(Icons.stay_current_portrait, size: 20),
-                ),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationPortraitDown),
-              ],
-            ),
-          ),
-          DropdownMenuItem(
-            value: 'landscapeLeft',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.stay_current_landscape, size: 20),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationLandscapeLeft),
-              ],
-            ),
-          ),
-          DropdownMenuItem(
-            value: 'landscapeRight',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Transform.flip(
-                  flipX: true,
-                  child: const Icon(Icons.stay_current_landscape, size: 20),
-                ),
-                const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.screenOrientationLandscapeRight),
-              ],
-            ),
-          ),
-        ],
-        onChanged: (value) {
-          if (value != null) {
-            setState(() => _screenOrientation = value);
-          }
-        },
-      ),
-    );
-  }
-  
-  Widget _buildClockSizeSelector() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          const Icon(Icons.format_size, size: 20),
-          const SizedBox(width: 12),
-          Text(AppLocalizations.of(context)!.size),
-          const Spacer(),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'small', label: Text('S')),
-              ButtonSegment(value: 'medium', label: Text('M')),
-              ButtonSegment(value: 'large', label: Text('L')),
-            ],
-            selected: {_clockSize},
-            onSelectionChanged: (value) {
-              setState(() => _clockSize = value.first);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-  
-  Widget _buildClockPositionSelector() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.grid_view, size: 20),
-              const SizedBox(width: 12),
-              Text(AppLocalizations.of(context)!.position),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Center(
-            child: Container(
-              width: 160,
-              height: 100,
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Stack(
-                children: [
-                  // Top Left
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: _buildPositionButton('topLeft', '⌜'),
-                  ),
-                  // Top Right
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: _buildPositionButton('topRight', '⌝'),
-                  ),
-                  // Bottom Left
-                  Positioned(
-                    bottom: 8,
-                    left: 8,
-                    child: _buildPositionButton('bottomLeft', '⌞'),
-                  ),
-                  // Bottom Right
-                  Positioned(
-                    bottom: 8,
-                    right: 8,
-                    child: _buildPositionButton('bottomRight', '⌟'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-  
-  Widget _buildPositionButton(String position, String label) {
-    final isSelected = _clockPosition == position;
-    return GestureDetector(
-      onTap: () => setState(() => _clockPosition = position),
-      child: Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          color: isSelected ? Theme.of(context).colorScheme.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: isSelected ? Theme.of(context).colorScheme.primary : Colors.grey,
-          ),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 18,
-              color: isSelected ? Colors.white : Colors.grey,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-  
   Future<void> _triggerSync() async {
     // A completed back swipe may dispose Settings during the save. The
     // service can still finish the request without consulting this context.
@@ -2160,8 +1657,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   
   List<Widget> _buildScheduleSettings() {
     return [
-      const SizedBox(height: 8),
-      
       // Day start time
       ListTile(
         leading: const Icon(Icons.wb_sunny),
@@ -2212,12 +1707,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           ),
         ),
       
-      const SizedBox(height: 8),
-      
       // Native screen off (Android only)
-      if (Platform.isAndroid) ...[
-        const Divider(),
-        const SizedBox(height: 8),
+      if (_android) ...[
         
         SwitchListTile(
           title: Text(AppLocalizations.of(context)!.nativeScreenOff),
@@ -2266,10 +1757,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   children: [
                     const Icon(Icons.check_circle, size: 16, color: Colors.green),
                     const SizedBox(width: 8),
-                    Text(
+                    Expanded(child: Text(
                       AppLocalizations.of(context)!.deviceAdminEnabled,
                       style: TextStyle(fontSize: 12, color: Colors.green[700]),
-                    ),
+                    )),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -2356,88 +1847,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     return '$hour:$minute';
   }
   
-  Widget _buildPhotoInfoSizeSelector() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          const Icon(Icons.format_size, size: 20),
-          const SizedBox(width: 12),
-          Text(AppLocalizations.of(context)!.size),
-          const Spacer(),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'small', label: Text('S')),
-              ButtonSegment(value: 'medium', label: Text('M')),
-              ButtonSegment(value: 'large', label: Text('L')),
-            ],
-            selected: {_photoInfoSize},
-            onSelectionChanged: (value) {
-              setState(() => _photoInfoSize = value.first);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPhotoInfoPositionSelector() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.grid_view, size: 20),
-              const SizedBox(width: 12),
-              Text(AppLocalizations.of(context)!.position),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Center(
-            child: Container(
-              width: 160,
-              height: 100,
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Stack(
-                children: [
-                  // Top Left
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: _buildPhotoInfoPositionButton('topLeft', '⌜'),
-                  ),
-                  // Top Right
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: _buildPhotoInfoPositionButton('topRight', '⌝'),
-                  ),
-                  // Bottom Left
-                  Positioned(
-                    bottom: 8,
-                    left: 8,
-                    child: _buildPhotoInfoPositionButton('bottomLeft', '⌞'),
-                  ),
-                  // Bottom Right
-                  Positioned(
-                    bottom: 8,
-                    right: 8,
-                    child: _buildPhotoInfoPositionButton('bottomRight', '⌟'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// Show explanation dialog for Keep App Running feature
   Future<bool> _showKeepAliveExplanation() async {
     final l10n = AppLocalizations.of(context)!;
@@ -2498,32 +1907,5 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   Future<bool> _requestNotificationPermission() async {
     final status = await Permission.notification.request();
     return status.isGranted;
-  }
-  
-  Widget _buildPhotoInfoPositionButton(String position, String label) {
-    final isSelected = _photoInfoPosition == position;
-    return GestureDetector(
-      onTap: () => setState(() => _photoInfoPosition = position),
-      child: Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          color: isSelected ? Theme.of(context).colorScheme.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: isSelected ? Theme.of(context).colorScheme.primary : Colors.grey,
-          ),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 16,
-              color: isSelected ? Colors.white : Colors.grey,
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

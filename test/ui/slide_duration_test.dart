@@ -51,6 +51,16 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-slideshow')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> exitSettings(WidgetTester tester) async {
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(config.savedSeconds, isNull);
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
   }
 
   Slider duration(WidgetTester tester) =>
@@ -86,8 +96,7 @@ void main() {
         expect(duration(tester).value, index);
         expect(find.text(label), findsOneWidget);
       }
-      await tester.tap(find.byIcon(Icons.arrow_back));
-      await tester.pumpAndSettle();
+      await exitSettings(tester);
       expect(config.savedSeconds, 1800);
     },
   );
@@ -99,8 +108,7 @@ void main() {
     duration(tester).onChanged!(0);
     await tester.pump();
     expect(find.text('5 Sek'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.arrow_back));
-    await tester.pumpAndSettle();
+    await exitSettings(tester);
     expect(config.savedSeconds, 5);
   });
 
@@ -113,8 +121,7 @@ void main() {
     expect((transition.min, transition.max, transition.divisions), (0.5, 5, 9));
     transition.onChanged!(3.5);
     await tester.pump();
-    await tester.tap(find.byIcon(Icons.arrow_back));
-    await tester.pumpAndSettle();
+    await exitSettings(tester);
     expect(config.transitionDurationMs, 3500);
     expect(config.savedSeconds, 83);
   });

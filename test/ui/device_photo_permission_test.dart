@@ -72,7 +72,7 @@ Future<void> _show(
   _Android android, {
   bool active = false,
 }) async {
-  await tester.binding.setSurfaceSize(const Size(900, 2000));
+  await tester.binding.setSurfaceSize(const Size(800, 2000));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   tester.binding.defaultBinaryMessenger
     ..setMockMethodCallHandler(
@@ -104,10 +104,12 @@ Future<void> _show(
         locale: Locale('en'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: SettingsScreen(supportsDevicePhotos: true),
+        home: SettingsScreen(android: true),
       ),
     ),
   );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('settings-sources')));
   await tester.pumpAndSettle();
 }
 
