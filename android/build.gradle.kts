@@ -20,14 +20,10 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 subprojects {
-    project.evaluationDependsOn(":app")
-}
-
-subprojects {
     plugins.withId("com.android.application") {
         extensions.configure<ApplicationAndroidComponentsExtension>("androidComponents") {
             finalizeDsl { extension ->
-                extension.compileSdk = 37
+                extension.compileSdk { version = release(37) { minorApiLevel = 0 } }
                 extension.defaultConfig {
                     minSdk = 24
                     targetSdk = 37
@@ -39,10 +35,15 @@ subprojects {
     plugins.withId("com.android.library") {
         extensions.configure<LibraryAndroidComponentsExtension>("androidComponents") {
             finalizeDsl { extension ->
-                extension.compileSdk = 37
+                extension.compileSdk { version = release(37) { minorApiLevel = 0 } }
             }
         }
     }
+}
+
+// Register finalizeDsl callbacks before AGP evaluates the application.
+subprojects {
+    project.evaluationDependsOn(":app")
 }
 
 tasks.register<Delete>("clean") {

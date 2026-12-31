@@ -18,7 +18,7 @@ EXTRAS = {
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('sdk', type=Path, help='initialized Flutter 3.41.6 directory')
+    parser.add_argument('sdk', type=Path, help='initialized Flutter 3.47.7 directory')
     sdk = parser.parse_args().sdk
     cache = Path(os.environ.get('PUB_CACHE', Path.home() / '.pub-cache'))
     lock = (ROOT / 'pubspec.lock').read_bytes()

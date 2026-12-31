@@ -166,7 +166,7 @@ Kotlin standard library — additional third-party licenses
 ========================================================
 
 ThreeTen Backport (kotlin.time) — BSD-3-Clause
-https://github.com/JetBrains/kotlin/blob/v2.2.20/license/third_party/threetenbp_license.txt
+https://github.com/JetBrains/kotlin/blob/v2.4.20/license/third_party/threetenbp_license.txt
 
 Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos.
 
@@ -200,7 +200,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Boost special math functions (MathJVM.kt)
 Copyright Eric Ford & Hubert Holin 2001.
-https://github.com/JetBrains/kotlin/blob/v2.2.20/license/third_party/boost_LICENSE.txt
+https://github.com/JetBrains/kotlin/blob/v2.4.20/license/third_party/boost_LICENSE.txt
 
 Boost Software License - Version 1.0 - August 17th, 2003
 
@@ -253,13 +253,13 @@ AppCompat also includes code marked Copyright (C) 2015 Google Inc.
 
 Kotlin runtime libraries
 
-Kotlin Standard Library 2.2.20, JDK 7 and JDK 8 compatibility artifacts
+Kotlin Standard Library 2.4.20, JDK 7 and JDK 8 compatibility artifacts
 1.9.22 and 1.8.20 respectively, Android Extensions and Parcelize runtimes
 1.9.22. See also the third-party licenses above.
-Copyright 2010-2025 JetBrains s.r.o. and Kotlin Programming Language contributors.
+Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors.
 Collections derived from GWT: (C) 2007-08 Google Inc.
 UnsignedJVM.kt derived from Guava's UnsignedLongs: (C) 2011 The Guava Authors.
-https://github.com/JetBrains/kotlin/blob/v2.2.20/license/README.md
+https://github.com/JetBrains/kotlin/blob/v2.4.20/license/README.md
 
 Kotlin Coroutines (kotlinx-coroutines-android and core-jvm) 1.7.3
 Copyright 2000-2020 JetBrains s.r.o. and Kotlin Programming Language contributors.
