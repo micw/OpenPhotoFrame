@@ -664,6 +664,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateDownloading => 'Downloading…';
 
   @override
+  String updateDownloadPercent(int percent) {
+    return 'Downloading update… $percent%';
+  }
+
+  @override
+  String get updatePreparingInstall => 'Preparing installation…';
+
+  @override
+  String get updateInstallStarted => 'Installation requested from Android.';
+
+  @override
+  String get updateInstallFailed =>
+      'Could not download the update or start installation.';
+
+  @override
   String get updateSkip => 'Skip';
 
   @override

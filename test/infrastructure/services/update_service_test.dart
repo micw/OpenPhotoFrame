@@ -9,6 +9,16 @@ import 'package:open_photo_frame/infrastructure/services/json_config_service.dar
 import 'package:open_photo_frame/infrastructure/services/update_service.dart';
 
 class _Device extends UpdatePlatform {
+  late Directory temp;
+  bool acceptInstall = true;
+  @override
+  Future<Directory> temporaryDirectory() async => temp;
+  @override
+  Future<bool> installApk(String path) async {
+    expect(await File(path).readAsString(), 'test');
+    return acceptInstall;
+  }
+
   bool owner = false;
   final ownerStarted = Completer<void>();
   Completer<bool>? ownerReply;
@@ -46,6 +56,7 @@ class _GitHub implements HttpClientAdapter {
   final requests = <Uri>[];
   int developmentStatus = 200;
   bool missingApk = false;
+  bool failDownload = false;
   Completer<void>? releaseGate;
   final started = Completer<void>();
   @override
@@ -56,6 +67,15 @@ class _GitHub implements HttpClientAdapter {
   ) async {
     final uri = options.uri;
     requests.add(uri);
+    if (uri.host == 'github.com') {
+      return ResponseBody.fromString(
+        'test',
+        failDownload ? 503 : 200,
+        headers: {
+          Headers.contentLengthHeader: ['4'],
+        },
+      );
+    }
     if (!started.isCompleted) started.complete();
     await releaseGate?.future;
     final dev = uri.path.endsWith('/tags/dev-latest');
@@ -232,6 +252,47 @@ void main() {
       expect(config.autoUpdateSilent, isTrue);
     },
   );
+
+  for (final failure in ['none', 'download', 'handoff']) {
+    test('manual silent update reports progress (failure: $failure)', () async {
+      config
+        ..autoUpdateEnabled = true
+        ..autoUpdateSilent = true;
+      device
+        ..owner = true
+        ..temp = root
+        ..acceptInstall = failure != 'handoff';
+      github.failDownload = failure == 'download';
+      final updater = UpdateService(
+        configProvider: config,
+        dio: Dio()..httpClientAdapter = github,
+        platform: device,
+      );
+      addTearDown(updater.dispose);
+      final states = <UpdateCheckStatus?>[];
+      final progress = <double?>[];
+      updater.addListener(() {
+        states.add(updater.lastStatus);
+        if (updater.lastStatus == UpdateCheckStatus.downloading) {
+          progress.add(updater.downloadProgress);
+        }
+      });
+      await updater.checkForUpdate(manual: true);
+      expect(states, isNot(contains(UpdateCheckStatus.available)));
+      expect(states, containsAllInOrder([
+        UpdateCheckStatus.checking,
+        UpdateCheckStatus.downloading,
+        if (failure != 'download') UpdateCheckStatus.preparingInstall,
+        failure == 'none'
+            ? UpdateCheckStatus.installStarted
+            : UpdateCheckStatus.installFailed,
+      ]));
+      expect(progress.first, isNull);
+      if (failure != 'download') expect(progress, contains(1.0));
+      expect(updater.isInstalling, isFalse);
+      expect(updater.downloadProgress, isNull);
+    });
+  }
 
   test(
     'existing silent preference and owner gate apply on both channels',

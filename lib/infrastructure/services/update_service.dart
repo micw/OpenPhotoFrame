@@ -18,6 +18,10 @@ enum UpdateCheckStatus {
   checking,
   upToDate,
   available,
+  downloading,
+  preparingInstall,
+  installStarted,
+  installFailed,
   skipped,
   incompatible,
   failed,
@@ -30,6 +34,8 @@ typedef UpdatePromptCallback = void Function(UpdateInfo info);
 class UpdatePlatform {
   const UpdatePlatform();
   bool get supported => Platform.isAndroid;
+  Future<Directory> temporaryDirectory() => getTemporaryDirectory();
+  Future<bool> installApk(String path) => NativeUpdaterService.installApk(path);
   Future<String> installedVersion() async =>
       (await PackageInfo.fromPlatform()).version;
   Future<List<String>> supportedAbis() => NativeUpdaterService.getSupportedAbis();
@@ -68,6 +74,7 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
 
   Timer? _timer;
   bool _busy = false;
+  bool get isBusy => _busy || _installing;
 
   /// Invoked when a (non-silent) update should be presented to the user.
   UpdatePromptCallback? onUpdateAvailable;
@@ -151,10 +158,15 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
       }
       final silent = _config.autoUpdateSilent && await _platform.isDeviceOwner();
       if (!current()) return null;
-      _status = UpdateCheckStatus.available;
       if (silent) {
-        await downloadAndInstall(info);
+        _status = UpdateCheckStatus.downloading;
+        final accepted = await downloadAndInstall(info);
+        // Android has only committed the session, not confirmed installation.
+        _status = accepted
+            ? UpdateCheckStatus.installStarted
+            : UpdateCheckStatus.installFailed;
       } else {
+        _status = UpdateCheckStatus.available;
         onUpdateAvailable?.call(info);
       }
       return info;
@@ -212,33 +224,40 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Downloads the APK and triggers installation (silent or prompted).
   Future<bool> downloadAndInstall(UpdateInfo info) async {
-    if (_installing) return false;
+    if (_disposed || _installing) return false;
     _installing = true;
-    _downloadProgress = 0;
+    _downloadProgress = null;
     notifyListeners();
     try {
-      final dir = await getTemporaryDirectory();
+      final dir = await _platform.temporaryDirectory();
       final file = File('${dir.path}/${info.assetName}');
       await _dio.download(
         info.downloadUrl,
         file.path,
         onReceiveProgress: (received, total) {
-          if (total > 0) {
-            _downloadProgress = received / total;
-            notifyListeners();
+          if (_disposed || total <= 0) return;
+          final progress = (received / total).clamp(0.0, 1.0);
+          if (_downloadProgress != null &&
+              (progress * 100).floor() == (_downloadProgress! * 100).floor()) {
+            return;
           }
+          _downloadProgress = progress;
+          notifyListeners();
         },
       );
       _downloadProgress = null;
-      notifyListeners();
-      return await NativeUpdaterService.installApk(file.path);
+      if (_status == UpdateCheckStatus.downloading) {
+        _status = UpdateCheckStatus.preparingInstall;
+      }
+      if (!_disposed) notifyListeners();
+      return await _platform.installApk(file.path);
     } catch (e, st) {
       _log.warning('Download/install failed', e, st);
       return false;
     } finally {
       _installing = false;
       _downloadProgress = null;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 }

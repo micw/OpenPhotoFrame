@@ -54,7 +54,7 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> {
         ? config.autoUpdateLastCheck?.toLocal()
         : null;
     final status = currentChannel
-        ? _statusText(l10n, service.lastStatus)
+        ? _statusText(l10n, service.lastStatus, service.downloadProgress)
         : null;
 
     Future<void> checkNow() async {
@@ -137,7 +137,7 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: OutlinedButton.icon(
-              onPressed: checkNow,
+              onPressed: service.isBusy ? null : checkNow,
               icon: const Icon(Icons.refresh, size: 18),
               label: Text(l10n.autoUpdateCheckNow),
             ),
@@ -147,12 +147,22 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> {
     );
   }
 
-  String? _statusText(AppLocalizations l10n, UpdateCheckStatus? status) =>
+  String? _statusText(
+    AppLocalizations l10n,
+    UpdateCheckStatus? status,
+    double? progress,
+  ) =>
       switch (status) {
         null => null,
         UpdateCheckStatus.checking => l10n.autoUpdateChecking,
         UpdateCheckStatus.upToDate => l10n.autoUpdateUpToDate,
         UpdateCheckStatus.available => l10n.updateAvailableTitle,
+        UpdateCheckStatus.downloading => progress == null
+            ? l10n.updateDownloading
+            : l10n.updateDownloadPercent((progress * 100).floor()),
+        UpdateCheckStatus.preparingInstall => l10n.updatePreparingInstall,
+        UpdateCheckStatus.installStarted => l10n.updateInstallStarted,
+        UpdateCheckStatus.installFailed => l10n.updateInstallFailed,
         UpdateCheckStatus.skipped => l10n.autoUpdateSkipped,
         UpdateCheckStatus.incompatible => l10n.autoUpdateIncompatible,
         UpdateCheckStatus.failed => l10n.autoUpdateFailed,

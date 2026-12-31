@@ -669,6 +669,21 @@ class AppLocalizationsDe extends AppLocalizations {
   String get updateDownloading => 'Wird heruntergeladen…';
 
   @override
+  String updateDownloadPercent(int percent) {
+    return 'Update wird heruntergeladen … $percent %';
+  }
+
+  @override
+  String get updatePreparingInstall => 'Installation wird vorbereitet …';
+
+  @override
+  String get updateInstallStarted => 'Installation an Android übergeben.';
+
+  @override
+  String get updateInstallFailed =>
+      'Update konnte nicht heruntergeladen oder gestartet werden.';
+
+  @override
   String get updateSkip => 'Überspringen';
 
   @override
