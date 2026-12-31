@@ -30,7 +30,7 @@ class AppInitializer {
   Future<AppInitializationResult> initialize() async {
     await _configProvider.load();
     final configLoadResult = _configProvider is JsonConfigService
-        ? (_configProvider as JsonConfigService).lastLoadResult
+        ? _configProvider.lastLoadResult
         : const ConfigLoadResult.clean();
     await _runtimeSettingsSync.syncFromConfig(_configProvider);
     await _initializeDateFormatting();

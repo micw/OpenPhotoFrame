@@ -3,13 +3,11 @@ import 'dart:io';
 import 'package:logging/logging.dart';
 
 import '../../domain/interfaces/photo_repository.dart';
-import '../../domain/interfaces/metadata_provider.dart';
 import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/models/photo_entry.dart';
 
 class FileSystemPhotoRepository implements PhotoRepository {
   final StorageProvider _storageProvider;
-  final MetadataProvider _metadataProvider;
   final _log = Logger('FileSystemPhotoRepository');
 
   List<PhotoEntry> _photos = [];
@@ -18,9 +16,7 @@ class FileSystemPhotoRepository implements PhotoRepository {
 
   FileSystemPhotoRepository({
     required StorageProvider storageProvider,
-    required MetadataProvider metadataProvider,
-  })  : _storageProvider = storageProvider,
-        _metadataProvider = metadataProvider;
+  })  : _storageProvider = storageProvider;
 
   @override
   List<PhotoEntry> get photos => List.unmodifiable(_photos);

@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_photo_frame/domain/interfaces/metadata_provider.dart';
 import 'package:open_photo_frame/domain/models/playback_mode.dart';
 import 'package:open_photo_frame/infrastructure/database/photo_dao.dart';
 import 'package:open_photo_frame/infrastructure/repositories/hybrid_photo_repository.dart';
@@ -16,8 +15,6 @@ import 'package:open_photo_frame/infrastructure/strategies/weighted_freshness_st
 import 'package:sqlite3/sqlite3.dart';
 
 import 'webdav_sync_service_test.dart' show FakeWebDavRemoteClient;
-
-class _Metadata extends Fake implements MetadataProvider {}
 
 void main() {
   late Directory root, manual;
@@ -80,7 +77,6 @@ void main() {
     dao = PhotoDao(db, now: () => discovered);
     repository = HybridPhotoRepository(
       storageProvider: storage,
-      metadataProvider: _Metadata(),
       configProvider: config,
       catalog: dao,
       sourceKey: () => storage.sourceKey,

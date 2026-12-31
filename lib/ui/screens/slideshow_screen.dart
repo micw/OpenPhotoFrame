@@ -593,7 +593,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     );
     if (_screenSize != physicalSize) {
       if (kDebugMode) {
-        print('Screen size changed: ${_screenSize?.width?.toInt()}x${_screenSize?.height?.toInt()} -> ${physicalSize.width.toInt()}x${physicalSize.height.toInt()} (logical: ${mediaQuerySize.width.toInt()}x${mediaQuerySize.height.toInt()}, dpr: $devicePixelRatio)');
+        print('Screen size changed: ${_screenSize?.width.toInt()}x${_screenSize?.height.toInt()} -> ${physicalSize.width.toInt()}x${physicalSize.height.toInt()} (logical: ${mediaQuerySize.width.toInt()}x${mediaQuerySize.height.toInt()}, dpr: $devicePixelRatio)');
       }
       _screenSize = physicalSize;
     }

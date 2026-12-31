@@ -6,7 +6,6 @@ import 'package:photo_manager/photo_manager.dart';
 
 import '../../domain/interfaces/photo_catalog.dart';
 import '../../domain/interfaces/photo_repository.dart';
-import '../../domain/interfaces/metadata_provider.dart';
 import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/config_provider.dart';
 import '../../domain/models/photo_entry.dart';
@@ -18,7 +17,6 @@ import '../services/device_photo_access.dart';
 /// - For 'device_photos': Uses Android MediaStore API
 class HybridPhotoRepository implements RefreshablePhotoRepository, SortedPosition {
   final StorageProvider _storageProvider;
-  final MetadataProvider _metadataProvider;
   final ConfigProvider _config;
   final _log = Logger('HybridPhotoRepository');
 
@@ -38,12 +36,10 @@ class HybridPhotoRepository implements RefreshablePhotoRepository, SortedPositio
 
   HybridPhotoRepository({
     required StorageProvider storageProvider,
-    required MetadataProvider metadataProvider,
     required ConfigProvider configProvider,
     required PhotoCatalog catalog,
     required String Function() sourceKey,
   })  : _storageProvider = storageProvider,
-        _metadataProvider = metadataProvider,
         _config = configProvider,
         _catalog = catalog,
         _sourceKey = sourceKey;
