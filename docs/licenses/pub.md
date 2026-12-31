@@ -28,7 +28,7 @@ python3 tool/check_pub_licenses.py /path/to/flutter
 
 The [checker](../../tool/check_pub_licenses.py) compares names, versions, roles, sources, cached archive hash records and a combined digest of the reviewed license files, including the four supplementary files above. It does not rehash entire archives, infer legal terms or verify packaging. On drift, review the changed texts, update the rows and notes, then refresh the digests. No Flutter invocation or lockfile rewrite is needed.
 
-- Lock SHA-256: `6e98d91847cf95706877a2b8fe42235a576de1b63b8e03af224d74211fe575cb`
+- Lock SHA-256: `78c2af00bdff4a985774b3f1f86c20906b359a084f1e7145bd060ac1a0f83f15`
 - Licenses SHA-256: `1c4a042d00b7bc22490250568d460afdfcc5cff5994b19f8d01c0f4d9438f9c0`
 
 ## Development-only dependencies
@@ -72,12 +72,12 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `collection` | 1.19.1 | direct main | [pub.dev](https://pub.dev/packages/collection/versions/1.19.1/license) | BSD-3-Clause |
 | `crypto` | 3.0.7 | direct main | [pub.dev](https://pub.dev/packages/crypto/versions/3.0.7/license) | BSD-3-Clause |
 | `cupertino_icons` | 1.0.8 | direct main | [pub.dev](https://pub.dev/packages/cupertino_icons/versions/1.0.8/license) | MIT |
-| `dio` | 5.9.0 | direct main | [pub.dev](https://pub.dev/packages/dio/versions/5.9.0/license) | MIT |
+| `dio` | 5.12.0 | direct main | [pub.dev](https://pub.dev/packages/dio/versions/5.12.0/license) | MIT |
 | `exif_reader` | 4.1.0 | direct main | [pub.dev](https://pub.dev/packages/exif_reader/versions/4.1.0/license) | MIT |
 | `file_picker` | 8.3.7 | direct main | [pub.dev](https://pub.dev/packages/file_picker/versions/8.3.7/license) | MIT |
 | `flutter` | 0.0.0 | direct main | Flutter SDK | BSD-3-Clause |
 | `flutter_localizations` | 0.0.0 | direct main | Flutter SDK | BSD-3-Clause |
-| `http` | 1.6.0 | direct main | [pub.dev](https://pub.dev/packages/http/versions/1.6.0/license) | BSD-3-Clause |
+| `http` | 1.7.0 | direct main | [pub.dev](https://pub.dev/packages/http/versions/1.7.0/license) | BSD-3-Clause |
 | `intl` | 0.20.3 | direct main | [pub.dev](https://pub.dev/packages/intl/versions/0.20.3/license) | BSD-3-Clause |
 | `logging` | 1.3.0 | direct main | [pub.dev](https://pub.dev/packages/logging/versions/1.3.0/license) | BSD-3-Clause |
 | `package_info_plus` | 9.0.0 | direct main | [pub.dev](https://pub.dev/packages/package_info_plus/versions/9.0.0/license) | BSD-3-Clause |
