@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -29,7 +30,8 @@ typedef UpdatePromptCallback = void Function(UpdateInfo info);
 /// Inputs to the release check, replaceable by tests without installing an APK.
 class UpdatePlatform {
   const UpdatePlatform();
-  bool get supported => Platform.isAndroid;
+  // Published APKs target the release package, never the separate debug app.
+  bool get supported => Platform.isAndroid && !kDebugMode;
   Future<String> installedVersion() async =>
       (await PackageInfo.fromPlatform()).version;
   Future<List<String>> supportedAbis() => NativeUpdaterService.getSupportedAbis();
@@ -79,7 +81,7 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   bool get isInstalling => _installing;
 
   void start() {
-    if (!Platform.isAndroid) return;
+    if (!_platform.supported) return;
     _timer?.cancel();
     // 8h periodic fallback while the app stays alive.
     _timer = Timer.periodic(_checkInterval, (_) => checkForUpdate());
@@ -212,7 +214,7 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Downloads the APK and triggers installation (silent or prompted).
   Future<bool> downloadAndInstall(UpdateInfo info) async {
-    if (_installing) return false;
+    if (!_platform.supported || _installing) return false;
     _installing = true;
     _downloadProgress = 0;
     notifyListeners();

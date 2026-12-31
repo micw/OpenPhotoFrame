@@ -89,6 +89,8 @@ flutter run -d linux
 flutter run -d <device-id>
 ```
 
+On Android, `flutter run` installs **Open Photo Frame (Debug)** (`io.github.micw.openphotoframe.debug`) with the local debug key. It can coexist with the release app, has separate settings and permissions, and does not receive GitHub updates. Rebuild locally to update it. GitHub development builds use release signing and the production package ID; they are not debug APKs.
+
 ### Updating the App Icon
 To update the app icon, replace `assets/icon.png` with your new icon (recommended: 1024x1024 PNG), then run:
 ```bash

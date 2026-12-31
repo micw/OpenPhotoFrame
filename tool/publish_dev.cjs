@@ -7,9 +7,8 @@ const tag = 'dev-latest';
 const ref = `tags/${tag}`;
 const directory = 'release-apks';
 
-function validate(prefix, dev, dir = directory) {
+function validate(prefix, dir = directory) {
   const variants = ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
-  if (dev) variants.push('debug');
   const names = variants.map(variant => `${prefix}-${variant}.apk`);
   const files = fs.readdirSync(dir);
   if (files.length !== names.length || !names.every(name => files.includes(name))) {
@@ -73,7 +72,7 @@ async function publish(github, context, prefix = process.env.PREFIX, dir = direc
   const {repos, git} = github.rest;
   const dev = context.ref === 'refs/heads/master';
   const candidate = commit(context.sha);
-  const names = validate(prefix, dev, dir);
+  const names = validate(prefix, dir);
   const releases = await github.paginate(repos.listReleases, {...repo, per_page: 100});
   const current = releases.find(r => !r.draft && r.tag_name === tag);
   const stable = releases.filter(r => !r.draft && !r.prerelease);
@@ -141,5 +140,5 @@ async function publish(github, context, prefix = process.env.PREFIX, dir = direc
   }
 }
 
-if (require.main === module) validate(process.env.PREFIX, process.env.GITHUB_REF === 'refs/heads/master');
+if (require.main === module) validate(process.env.PREFIX);
 module.exports = {publish, validate, plan};

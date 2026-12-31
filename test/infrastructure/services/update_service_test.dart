@@ -15,7 +15,7 @@ class _Device extends UpdatePlatform {
   List<String> abis = ['armeabi-v7a'];
   String version = '1.12.1';
   @override
-  bool get supported => true;
+  bool supported = true;
   @override
   Future<String> installedVersion() async => version;
   @override
@@ -117,6 +117,18 @@ void main() {
     service.dispose();
     config.dispose();
     await root.delete(recursive: true);
+  });
+
+  test('unsupported builds skip automatic and manual updates', () async {
+    device.supported = false;
+    config.autoUpdateEnabled = true;
+    for (final manual in [false, true]) {
+      expect(await service.checkForUpdate(manual: manual), isNull);
+      expect(service.lastStatus, UpdateCheckStatus.unavailable);
+    }
+    expect(github.requests, isEmpty);
+    expect(prompts, isEmpty);
+    expect(service.installs, isEmpty);
   });
 
   test(

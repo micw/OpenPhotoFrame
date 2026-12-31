@@ -18,6 +18,7 @@ import '../../infrastructure/repositories/hybrid_photo_repository.dart';
 import '../../infrastructure/services/photo_service.dart';
 import '../../infrastructure/services/local_storage_provider.dart';
 import '../../infrastructure/services/native_updater_service.dart';
+import '../../infrastructure/services/update_service.dart';
 import '../widgets/smart_shuffle_settings.dart';
 import '../widgets/update_settings_section.dart';
 import '../widgets/device_album_picker.dart';
@@ -164,7 +165,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     _batteryProtection = config.batteryProtection;
     _pauseUnplugged = config.pauseUnplugged;
     _updateSettings = UpdateSettingsDraft(config);
-    if (Platform.isAndroid) {
+    if (const UpdatePlatform().supported) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final isOwner = await NativeUpdaterService.isDeviceOwner();
         if (mounted) {
@@ -741,13 +742,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             if (_batteryProtection || _pauseUnplugged)
               ListTile(subtitle: Text(AppLocalizations.of(context)!.powerPauseHint)),
 
-            const SizedBox(height: 8),
-            UpdateSettingsSection(
-              draft: _updateSettings,
-              saveSettings: _saveSettings,
-              installedVersion: _appVersion,
-              isDeviceOwner: _isDeviceOwner,
-            ),
+            if (const UpdatePlatform().supported) ...[
+              const SizedBox(height: 8),
+              UpdateSettingsSection(
+                draft: _updateSettings,
+                saveSettings: _saveSettings,
+                installedVersion: _appVersion,
+                isDeviceOwner: _isDeviceOwner,
+              ),
+            ],
 
             const SizedBox(height: 24),
             const Divider(),

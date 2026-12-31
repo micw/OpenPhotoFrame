@@ -28,9 +28,9 @@ const make = (name, ...parents) => git('commit-tree', tree, '-m', name, ...paren
 const a = make('A'), b = make('B', '-p', a), c = make('C', '-p', b), d = make('D', '-p', a);
 git('tag', 'v1', b);
 
-function files(prefix, dev = true) {
+function files(prefix) {
   const dir = fs.mkdtempSync(path.join(root, 'artifacts-'));
-  for (const suffix of ['arm64-v8a', 'armeabi-v7a', 'x86_64', ...(dev ? ['debug'] : [])]) {
+  for (const suffix of ['arm64-v8a', 'armeabi-v7a', 'x86_64']) {
     fs.writeFileSync(`${dir}/${prefix}-${suffix}.apk`, 'apk');
   }
   return dir;
@@ -72,7 +72,7 @@ function remote() {
   };
   const api = {rest: {repos, git: refs}, paginate: async list => list()};
   const run = (sha, prefix, dev = true) => publish(api,
-    {sha, ref: dev ? 'refs/heads/master' : 'refs/tags/v1', repo: {}}, prefix, files(prefix, dev));
+    {sha, ref: dev ? 'refs/heads/master' : 'refs/tags/v1', repo: {}}, prefix, files(prefix));
   return {state, repos, refs, run};
 }
 
@@ -85,8 +85,8 @@ function expectBuild(state, sha, prefix) {
   assert.equal(state.release.draft, false);
   assert.ok(state.release.body.includes(`Commit: ${sha}`));
   assert.deepEqual(state.release.body.match(/^Version:.*$/gm), [`Version: ${prefix.slice('OpenPhotoFrame-'.length)}`]);
-  assert.equal(state.assets.length, 4);
-  assert.ok(state.assets.every(asset => asset.name.startsWith(`${prefix}-`)));
+  assert.deepEqual(state.assets.map(asset => asset.name).sort(),
+    ['arm64-v8a', 'armeabi-v7a', 'x86_64'].map(abi => `${prefix}-${abi}.apk`));
 }
 
 test('B can publish despite C existing; a late B never replaces published C', async () => {
@@ -103,7 +103,7 @@ test('a stale tag does not permit rollback; retry repairs tag and old leftovers'
   const {state, run} = remote();
   await run(c, prefixC);
   state.tag = a;
-  state.assets.push({id: 55, name: `${prefixB}-debug.apk`});
+  state.assets.push({id: 55, name: `${prefixC}-debug.apk`});
   await run(b, prefixB);
   assert.equal(state.tag, a);
   await run(c, prefixC);
@@ -169,7 +169,7 @@ test('publish and repair the version line only after every APK is staged', async
   const {state, repos, run} = remote();
   const update = repos.updateRelease;
   repos.updateRelease = params => {
-    assert.equal(state.assets.length, 4);
+    assert.equal(state.assets.length, 3);
     assert.match(params.body, /^Version: 1\.12\.1-dev-0115$/m);
     update(params);
   };
@@ -196,12 +196,14 @@ test('lost metadata reply does not roll back an already published version', asyn
   expectBuild(state, c, prefixC);
 });
 
-test('reject missing, empty and mixed APK sets before publication', () => {
-  const dir = files('app', false);
-  assert.throws(() => validate('app', true, dir), /Expected exactly/);
-  fs.writeFileSync(`${dir}/app-debug.apk`, '');
-  assert.throws(() => validate('app', true, dir), /Invalid APK/);
+test('reject missing, empty and extra APKs including debug before publication', () => {
+  const dir = fs.mkdtempSync(path.join(root, 'artifacts-'));
+  fs.writeFileSync(`${dir}/app-arm64-v8a.apk`, 'apk');
+  fs.writeFileSync(`${dir}/app-armeabi-v7a.apk`, 'apk');
+  assert.throws(() => validate('app', dir), /Expected exactly/);
+  fs.writeFileSync(`${dir}/app-x86_64.apk`, '');
+  assert.throws(() => validate('app', dir), /Invalid APK/);
+  fs.writeFileSync(`${dir}/app-x86_64.apk`, 'apk');
   fs.writeFileSync(`${dir}/app-debug.apk`, 'apk');
-  fs.writeFileSync(`${dir}/old.apk`, 'apk');
-  assert.throws(() => validate('app', true, dir), /Expected exactly/);
+  assert.throws(() => validate('app', dir), /Expected exactly/);
 });
