@@ -11,8 +11,8 @@ NOTICES = {
     'RougeScript-OFL.txt': ('Rouge Script', 'Typesenses', 'SIL OPEN FONT LICENSE'),
     'Android-NOTICES.txt': ('Android libraries', 'Glide', 'Xcellent Creations',
                             'Protocol Buffers', 'Apache License'),
-    'Source-Access.txt': ('MPL source access', 'pub.dev/api/archives/dbus-',
-                          'third_party/fallback_root_certificates'),
+    'Source-Access.txt': ('MPL source access', 'pub.dev/api/archives/dbus-0.7.11.tar.gz',
+                          'https://www.mozilla.org/MPL/2.0/'),
 }
 
 

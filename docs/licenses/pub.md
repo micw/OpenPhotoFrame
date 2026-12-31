@@ -4,22 +4,23 @@
 
 ## Release checks
 
-- **MPL-2.0:** `wakelock_plus` imports `dbus` in `lib/src/wakelock_plus_linux_plugin.dart`. Check the actual target before assuming inclusion or exclusion. Independently, the Flutter engine notice bundle identifies `fallback_root_certificates` under MPL-2.0. If distributing covered code in executable form, retain notices, make the corresponding covered source (including changes) available under MPL-2.0 and tell recipients how to obtain it. Archive the matching source for each release. This is file-level copyleft, not a requirement to relicense unrelated files. See [MPL §§3.1–3.4](https://www.mozilla.org/MPL/2.0/).
+- **MPL-2.0:** `wakelock_plus` imports `dbus` in `lib/src/wakelock_plus_linux_plugin.dart`. Check the actual target before assuming inclusion or exclusion. If distributing covered code in executable form, retain notices, make the corresponding covered source (including changes) available under MPL-2.0 and tell recipients how to obtain it. Archive the matching source for each release. This is file-level copyleft, not a requirement to relicense unrelated files. See [MPL §§3.1–3.4](https://www.mozilla.org/MPL/2.0/).
 - **Notices:** retain copyright, conditions and disclaimers for BSD code, including in binary distribution materials; do not imply endorsement under BSD-3-Clause. Keep MIT copyright and permission text with copies or substantial portions, including `cupertino_icons` (Vladimir Kharlampidi). For Apache-2.0 include the license, preserve applicable notices and attribution, carry forward relevant `NOTICE` content if present and mark changed files.
-- **Additional terms:** `vector_math` includes Andrew Magill's Zlib terms in the same `LICENSE`: preserve the source notice, mark altered source and do not misrepresent origin. The generated `characters` grapheme table references `third_party/Unicode_Consortium/UNICODE_LICENSE.txt` (Unicode-3.0); include its copyright and permission notice with the data/software or associated documentation. Wikipedia test samples have separate CC BY-SA 3.0 attribution and share-alike terms if redistributed; see `third_party/Wikipedia/License CC BY-SA 3.0.txt`.
+- **Additional terms:** The generated `characters` grapheme table references `third_party/Unicode_Consortium/UNICODE_LICENSE.txt` (Unicode-3.0); include its copyright and permission notice with the data/software or associated documentation. Wikipedia test samples have separate CC BY-SA 3.0 attribution and share-alike terms if redistributed; see `third_party/Wikipedia/License CC BY-SA 3.0.txt`.
 - **Build tools:** `flutter_launcher_icons` → `image` → `archive` is a development path. Both transitive packages have `LICENSE-other.md` in addition to MIT: `image` includes Apache-2.0 and BSD-style notices for codecs; `archive` includes MIT, JZlib BSD-style and bzip2 terms. Preserve these when redistributing that code, including bzip2's origin and alteration requirements. Using a tool does not itself imply shipping the tool.
 - **Verify the final distribution:** check the generated Flutter notices and how recipients can access them. Supplement missing texts, attribution or source instructions; do not assume nested notices are auto-collected. Native dependencies, application assets, generated outputs and individual source headers need separate review.
 
 ## SDK evidence
 
-The five `0.0.0` versions are lockfile placeholders. The lock only constrains Flutter to `>=3.41.2` and Dart to `>=3.10.4 <4.0.0`. This review uses Flutter **3.41.6** from the [APK workflow](../../.github/workflows/build-apk.yml), not an inferred SDK version.
+The five `0.0.0` versions are lockfile placeholders. The lock only constrains Flutter to `>=3.41.2` and Dart to `>=3.11.0-0 <4.0.0`. This review uses Flutter **3.47.7** from the [APK workflow](../../.github/workflows/build-apk.yml), not an inferred SDK version.
 
-- [`packages/flutter/LICENSE`](https://github.com/flutter/flutter/blob/3.41.6/packages/flutter/LICENSE) matches the [Flutter root LICENSE](https://github.com/flutter/flutter/blob/3.41.6/LICENSE). The latter covers `flutter_localizations`, `flutter_test` and `flutter_web_plugins`, which have no separate package-root license in this SDK.
-- `sky_engine` has a **multi-license bundle**, not just Flutter's BSD license. Preserve and review `bin/cache/pkg/sky_engine/LICENSE` from the [engine archive](https://storage.googleapis.com/flutter_infra_release/flutter/425cfb54d01a9472b3e81d9e76fd63a4a44cfbcb/sky_engine.zip) identified by [engine.version](https://github.com/flutter/flutter/blob/3.41.6/bin/internal/engine.version). It includes BSD, MIT, Apache-2.0 and MPL-2.0 texts among others. Recheck on SDK changes even if the package versions stay `0.0.0`.
+- [`packages/flutter/LICENSE`](https://github.com/flutter/flutter/blob/3.47.7/packages/flutter/LICENSE) matches the [Flutter root LICENSE](https://github.com/flutter/flutter/blob/3.47.7/LICENSE). The latter covers `flutter_localizations`, `flutter_test` and `flutter_web_plugins`, which have no separate package-root license in this SDK.
+- `sky_engine` has a **multi-license bundle**, not just Flutter's BSD license. Preserve and review `bin/cache/pkg/sky_engine/LICENSE` from the [engine archive](https://storage.googleapis.com/flutter_infra_release/flutter/deb287481e3ce9468f3434937ced4240a70539ca/sky_engine.zip) identified by [engine.version](https://github.com/flutter/flutter/blob/3.47.7/bin/internal/engine.version). It includes BSD, MIT and Apache-2.0 texts among others. Recheck on SDK changes even if the package versions stay `0.0.0`.
+- Flutter’s [DEPS](https://github.com/flutter/flutter/blob/3.47.7/DEPS) pins [Dart 3.13.5](https://github.com/dart-lang/sdk/tree/04bcd1036cdc799ac6564988f159ee454d42c822). Dart [removed the fallback root certificates](https://github.com/dart-lang/sdk/commit/7e5b075680ad484178f094d359897f681c632084), and this engine bundle no longer lists them. The [MPL source instructions](Source-Access.txt) cover `dbus`.
 
 ## Recheck without resolving dependencies
 
-With Python 3, PyYAML, an initialized Flutter 3.41.6 SDK and the exact packages already cached in `PUB_CACHE` (default `~/.pub-cache`), run from the project root:
+With Python 3, PyYAML, an initialized Flutter 3.47.7 SDK and the exact packages already cached in `PUB_CACHE` (default `~/.pub-cache`), run from the project root:
 
 ```sh
 python3 tool/check_pub_licenses.py /path/to/flutter
@@ -27,14 +28,14 @@ python3 tool/check_pub_licenses.py /path/to/flutter
 
 The [checker](../../tool/check_pub_licenses.py) compares names, versions, roles, sources, cached archive hash records and a combined digest of the reviewed license files, including the four supplementary files above. It does not rehash entire archives, infer legal terms or verify packaging. On drift, review the changed texts, update the rows and notes, then refresh the digests. No Flutter invocation or lockfile rewrite is needed.
 
-- Lock SHA-256: `a6d5face6fd5cc6c6809b025e2a9a05d938f771bbab2a825ffe969c2f772dd09`
-- Licenses SHA-256: `3af1009a7f368afe9064a572fe02f6bfa8be89232615d9bf685461c25a48ef78`
+- Lock SHA-256: `6e98d91847cf95706877a2b8fe42235a576de1b63b8e03af224d74211fe575cb`
+- Licenses SHA-256: `1c4a042d00b7bc22490250568d460afdfcc5cff5994b19f8d01c0f4d9438f9c0`
 
 ## Development-only dependencies
 
-With Flutter 3.41.6, **20 packages** (3 direct dev and 17 transitive, listed below) appear only in the full Pub graph. The other **88** are reachable without dev dependencies, including packages shared with tools or tests. Neither set determines APK contents.
+With Flutter 3.47.7, **20 packages** (3 direct dev and 17 transitive, listed below) appear only in the full Pub graph. The other **88** are reachable without dev dependencies, including packages shared with tools or tests. Neither set determines APK contents.
 
-Separately from the read-only check above, run from the project root with Flutter 3.41.6 on `PATH`. Compare the package rows of both compact graphs (excluding the project itself) against the reviewed sets:
+Separately from the read-only check above, run from the project root with Flutter 3.47.7 on `PATH`. Compare the package rows of both compact graphs (excluding the project itself) against the reviewed sets:
 
 ```sh
 flutter pub get --enforce-lockfile && python3 - <<'PY'
@@ -77,7 +78,7 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `flutter` | 0.0.0 | direct main | Flutter SDK | BSD-3-Clause |
 | `flutter_localizations` | 0.0.0 | direct main | Flutter SDK | BSD-3-Clause |
 | `http` | 1.6.0 | direct main | [pub.dev](https://pub.dev/packages/http/versions/1.6.0/license) | BSD-3-Clause |
-| `intl` | 0.20.2 | direct main | [pub.dev](https://pub.dev/packages/intl/versions/0.20.2/license) | BSD-3-Clause |
+| `intl` | 0.20.3 | direct main | [pub.dev](https://pub.dev/packages/intl/versions/0.20.3/license) | BSD-3-Clause |
 | `logging` | 1.3.0 | direct main | [pub.dev](https://pub.dev/packages/logging/versions/1.3.0/license) | BSD-3-Clause |
 | `package_info_plus` | 9.0.0 | direct main | [pub.dev](https://pub.dev/packages/package_info_plus/versions/9.0.0/license) | BSD-3-Clause |
 | `path` | 1.9.1 | direct main | [pub.dev](https://pub.dev/packages/path/versions/1.9.1/license) | BSD-3-Clause |
@@ -124,9 +125,9 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `leak_tracker_flutter_testing` | 3.0.10 | transitive | [pub.dev](https://pub.dev/packages/leak_tracker_flutter_testing/versions/3.0.10/license) | BSD-3-Clause |
 | `leak_tracker_testing` | 3.0.2 | transitive | [pub.dev](https://pub.dev/packages/leak_tracker_testing/versions/3.0.2/license) | BSD-3-Clause |
 | `lints` | 6.0.0 | transitive | [pub.dev](https://pub.dev/packages/lints/versions/6.0.0/license) | BSD-3-Clause |
-| `matcher` | 0.12.19 | transitive | [pub.dev](https://pub.dev/packages/matcher/versions/0.12.19/license) | BSD-3-Clause |
+| `matcher` | 0.12.20 | transitive | [pub.dev](https://pub.dev/packages/matcher/versions/0.12.20/license) | BSD-3-Clause |
 | `material_color_utilities` | 0.13.0 | transitive | [pub.dev](https://pub.dev/packages/material_color_utilities/versions/0.13.0/license) | Apache-2.0 |
-| `meta` | 1.17.0 | transitive | [pub.dev](https://pub.dev/packages/meta/versions/1.17.0/license) | BSD-3-Clause |
+| `meta` | 1.19.0 | transitive | [pub.dev](https://pub.dev/packages/meta/versions/1.19.0/license) | BSD-3-Clause |
 | `mime` | 2.0.0 | transitive | [pub.dev](https://pub.dev/packages/mime/versions/2.0.0/license) | BSD-3-Clause |
 | `native_toolchain_c` | 0.19.2 | transitive | [pub.dev](https://pub.dev/packages/native_toolchain_c/versions/0.19.2/license) | BSD-3-Clause |
 | `nested` | 1.0.0 | transitive | [pub.dev](https://pub.dev/packages/nested/versions/1.0.0/license) | MIT |
@@ -167,9 +168,9 @@ Roles are literal lockfile labels. In particular, `transitive` can include dev-o
 | `stream_channel` | 2.1.4 | transitive | [pub.dev](https://pub.dev/packages/stream_channel/versions/2.1.4/license) | BSD-3-Clause |
 | `string_scanner` | 1.4.1 | transitive | [pub.dev](https://pub.dev/packages/string_scanner/versions/1.4.1/license) | BSD-3-Clause |
 | `term_glyph` | 1.2.2 | transitive | [pub.dev](https://pub.dev/packages/term_glyph/versions/1.2.2/license) | BSD-3-Clause |
-| `test_api` | 0.7.10 | transitive | [pub.dev](https://pub.dev/packages/test_api/versions/0.7.10/license) | BSD-3-Clause |
+| `test_api` | 0.7.12 | transitive | [pub.dev](https://pub.dev/packages/test_api/versions/0.7.12/license) | BSD-3-Clause |
 | `typed_data` | 1.4.0 | transitive | [pub.dev](https://pub.dev/packages/typed_data/versions/1.4.0/license) | BSD-3-Clause |
-| `vector_math` | 2.2.0 | transitive | [pub.dev](https://pub.dev/packages/vector_math/versions/2.2.0/license) | BSD-3-Clause + Zlib |
+| `vector_math` | 2.4.4 | transitive | [pub.dev](https://pub.dev/packages/vector_math/versions/2.4.4/license) | BSD-3-Clause |
 | `vm_service` | 15.0.2 | transitive | [pub.dev](https://pub.dev/packages/vm_service/versions/15.0.2/license) | BSD-3-Clause |
 | `wakelock_plus_platform_interface` | 1.3.0 | transitive | [pub.dev](https://pub.dev/packages/wakelock_plus_platform_interface/versions/1.3.0/license) | BSD-3-Clause |
 | `web` | 1.1.1 | transitive | [pub.dev](https://pub.dev/packages/web/versions/1.1.1/license) | BSD-3-Clause |

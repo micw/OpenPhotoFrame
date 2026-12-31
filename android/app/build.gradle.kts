@@ -19,7 +19,7 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "io.github.micw.openphotoframe"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 0 } }
     ndkVersion = flutter.ndkVersion
 
     // Disable dependency metadata in APK signature block (required for F-Droid reproducible builds)
@@ -31,10 +31,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
     defaultConfig {
@@ -75,6 +71,12 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 flutter {
     source = "../.."
 }
@@ -86,7 +88,7 @@ dependencies {
 // ABI split: Create separate APKs for each CPU architecture (required for F-Droid)
 // Each ABI gets a unique version code suffix to ensure proper update handling
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86_64" to 3)
-// Flutter 3.41 applies its own ABI offsets after androidComponents.onVariants.
+// Flutter applies its own ABI offsets after androidComponents.onVariants.
 // Register after Flutter on the same callback and use the unmodified build number.
 android.applicationVariants.configureEach {
     outputs.withType<ApkVariantOutput>().configureEach {
